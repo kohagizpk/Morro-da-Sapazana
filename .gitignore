@@ -1,0 +1,20 @@
+# Dependências instaladas pelo npm (o package-lock.json da raiz deve ser salvo)
+node_modules/
+
+# Resultados de compilação
+dist/
+out/
+target/
+
+# Esquemas gerados automaticamente pelo Tauri
+**/src-tauri/gen/schemas/
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+
+# Variáveis de ambiente locais (podem conter segredos)
+.env
+.env.*
+!.env.example
