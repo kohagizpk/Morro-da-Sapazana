@@ -1,0 +1,51 @@
+# Morro da Sapazana — Roadmap
+
+> **Regra de ouro:** Concluir e testar **uma micro-tarefa por vez** no PC (e fazer commit no GitHub) antes de passar para a próxima.
+
+---
+
+## Fase 0 — Fundação do Projeto
+- [x] **0.1** Criar repositório no GitHub com licença GPLv3 e configurar Git local.
+- [ ] **0.2** Criar estrutura inicial do monorepo (`apps/server`, `apps/desktop`, `packages/shared`) com `npm workspaces`.
+- [ ] **0.3** Garantir que `apps/desktop` abre uma janela vazia do Tauri 2 com React carregado no **Linux** e no **Windows** (dual-boot) sem erros.
+- [ ] **0.4** Garantir que `apps/server` sobe localmente e responde em uma rota de teste (`/health`).
+
+---
+
+## Fase 1 — Chat e Servidores (Mini-Discord de Texto)
+- [ ] **1.1** Cadastro e login simples (usuário + senha com hash seguro + token JWT).
+- [ ] **1.2** Criar e entrar em **Servidores** (via código de convite simples).
+- [ ] **1.3** Criar **Canais de Texto** dentro de um servidor e trocar mensagens em tempo real (WebSocket) com histórico salvo no banco.
+- [ ] **1.4** **Mensagens Diretas (DMs)** entre dois usuários + lista de amigos/usuários online.
+- [ ] **1.5** Publicar `apps/server` em um serviço web gratuito/barato (ex.: Fly.io, Render ou Railway) e testar conversa entre dois PCs pela internet.
+
+---
+
+## Fase 2 — Calls P2P, Câmera, Chat da Call e Tela (Mini-Discord Completo)
+
+Em cada tarefa de mídia, testar o recurso no WebKitGTK (Linux Wayland e X11) e no WebView2 (Windows). Na 2.5, validar o seletor do portal e a captura via PipeWire no Wayland.
+- [ ] **2.1** Canais de Voz: entrar/sair da call com sinalização via `apps/server` e áudio **100% P2P via WebRTC** (Opus).
+- [ ] **2.2** Controles essenciais de call: mutar microfone, ensurdecer áudio, escolher dispositivo de entrada/saída e indicador visual de quem está falando.
+- [ ] **2.3** **Chat da Call** (painel lateral de texto integrado à chamada).
+- [ ] **2.4** **Câmera** na call (ligar/desligar webcam P2P).
+- [ ] **2.5** **Compartilhamento de Tela** funcionando entre **Windows ↔ Linux** (incluindo Linux Wayland via PipeWire + seletor de tela/janela).
+- [ ] **2.6** Configurar fallback **TURN** (ex.: Cloudflare TURN) para garantir conexão mesmo atrás de CGNAT/roteadores restritos.
+
+---
+
+## Fase 3 — Controle Remoto Básico (Modo Suporte / Parsec v1)
+- [ ] **3.1** Criar esqueleto do `apps/native-helper` em **Rust** comunicando-se localmente com o núcleo Rust do Tauri 2 (IPC).
+- [ ] **3.2** Criar **WebRTC DataChannel** (UDP, baixa latência) dedicado ao envio de comandos de mouse e teclado.
+- [ ] **3.3** Interface de segurança: botão *"Permitir que [Amigo] controle meu PC"*, indicador visual permanente na tela quando alguém está controlando e **atalho de pânico** (ex.: `Ctrl+Alt+Backspace`) para revogar o controle instantaneamente.
+- [ ] **3.4** Injeção básica de mouse e teclado no **Windows** (`SendInput`).
+- [ ] **3.5** Injeção básica de mouse e teclado no **Linux** (Wayland via `xdg-desktop-portal` / `libei` + X11 fallback).
+- [ ] **3.6** Testar sessão completa de controle remoto **Linux → Windows** e **Windows → Linux**.
+
+---
+
+## Fase 4 — Modo Jogos (Parsec Completo)
+- [ ] **4.1** **Mouse relativo (Pointer Lock)** para jogos 3D / FPS.
+- [ ] **4.2** **Controle / Gamepad Virtual:** ler controle local (Web Gamepad API / `gilrs`) e emular controle Xbox no PC hospedeiro (`ViGEmBus` no Windows, `uinput` no Linux).
+- [ ] **4.3** **Áudio do Jogo / Sistema** com cancelamento de eco (o convidado ouve o jogo sem ouvir a própria voz de volta).
+- [ ] **4.4** **Captura de Vídeo por Hardware (60+ FPS / baixa latência):** pipeline nativo com DXGI/NVENC no Windows e PipeWire + VA-API/NVENC no Linux, com ajuste de bitrate e resolução.
+- [ ] **4.5** Empacotamento e instaladores open-source (`.exe` / NSIS no Windows; `.AppImage` / `.deb` / Flatpak no Linux) via GitHub Actions.
