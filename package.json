@@ -5,5 +5,10 @@
   "workspaces": [
     "apps/*",
     "packages/*"
-  ]
+  ],
+  "scripts": {
+    "dev:desktop": "npm run dev:desktop -w @sapazana/desktop",
+    "typecheck": "npm run typecheck -w @sapazana/desktop",
+    "build": "npm run build -w @sapazana/desktop"
+  }
 }

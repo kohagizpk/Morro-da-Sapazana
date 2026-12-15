@@ -1,5 +1,29 @@
 {
   "name": "@sapazana/desktop",
   "version": "0.0.0",
-  "private": true
+  "private": true,
+  "dependencies": {
+    "@tauri-apps/api": "^2.13.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.3.5",
+    "@tauri-apps/cli": "^2.13.1",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.4"
+  },
+  "scripts": {
+    "dev:frontend": "vite",
+    "build:frontend": "tsc --noEmit && vite build",
+    "dev:desktop": "tauri dev",
+    "build": "tauri build --debug --no-bundle",
+    "typecheck": "tsc --noEmit && cargo check --manifest-path src-tauri/Cargo.toml",
+    "tauri": "tauri"
+  },
+  "type": "module"
 }
