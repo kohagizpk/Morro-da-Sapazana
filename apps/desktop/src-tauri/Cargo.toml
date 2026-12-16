@@ -12,3 +12,25 @@ tauri-build = { version = "2", features = [] }
 tauri = { version = "2", features = [] }
 # Já vem com o Tauri (mesma versão no Cargo.lock); usado pelo diagnóstico de áudio.
 serde_json = "1"
+
+[features]
+# Liga o diagnóstico de áudio no ZIP de teste do Windows (1.1e.3).
+# Desligada por padrão: nenhuma compilação comum a inclui.
+diagnostico-teste = ["dep:windows", "dep:windows-core"]
+
+[target.'cfg(windows)'.dependencies]
+# Já vem com o Tauri no Windows (mesma versão no Cargo.lock). Só entra com a
+# feature acima e só no Windows: captura por processo (WASAPI) e lista de
+# processos.
+windows = { version = "0.62", optional = true, features = [
+    "Win32_Foundation",
+    "Win32_Media_Audio",
+    "Win32_Security",
+    "Win32_System_Com",
+    "Win32_System_Com_StructuredStorage",
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_Threading",
+    "Win32_System_Variant",
+] }
+# A macro `implement` (resposta assíncrona da ativação) exige o crate direto.
+windows-core = { version = "0.62", optional = true }

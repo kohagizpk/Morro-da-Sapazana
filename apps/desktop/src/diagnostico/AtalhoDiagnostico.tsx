@@ -30,7 +30,7 @@ export default function AtalhoDiagnostico({ aoAbrir, retornos }: Props) {
       <button type="button" ref={botao} className="diagnostico-atalho__botao" onClick={aoAbrir}>
         Diagnóstico de mídia
       </button>
-      <span className="diagnostico-atalho__selo">desenvolvimento</span>
+      <span className="diagnostico-atalho__selo">{import.meta.env.DEV ? "desenvolvimento" : "teste"}</span>
     </p>
   );
 }

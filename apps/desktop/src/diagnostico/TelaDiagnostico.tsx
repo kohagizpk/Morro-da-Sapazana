@@ -74,15 +74,53 @@ export default function TelaDiagnostico({ tema, aoMudarTema, aoVoltar }: Props) 
   // AudioContext criado no clique (gesto da pessoa), para a WebView não o
   // deixar suspenso. Ele só mede: nunca é ligado à saída de som.
   const audioPreparado = useRef<AudioContext | null>(null);
+  const entrada = useRef("");
+  const consulta = useRef(0);
+  const [entradas, setEntradas] = useState<string[]>([]);
+  const [estadoMic, setEstadoMic] = useState("");
+  const contextoMic = useRef<AudioContext | null>(null);
+  const testeWindows = import.meta.env.MODE === "diagnostico";
+
+  async function listarEntradas() {
+    const pedido = ++consulta.current;
+    entrada.current = "";
+    setEntradas([]);
+    try {
+      const lista = await navigator.mediaDevices.enumerateDevices();
+      if (pedido !== consulta.current) return;
+      entrada.current = "";
+      const ids = lista.filter(d => d.kind === "audioinput" && d.deviceId && d.deviceId !== "default").map(d => d.deviceId);
+      setEntradas(ids);
+      setEstadoMic(ids.length ? "Escolha uma entrada e confirme." : "Só entrada padrão disponível. Após permitir, pare e tente listar de novo.");
+    } catch {
+      if (pedido !== consulta.current) return;
+      setEstadoMic("Não foi possível listar entradas. Confira as permissões de microfone do Windows.");
+    }
+  }
 
   const [diagnostico] = useState(() => {
     const criarSonda: CriarSonda = (recurso, fluxo) =>
-      recurso === "microfone" ? sondaDeSom(fluxo as MediaStream, audioPreparado) : {
+      recurso === "microfone" ? sondaDeSom(fluxo as MediaStream, audioPreparado, contextoMic, setEstadoMic) : {
         amostra: () => ({ nivel: null, sinal: player.current?.temQuadro() ?? false }),
         fechar: () => { player.current?.fechar(); player.current = null; },
       };
     // Ao abrir, só confere se as APIs existem. Nada pede permissão aqui.
-    return new DiagnosticoMidia({ ambiente: lerAmbiente(), criarSonda, autorizador: AUTORIZADOR_TAURI });
+    const ambiente = lerAmbiente();
+    if (testeWindows && ambiente.mediaDevices?.getUserMedia) {
+      const md = navigator.mediaDevices;
+      ambiente.mediaDevices = {
+        enumerateDevices: md.enumerateDevices?.bind(md),
+        getDisplayMedia: md.getDisplayMedia?.bind(md),
+        getUserMedia: pedido => pedido.audio ? md.getUserMedia({
+          audio: {
+            ...(entrada.current ? { deviceId: { exact: entrada.current } } : {}),
+            noiseSuppression: false, echoCancellation: false, autoGainControl: false,
+          },
+          video: false,
+        }) : md.getUserMedia(pedido),
+      };
+    }
+    return new DiagnosticoMidia({ ambiente, criarSonda, autorizador: AUTORIZADOR_TAURI });
   });
   const estado = useSyncExternalStore(diagnostico.assinar, diagnostico.estado);
   const { captura, linhas, listando } = estado;
@@ -151,6 +189,12 @@ export default function TelaDiagnostico({ tema, aoMudarTema, aoVoltar }: Props) 
 
   function iniciar(recurso: Captura) {
     if (captura !== null || !linhas[recurso].presente) return;
+    if (recurso === "microfone") {
+      consulta.current++;
+      setEstadoMic("");
+      entrada.current = "";
+      setEntradas([]);
+    }
     setUltimoVideo(recurso);
     diagnostico.iniciar(recurso);
   }
@@ -158,8 +202,10 @@ export default function TelaDiagnostico({ tema, aoMudarTema, aoVoltar }: Props) 
   function permitirUmaVez() {
     if (captura?.fase !== "confirmando") return;
     if (captura.recurso === "microfone") {
+      consulta.current++;
       try {
         audioPreparado.current = new AudioContext();
+        void audioPreparado.current.resume().catch(() => {});
       } catch {
         audioPreparado.current = null; // a sonda informa a falha
       }
@@ -212,6 +258,19 @@ export default function TelaDiagnostico({ tema, aoMudarTema, aoVoltar }: Props) 
             {demora && fase === "aguardando" && recursoAtual === "tela" && (
               <p role="status">O pedido de tela continua sem resposta. Se nenhum seletor aparecer, clique em Cancelar. Feche também qualquer seletor do sistema que ficou aberto.</p>
             )}
+            {testeWindows && captura?.recurso === "microfone" && captura.fase === "confirmando" && (
+              <div className="diagnostico__acoes">
+                <button type="button" className="botao-conta" onClick={listarEntradas}>Listar entradas</button>
+                {entradas.length > 0 && (
+                  <select key={consulta.current} defaultValue="" aria-label="Entrada do microfone"
+                    onChange={e => { entrada.current = entradas[Number(e.target.value)-1] ?? ""; }}>
+                    <option value="">Padrão do Windows</option>
+                    {entradas.map((id, i) => <option key={i} value={i+1}>{id === "communications" ? "Comunicações" : "Entrada " + (i+1)}</option>)}
+                  </select>
+                )}
+                <span role="status">{estadoMic}</span>
+              </div>
+            )}
             {captura !== null && (
               <div className="diagnostico__acoes">
                 <button
@@ -257,7 +316,9 @@ export default function TelaDiagnostico({ tema, aoMudarTema, aoVoltar }: Props) 
           {captura?.fase === "ativa" && captura.recurso === "microfone" && (
             <div className="diagnostico__medidor">
               <label htmlFor="medidor-som">Nível do microfone (não toca nos fones)</label>
-              <meter id="medidor-som" min={0} max={1} value={Math.min(1, (captura.nivel ?? 0) * 4)} />
+              {testeWindows && <p>{estadoMic} · {(captura.nivel ?? 0) > 0 ? Math.round(20 * Math.log10(captura.nivel!)) + " dB" : "sem sinal"}</p>}
+              {testeWindows && contextoMic.current?.state === "suspended" && <button type="button" className="botao-conta" onClick={() => void contextoMic.current?.resume().catch(() => {})}>Ativar medidor</button>}
+              <meter id="medidor-som" min={0} max={1} value={Math.min(1, (captura.nivel ?? 0) * (testeWindows ? 15 : 4))} />
             </div>
           )}
           {captura?.fase === "ativa" && captura.recurso !== "microfone" && (
@@ -393,17 +454,23 @@ function fecharAudioPreparado(ref: { current: AudioContext | null }) {
 
 // Medidor local: fonte do microfone → analisador. Sem ligar à saída de som,
 // então nada volta para os fones.
-function sondaDeSom(fluxo: MediaStream, preparado: { current: AudioContext | null }): Sonda {
+function sondaDeSom(fluxo: MediaStream, preparado: { current: AudioContext | null }, ref: { current: AudioContext | null }, informar: (s: string) => void): Sonda {
   const contexto = preparado.current ?? new AudioContext();
-  preparado.current = null; // a sonda passa a ser dona do contexto
+  ref.current = contexto;
+  const trilha = fluxo.getAudioTracks()[0];
   void contexto.resume().catch(() => {});
   const fonte = contexto.createMediaStreamSource(fluxo);
   const analisador = contexto.createAnalyser();
   analisador.fftSize = 1024;
   fonte.connect(analisador);
+  preparado.current = null; // a sonda passa a ser dona do contexto
   const amostras = new Float32Array(analisador.fftSize);
   return {
     amostra() {
+      if (import.meta.env.MODE === "diagnostico") {
+        informar((trilha?.muted ? "Entrada silenciada pela WebView" : "Entrada aberta") +
+          (contexto.state === "running" ? " · medidor ativo" : " · medidor suspenso"));
+      }
       analisador.getFloatTimeDomainData(amostras);
       let soma = 0;
       for (const valor of amostras) soma += valor * valor;
@@ -411,6 +478,7 @@ function sondaDeSom(fluxo: MediaStream, preparado: { current: AudioContext | nul
       return { nivel, sinal: nivel > LIMIAR_SOM };
     },
     fechar() {
+      ref.current = null;
       fonte.disconnect();
       void contexto.close().catch(() => {});
     },

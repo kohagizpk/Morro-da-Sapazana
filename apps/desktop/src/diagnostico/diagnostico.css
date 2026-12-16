@@ -231,9 +231,8 @@ h3.diagnostico__subtitulo {
   cursor: not-allowed;
 }
 
-.diagnostico__fonte input {
-  margin-top: 3px;
-  accent-color: var(--destaque);
+.diagnostico__fonte[aria-pressed="true"] {
+  outline: 2px solid var(--destaque);
 }
 
 /* Botões bloqueados continuam no Tab (aria-disabled), só ficam apagados. */

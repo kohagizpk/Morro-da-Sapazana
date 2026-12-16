@@ -104,13 +104,15 @@ describe("lista de fontes", () => {
       "processo-desconhecido", "mistura-do-sistema", "sem-portas", "fonte-sumiu", "fonte-mudou",
       "ligacao-estranha", "sem-ligacao", "captura-sumiu", "captura-nao-abriu", "ligacao-falhou",
       "canais", "sem-pipewire", "opcao-invalida", "origem-invalida",
+      // Windows (1.1e.3)
+      "webview-alheia", "inclui-o-sapazana", "sem-suporte", "sem-com", "sem-sessoes", "sem-processos",
     ]) {
       assert.ok(TEXTOS_AVISO[codigo], codigo);
     }
     assert.equal(textoAviso("desconhecido"), TEXTOS_AVISO.erro);
   });
 
-  it("sem o comando (Windows) avisa que só existe no Linux", async () => {
+  it("sem o comando nativo avisa onde o medidor existe", async () => {
     const t = montar({ audio_live_listar: () => Promise.reject("Command audio_live_listar not found") });
     await t.audio.listar();
     assert.equal(t.audio.estado().aviso, "indisponivel");
@@ -259,4 +261,18 @@ describe("falha na consulta do medidor", () => {
     await esperar();
     assert.equal(t.audio.estado().aviso, "parada-incerta");
   });
+});
+
+it("selecionar nomes repetidamente não inicia o WASAPI nem consulta o Rust de novo", async () => {
+  const t = montar({ audio_live_listar: () => [
+    { opcao: 0, nome: "Player", recusa: null },
+    { opcao: 1, nome: "Jogo", recusa: null },
+  ] });
+  await t.audio.listar();
+  for (const opcao of [1, 0, 1]) {
+    t.audio.escolher(opcao);
+    assert.equal(t.audio.estado().escolhida, opcao);
+    assert.equal(t.audio.estado().fase, "escolhendo");
+  }
+  assert.deepEqual(t.comandos(), ["audio_live_listar"]);
 });

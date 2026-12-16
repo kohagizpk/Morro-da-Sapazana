@@ -25,6 +25,7 @@
   "scripts": {
     "dev:frontend": "vite",
     "build:frontend": "tsc --noEmit && vite build",
+    "build:frontend:diagnostico": "tsc --noEmit && vite build --mode diagnostico",
     "dev:desktop": "tauri dev",
     "build": "tauri build --debug --no-bundle",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.test.json && cargo check --manifest-path src-tauri/Cargo.toml",

@@ -7,11 +7,13 @@ import { avisoDeFim } from "./mensagens";
 import { GerenciadorSessao } from "./sessao";
 import { aplicarTema, lerTemaSalvo, salvarTema, type Tema } from "./tema";
 
-// Diagnóstico de mídia (1.1e.1): só em desenvolvimento. Na compilação de
-// produção, import.meta.env.DEV vira false e o Vite descarta estes módulos
-// (código, textos e estilos). O atalho ainda confere se está no Tauri.
-const TelaDiagnostico = import.meta.env.DEV ? lazy(() => import("./diagnostico/TelaDiagnostico")) : null;
-const AtalhoDiagnostico = import.meta.env.DEV ? lazy(() => import("./diagnostico/AtalhoDiagnostico")) : null;
+// Diagnóstico de mídia (1.1e): só em desenvolvimento ou no ZIP de teste do
+// Windows (vite build --mode diagnostico). Na compilação de produção as duas
+// condições viram false e o Vite descarta estes módulos (código, textos e
+// estilos). O atalho ainda confere se está no Tauri.
+const COM_DIAGNOSTICO = import.meta.env.DEV || import.meta.env.MODE === "diagnostico";
+const TelaDiagnostico = COM_DIAGNOSTICO ? lazy(() => import("./diagnostico/TelaDiagnostico")) : null;
+const AtalhoDiagnostico = COM_DIAGNOSTICO ? lazy(() => import("./diagnostico/AtalhoDiagnostico")) : null;
 
 // Qual formulário está aberto. "versao" muda a cada troca e vira a key do
 // formulário: assim ele é recriado limpo, mesmo voltando para o mesmo modo.

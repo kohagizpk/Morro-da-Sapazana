@@ -4,6 +4,11 @@
 //! `custom-protocol`), este módulo não é compilado e o WebKitGTK continua
 //! recusando tudo sozinho.
 //!
+//! No ZIP de teste do Windows (1.1e.3, feature `diagnostico-teste`) só a
+//! conferência de janela e origem é usada, pelos comandos do medidor de
+//! áudio. O tratador de permissões não é instalado: a WebView2 decide
+//! sozinha, como antes.
+//!
 //! Regras:
 //! - só a janela e a WebView `main`, com a origem de desenvolvimento exata;
 //! - a origem vem dos eventos de carregamento que o WebKit entrega ao Rust,
@@ -17,7 +22,12 @@ use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
 pub const JANELA: &str = "main";
+/// Em desenvolvimento, o Vite. No ZIP de teste do Windows, os arquivos
+/// embutidos servidos pela WebView2.
+#[cfg(any(dev, test))]
 pub const ORIGEM: &str = "http://127.0.0.1:1420";
+#[cfg(not(any(dev, test)))]
+pub const ORIGEM: &str = "http://tauri.localhost";
 pub const VALIDADE: Duration = Duration::from_secs(30);
 const MAX_EVENTOS: usize = 16;
 
@@ -205,16 +215,22 @@ impl Politica {
 
 // ── Ligação com o Tauri ─────────────────────────────────────────────────────
 
-#[cfg(all(dev, target_os = "linux"))]
+#[cfg(any(all(dev, target_os = "linux"), all(windows, feature = "diagnostico-teste")))]
 mod tauri_glue {
-    use super::{Contexto, Pedido, Politica, Recurso};
+    use super::{Contexto, Politica};
+    #[cfg(target_os = "linux")]
+    use super::{Pedido, Recurso};
     use std::sync::Mutex;
+    #[cfg(target_os = "linux")]
     use std::time::Instant;
-    use tauri::webview::{PageLoadPayload, PermissionKind, PermissionResponse};
+    use tauri::webview::PageLoadPayload;
+    #[cfg(target_os = "linux")]
+    use tauri::webview::{PermissionKind, PermissionResponse};
     use tauri::{Builder, Manager, Runtime, Webview, Wry};
 
     pub struct Estado(Mutex<Politica>);
 
+    #[cfg(target_os = "linux")]
     fn traduzir(tipo: PermissionKind) -> Pedido {
         match tipo {
             PermissionKind::Microphone => Pedido::Midia(Recurso::Microfone),
@@ -251,6 +267,7 @@ mod tauri_glue {
         com_politica(webview, |_, contexto| contexto.problema().is_none())
     }
 
+    #[cfg(target_os = "linux")]
     #[tauri::command]
     fn diagnostico_autorizar(webview: Webview, recurso: String) -> Result<u64, String> {
         let recurso = Recurso::do_texto(&recurso).ok_or_else(|| "recurso-invalido".to_owned())?;
@@ -261,6 +278,7 @@ mod tauri_glue {
         })
     }
 
+    #[cfg(target_os = "linux")]
     #[tauri::command]
     fn diagnostico_encerrar(webview: Webview, tentativa: u64) -> Vec<(String, String, bool)> {
         com_politica(&webview, |politica, _| {
@@ -274,7 +292,7 @@ mod tauri_glue {
 
     pub fn instalar(builder: Builder<Wry>) -> Builder<Wry> {
         use crate::diagnostico_audio::comandos as audio;
-        builder
+        let builder = builder
             .manage(Estado(Mutex::new(Politica::default())))
             .manage(audio::Estado::default())
             .on_page_load(|webview, carga: &PageLoadPayload<'_>| {
@@ -283,7 +301,16 @@ mod tauri_glue {
                 let estado = webview.state::<Estado>();
                 let mut politica = estado.0.lock().unwrap_or_else(|e| e.into_inner());
                 politica.carregamento(webview.label(), Some(origem));
-            })
+            });
+        #[cfg(windows)]
+        return builder.invoke_handler(tauri::generate_handler![
+            audio::audio_live_listar,
+            audio::audio_live_iniciar,
+            audio::audio_live_estado,
+            audio::audio_live_parar
+        ]);
+        #[cfg(target_os = "linux")]
+        builder
             .on_permission_request(|webview, tipo| {
                 let pedido = traduzir(tipo);
                 let permitir = com_politica(&webview, |politica, contexto| politica.decidir(contexto, pedido, Instant::now()));
@@ -304,7 +331,7 @@ mod tauri_glue {
     }
 }
 
-#[cfg(all(dev, target_os = "linux"))]
+#[cfg(any(all(dev, target_os = "linux"), all(windows, feature = "diagnostico-teste")))]
 pub use tauri_glue::{contexto_valido, instalar};
 
 // ── Testes da política (simulados, sem WebView) ─────────────────────────────

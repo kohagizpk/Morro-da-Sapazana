@@ -1,4 +1,4 @@
-// Seção "Áudio da Live" do diagnóstico (1.1e.2). Só em desenvolvimento.
+// Seção "Áudio da Live" do diagnóstico (1.1e.2 no Linux, 1.1e.3 no Windows).
 import { useEffect, useId, useState, useSyncExternalStore } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Check, Circle, ListMusic, Square, Volume2, X } from "lucide-react";
@@ -29,10 +29,11 @@ export default function SecaoAudioLive() {
 
   return (
     <section className="diagnostico__bloco" aria-labelledby={`${id}-titulo`}>
-      <h2 id={`${id}-titulo`} className="diagnostico__subtitulo">Áudio da Live (PipeWire)</h2>
+      <h2 id={`${id}-titulo`} className="diagnostico__subtitulo">Áudio da Live</h2>
       <p className="diagnostico__aviso">
         Mede o som de um aplicativo escolhido, como ele iria para a Live. O som continua normal nos seus fones. Nada é
         gravado, enviado ou guardado: só o nível chega a esta tela. A janela escolhida no seletor de tela não define este
+        som. No Windows, entram também os programas abertos pelo aplicativo escolhido: num navegador, todas as abas com
         som.
       </p>
 
@@ -56,19 +57,21 @@ export default function SecaoAudioLive() {
           <legend>Qual aplicativo vai para a Live?</legend>
           {e.opcoes.length === 0 && <p className="diagnostico__nota">Nenhum aplicativo tocando som agora. Dê play e liste de novo.</p>}
           {e.opcoes.map((o) => (
-            <label key={o.opcao} className="diagnostico__fonte" data-recusada={o.recusa !== null || undefined}>
-              <input
-                type="radio"
-                name={`${id}-fonte`}
-                checked={e.escolhida === o.opcao}
-                disabled={o.recusa !== null}
-                onChange={() => audio.escolher(o.opcao)}
-              />
+            <button
+              key={o.opcao}
+              className="botao-conta diagnostico__fonte"
+              type="button"
+              disabled={o.recusa !== null}
+              data-recusada={o.recusa !== null || undefined}
+              aria-pressed={e.escolhida === o.opcao}
+              onClick={() => audio.escolher(o.opcao)}
+            >
+              {e.escolhida === o.opcao && <Check aria-hidden="true" size={16} />}
               <span>
                 {o.nome}
                 {o.recusa !== null && <span className="diagnostico__nota">{textoAviso(o.recusa)}</span>}
               </span>
-            </label>
+            </button>
           ))}
           <div className="diagnostico__acoes">
             <button

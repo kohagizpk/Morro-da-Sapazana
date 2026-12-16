@@ -1,5 +1,6 @@
-// 1.1e.2 · Áudio candidato da Live no diagnóstico (só desenvolvimento).
-// O Rust (src-tauri/src/diagnostico_audio.rs) lista e mede; aqui só chegam a
+// 1.1e.2 e 1.1e.3 · Áudio candidato da Live no diagnóstico (desenvolvimento
+// no Linux, ZIP de teste no Windows). O Rust (diagnostico_audio.rs no Linux,
+// diagnostico_audio_windows.rs no Windows) lista e mede; aqui só chegam a
 // posição na lista, o nome do aplicativo e níveis agregados. Nunca áudio ou ids.
 import type { Relogio } from "./midia";
 
@@ -41,11 +42,17 @@ export const TEXTOS_AVISO: Record<string, string> = {
   "processo-desconhecido": "Não dá para saber qual programa toca este som. Recusado por segurança.",
   "mistura-do-sistema": "Parece uma mistura ou um desvio do sistema, não um aplicativo. Recusado.",
   "sem-portas": "Este fluxo não tem saída de áudio agora. Recusado.",
+  "webview-alheia": "Som de uma WebView2 de outro aplicativo. Não dá para saber de quem é. Recusado.",
+  "inclui-o-sapazana": "Este programa abriu o Sapazana. Medi-lo incluiria o som de teste. Recusado.",
+  "sem-suporte": "Este Windows não ofereceu a captura de som por aplicativo. A Microsoft indica o build 20348 ou mais novo (veja no winver).",
+  "sem-com": "O Windows não liberou o serviço de áudio para o diagnóstico.",
+  "sem-sessoes": "O Windows não informou os aplicativos com som.",
+  "sem-processos": "O Windows não informou a lista de programas.",
   "fonte-sumiu": "O aplicativo fechou o som. A medição parou e nada foi trocado.",
   "fonte-mudou": "O fluxo mudou de dono ou de nome. A medição parou por segurança.",
   "ligacao-estranha": "Outro som foi ligado à medição. Ela parou para não misturar.",
   "sem-ligacao": "A ligação com o aplicativo foi desfeita. A medição parou.",
-  "parada-incerta": "Não foi possível confirmar o fim da medição. Feche o aplicativo e confira as ligações do PipeWire.",
+  "parada-incerta": "Não foi possível confirmar o fim da medição. Feche o Sapazana para garantir que ela parou.",
   "captura-sumiu": "A captura do diagnóstico fechou. A medição parou.",
   "captura-nao-abriu": "A captura do diagnóstico não abriu a tempo.",
   "ligacao-falhou": "Não foi possível ligar o aplicativo à medição.",
@@ -53,7 +60,7 @@ export const TEXTOS_AVISO: Record<string, string> = {
   "sem-pipewire": "O PipeWire não respondeu. Confira se o pw-dump funciona no terminal.",
   "opcao-invalida": "A lista mudou. Liste de novo.",
   "origem-invalida": "Pedido recusado: fora da janela do diagnóstico.",
-  indisponivel: "Disponível só no Linux, em npm run dev:desktop.",
+  indisponivel: "Disponível só no Linux (npm run dev:desktop) e no ZIP de teste do Windows.",
   erro: "Falha inesperada no diagnóstico.",
 };
 
