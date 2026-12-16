@@ -6,14 +6,17 @@
 
 ## Fase 0 — Fundação do Projeto
 - [x] **0.1** Criar repositório no GitHub com licença GPLv3 e configurar Git local.
-- [ ] **0.2** Criar estrutura inicial do monorepo (`apps/server`, `apps/desktop`, `packages/shared`) com `npm workspaces`.
-- [ ] **0.3** Garantir que `apps/desktop` abre uma janela vazia do Tauri 2 com React carregado no **Linux** e no **Windows** (dual-boot) sem erros.
-- [ ] **0.4** Garantir que `apps/server` sobe localmente e responde em uma rota de teste (`/health`).
+- [x] **0.2** Criar estrutura inicial do monorepo (`apps/server`, `apps/desktop`, `packages/shared`) com `npm workspaces`.
+- [x] **0.3** Garantir que `apps/desktop` abre uma janela vazia do Tauri 2 com React carregado no **Linux** e no **Windows** (dual-boot) sem erros.
+- [x] **0.4** Garantir que `apps/server` sobe localmente e responde em uma rota de teste (`/health`).
 
 ---
 
 ## Fase 1 — Chat e Servidores (Mini-Discord de Texto)
 - [ ] **1.1** Cadastro e login simples (usuário + senha com hash seguro + token JWT).
+  - [ ] **1.1a** Cadastrar usuário na API local e persistir no SQLite com senha protegida.
+  - [ ] **1.1b** Fazer login, emitir JWT com prazo de validade e validar a sessão na API.
+  - [ ] **1.1c** Integrar cadastro, login e saída no Tauri e testar no Linux e no Windows.
 - [ ] **1.2** Criar e entrar em **Servidores** (via código de convite simples).
 - [ ] **1.3** Criar **Canais de Texto** dentro de um servidor e trocar mensagens em tempo real (WebSocket) com histórico salvo no banco.
 - [ ] **1.4** **Mensagens Diretas (DMs)** entre dois usuários + lista de amigos/usuários online.
