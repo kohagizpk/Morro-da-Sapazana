@@ -18,3 +18,18 @@ npm-debug.log*
 .env
 .env.*
 !.env.example
+
+# Bancos SQLite locais (dados reais de uso: nunca versionar)
+apps/server/data/
+*.sqlite
+*.sqlite3
+*.db
+*.sqlite-journal
+*.sqlite-wal
+*.sqlite-shm
+*.sqlite3-journal
+*.sqlite3-wal
+*.sqlite3-shm
+*.db-journal
+*.db-wal
+*.db-shm

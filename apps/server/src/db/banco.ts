@@ -1,0 +1,81 @@
+// Abre o banco SQLite com o driver node:sqlite que já vem no Node 26 e
+// conecta o Drizzle ORM a ele.
+//
+// Por que "sqlite-proxy"? Na versão estável do Drizzle (0.45) ainda não existe
+// um driver pronto para node:sqlite (ele só aparece na 1.0, ainda em teste).
+// O sqlite-proxy é o adaptador oficial do Drizzle para ligar qualquer driver:
+// aqui ele apenas repassa cada comando SQL para o node:sqlite.
+import { mkdirSync } from "node:fs";
+import path from "node:path";
+import { DatabaseSync, type SQLInputValue } from "node:sqlite";
+import { drizzle, type SqliteRemoteDatabase } from "drizzle-orm/sqlite-proxy";
+import { migrate } from "drizzle-orm/sqlite-proxy/migrator";
+import { PASTA_MIGRACOES } from "../caminhos.ts";
+import * as schema from "./schema.ts";
+
+export type Banco = SqliteRemoteDatabase<typeof schema>;
+
+export interface ConexaoBanco {
+  db: Banco;
+  fechar(): void;
+}
+
+export async function abrirBanco(caminhoBanco: string): Promise<ConexaoBanco> {
+  mkdirSync(path.dirname(caminhoBanco), { recursive: true });
+  const sqlite = new DatabaseSync(caminhoBanco);
+
+  try {
+    // WAL: leituras não esperam escritas. Espera até 5 s se o arquivo estiver ocupado.
+    sqlite.exec("PRAGMA journal_mode = WAL");
+    sqlite.exec("PRAGMA busy_timeout = 5000");
+
+    const db = drizzle(
+      async (comandoSql, parametros, metodo) => {
+        const comando = sqlite.prepare(comandoSql);
+        const valores = parametros as SQLInputValue[];
+        if (metodo === "run") {
+          comando.run(...valores);
+          return { rows: [] };
+        }
+        // O Drizzle espera cada linha como lista de valores, na ordem das colunas.
+        comando.setReturnArrays(true);
+        if (metodo === "get") {
+          return { rows: comando.get(...valores) as unknown as unknown[] };
+        }
+        return { rows: comando.all(...valores) };
+      },
+      { schema },
+    );
+
+    // Aplica só as migrações que faltam. Já aplicadas ficam registradas na
+    // tabela __drizzle_migrations e não rodam de novo. Nada é apagado.
+    await migrate(
+      db,
+      async (comandos) => {
+        sqlite.exec("BEGIN IMMEDIATE");
+        try {
+          for (const comando of comandos) {
+            sqlite.exec(comando);
+          }
+          sqlite.exec("COMMIT");
+        } catch (erro) {
+          sqlite.exec("ROLLBACK");
+          throw erro;
+        }
+      },
+      { migrationsFolder: PASTA_MIGRACOES },
+    );
+
+    return {
+      db,
+      fechar() {
+        if (sqlite.isOpen) {
+          sqlite.close();
+        }
+      },
+    };
+  } catch (erro) {
+    sqlite.close();
+    throw erro;
+  }
+}

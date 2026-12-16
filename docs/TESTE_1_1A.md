@@ -14,13 +14,13 @@ Espere os testes passarem e o servidor anunciar 127.0.0.1:3000. Deixe este termi
 
 ## Terminal 2 · Criar e repetir o cadastro
 
-Copie o bloco inteiro uma vez. Ele cria um nome fictício novo e deixa o comando de cadastro disponível neste terminal.
+Use o Bash nos dois terminais. Se você usa fish, digite `bash` e pressione Enter antes de continuar. Copie o bloco inteiro uma vez. Ele cria um nome fictício novo e deixa o comando de cadastro disponível neste terminal.
 
 ```bash
 usuario_teste="teste_$(date +%s)"
 cadastrar_teste_sapazana() {
   curl --max-time 10 -i -H 'Content-Type: application/json' \
-    --data "{\"username\":\"$usuario_teste\",\"password\":\"Exemplo ficticio 123!\"}" \
+    --data "{\"username\":\"$usuario_teste\",\"password\":\"Exemplo ficticio 123\"}" \
     http://127.0.0.1:3000/auth/register
   printf '\n'
 }
