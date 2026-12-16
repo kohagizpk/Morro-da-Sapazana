@@ -10,8 +10,7 @@ interface Props {
   aoMudarTema: (tema: Tema) => void;
   // Aviso exibido acima do conteúdo (por exemplo, erro ao definir o título).
   aviso?: ReactNode;
-  // Área reutilizável: os formulários de login e cadastro entram aqui
-  // nas próximas etapas (1.1c.2 e 1.1c.3).
+  // Área reutilizável: aqui entra o formulário de login ou de cadastro.
   children?: ReactNode;
 }
 

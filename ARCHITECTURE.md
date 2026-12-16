@@ -17,6 +17,18 @@ Nas configurações de voz e na própria call, separar entrada (microfone) e sa�
 
 Processar o microfone localmente antes do envio. Os níveis iniciais de supressão são Desligada, Baixa, Média e Alta. Verificar que a intensidade realmente varia, preservar a fala e evitar filtragem dupla. Não aplicar o filtro ao áudio da live. Testar seleção de saída e processamento nas duas WebViews. Se necessário, avaliar processamento ou roteamento nativo em Rust. Informar limitações em vez de exibir controles sem efeito.
 
+### Ouvir e assistir juntos na call
+
+A ação **Juntos** recebe um link e oferece aos participantes um convite para acompanhar a reprodução. Também pode ser acionada a partir de um link reconhecido no chat. Cada pessoa decide se quer entrar e ajusta o volume da mídia independentemente das vozes. Sair da atividade mantém a conversa.
+
+Para conteúdo compatível, cada PC reproduz a mídia diretamente no player oficial. O servidor de sinalização distribui apenas eventos da sessão aos participantes autorizados, incluindo serviço, identificador do conteúdo, estado, posição, horário e sequência da atualização. Quem iniciou controla reprodução, pausa e avanço. Quem entra depois recebe o estado atual e pode sincronizar novamente. Encerrar a sessão quando o anfitrião sair. Não retransmitir a mídia pelo servidor nem pelo canal de voz.
+
+- **YouTube** — usar a [IFrame Player API](https://developers.google.com/youtube/iframe_api_reference) com vídeo visível e controles oficiais. Preservar anúncios e respeitar as [políticas de reprodução](https://developers.google.com/youtube/terms/developer-policies).
+- **SoundCloud** — usar a [Widget API](https://developers.soundcloud.com/docs/api/html5-widget) para faixas com reprodução incorporada disponível.
+- **Spotify** — links comuns abrem no serviço. Para reprodução conjunta, compartilhar um convite de [Jam](https://support.spotify.com/br-pt/article/jam/) criado no Spotify. Participar remotamente requer Premium. Manter a Jam no Spotify, separada dos demais players, conforme a [política da plataforma](https://developer.spotify.com/policy).
+
+Antes da implementação, rever as regras dos serviços e testar as duas WebViews. Aceitar apenas URLs HTTPS de domínios e formatos reconhecidos. Construir o player a partir de identificadores validados, sem carregar HTML fornecido por usuários ou conceder permissões nativas a conteúdo externo. Carregar o player apenas após adesão. Quando a incorporação falhar, explicar o motivo disponível e oferecer abrir no serviço original sem indicar sincronização ativa.
+
 ### Acesso remoto dentro da call
 
 A barra da chamada reúne **Live** e **Acesso remoto** lado a lado. A barra lateral continua dedicada a servidores, canais e mensagens. A live permite assistir à tela. Para conceder controle, o dono do PC escolhe um participante da call e confirma o acesso naquela sessão. Sem live, apenas o participante autorizado recebe a tela. Com live, os demais continuam como espectadores.

@@ -386,6 +386,44 @@ body {
   margin: 0 0 -22px;
 }
 
+/* Dica fixa embaixo do campo (cadastro): a regra fica sempre à vista. */
+.campo__dica {
+  margin: 7px 0 0;
+  color: var(--campo-dica);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+/* "Ainda não tem uma conta? Criar conta" / "Já tem uma conta? Entrar" */
+.troca {
+  margin: -6px 0 0;
+  color: var(--seletor-inativo);
+  font-size: 14px;
+  line-height: 20px;
+  text-align: center;
+}
+
+.troca__botao {
+  padding: 0 3px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--destaque);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.troca__botao:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.troca__botao:focus-visible {
+  outline: 2px solid var(--destaque);
+  outline-offset: 2px;
+}
+
 /* ── Seletor de tema ───────────────────────────────────────────────────── */
 .seletor-tema {
   display: inline-flex;

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import FormularioLogin from "./componentes/FormularioLogin";
+import FormularioCredenciais, { TELAS, type Modo } from "./componentes/FormularioCredenciais";
 import TelaEntrada from "./componentes/TelaEntrada";
 import { aplicarTema, lerTemaSalvo, salvarTema, type Tema } from "./tema";
 
@@ -9,6 +9,9 @@ const TITULO = "Morro da Sapazana";
 export default function App() {
   const [erro, setErro] = useState<string | null>(null);
   const [tema, setTema] = useState<Tema>(lerTemaSalvo);
+  // Sempre abre no login. A troca de tela fica só na memória (nada é salvo).
+  const [modo, setModo] = useState<Modo>("login");
+  const [trocouDeTela, setTrocouDeTela] = useState(false);
 
   useEffect(() => {
     try {
@@ -27,10 +30,15 @@ export default function App() {
     salvarTema(novo);
   }
 
+  function trocarDeTela() {
+    setModo((atual) => (atual === "login" ? "cadastro" : "login"));
+    setTrocouDeTela(true);
+  }
+
   return (
     <TelaEntrada
-      titulo="De volta ao Morro"
-      subtitulo="Entre para conversar com a sua galera."
+      titulo={TELAS[modo].titulo}
+      subtitulo={TELAS[modo].subtitulo}
       tema={tema}
       aoMudarTema={mudarTema}
       aviso={
@@ -41,7 +49,13 @@ export default function App() {
         )
       }
     >
-      <FormularioLogin />
+      {/* key={modo}: cada troca de tela cria um formulário novo e limpo. */}
+      <FormularioCredenciais
+        key={modo}
+        modo={modo}
+        aoTrocarModo={trocarDeTela}
+        focarAoAbrir={trocouDeTela}
+      />
     </TelaEntrada>
   );
 }

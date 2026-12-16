@@ -1,6 +1,38 @@
-import { useId, useRef, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { ArrowRight, CircleAlert, Eye, EyeOff, Info, LockKeyhole, User } from "lucide-react";
-import { validarNome, validarSenha } from "../validacaoLogin";
+import { validarNome, validarSenhaCadastro, validarSenhaLogin } from "../validacao";
+
+export type Modo = "login" | "cadastro";
+
+// Tudo o que muda entre as duas telas fica nesta tabela; o formulário é um só.
+export const TELAS = {
+  login: {
+    titulo: "De volta ao Morro",
+    subtitulo: "Entre para conversar com a sua galera.",
+    botao: "Entrar",
+    autocompleteSenha: "current-password",
+    placeholderSenha: "Sua senha",
+    validarSenha: validarSenhaLogin,
+    dicaNome: null,
+    dicaSenha: null,
+    aviso: "Campos preenchidos. A conexão com o servidor ainda não está ativa.",
+    pergunta: "Ainda não tem uma conta?",
+    trocar: "Criar conta",
+  },
+  cadastro: {
+    titulo: "Crie sua conta",
+    subtitulo: "Escolha como vão te chamar por aqui.",
+    botao: "Criar conta",
+    autocompleteSenha: "new-password",
+    placeholderSenha: "Crie uma senha",
+    validarSenha: validarSenhaCadastro,
+    dicaNome: "3 a 32 letras sem acento, números ou _.",
+    dicaSenha: "15 a 128 caracteres.",
+    aviso: "Campos válidos. A conta ainda não foi criada.",
+    pergunta: "Já tem uma conta?",
+    trocar: "Entrar",
+  },
+} as const;
 
 interface Erros {
   nome: string | null;
@@ -9,14 +41,28 @@ interface Erros {
 
 const SEM_ERROS: Erros = { nome: null, senha: null };
 
-// Formulário de login da 1.1c.2. Ainda NÃO fala com o servidor (isso vem na
-// 1.1c.4): ao enviar, só confere os campos. Nada é enviado, registrado ou
-// salvo, e os campos não têm "name", então nem um envio nativo levaria os
-// valores para a URL.
-export default function FormularioLogin() {
+interface Props {
+  modo: Modo;
+  // Botão "Criar conta" / "Entrar" de baixo: troca de tela sem enviar nada.
+  aoTrocarModo: () => void;
+  // Ao chegar por uma troca de tela, o cursor vai direto para o nome.
+  focarAoAbrir: boolean;
+}
+
+// Formulário de login e de cadastro (1.1c.2 e 1.1c.3). Ainda NÃO fala com o
+// servidor (isso vem na 1.1c.4): ao enviar, só confere os campos. Nada é
+// enviado, registrado ou salvo, e os campos não têm "name", então nem um
+// envio nativo levaria os valores para a URL.
+// Quem usa passa key={modo}: trocar de tela cria um formulário novo, com
+// campos, erros e avisos limpos e a senha oculta. Trocar só o tema mantém tudo.
+export default function FormularioCredenciais({ modo, aoTrocarModo, focarAoAbrir }: Props) {
+  const tela = TELAS[modo];
+
   const id = useId();
   const idNome = `${id}-nome`;
   const idSenha = `${id}-senha`;
+  const idDicaNome = `${id}-dica-nome`;
+  const idDicaSenha = `${id}-dica-senha`;
   const idErroNome = `${id}-erro-nome`;
   const idErroSenha = `${id}-erro-senha`;
 
@@ -29,10 +75,14 @@ export default function FormularioLogin() {
   const [erros, setErros] = useState<Erros>(SEM_ERROS);
   const [camposProntos, setCamposProntos] = useState(false);
 
-  // Um único ponto de envio: clique em Entrar ou Enter dentro de um campo.
+  useEffect(() => {
+    if (focarAoAbrir) campoNome.current?.focus();
+  }, [focarAoAbrir]);
+
+  // Um único ponto de envio: clique no botão roxo ou Enter dentro de um campo.
   function enviar(evento: FormEvent<HTMLFormElement>) {
     evento.preventDefault();
-    const novosErros: Erros = { nome: validarNome(nome), senha: validarSenha(senha) };
+    const novosErros: Erros = { nome: validarNome(nome), senha: tela.validarSenha(senha) };
     setErros(novosErros);
 
     if (novosErros.nome || novosErros.senha) {
@@ -45,8 +95,8 @@ export default function FormularioLogin() {
     setCamposProntos(true);
   }
 
-  // Ao editar, o aviso de "campos preenchidos" some. Um erro já mostrado é
-  // reavaliado: some quando o valor fica certo.
+  // Ao editar, o aviso some. Um erro já mostrado é reavaliado: some quando o
+  // valor fica certo.
   function editarNome(valor: string) {
     setNome(valor);
     setCamposProntos(false);
@@ -56,7 +106,7 @@ export default function FormularioLogin() {
   function editarSenha(valor: string) {
     setSenha(valor);
     setCamposProntos(false);
-    if (erros.senha) setErros((atual) => ({ ...atual, senha: validarSenha(valor) }));
+    if (erros.senha) setErros((atual) => ({ ...atual, senha: tela.validarSenha(valor) }));
   }
 
   return (
@@ -82,9 +132,10 @@ export default function FormularioLogin() {
             spellCheck={false}
             required
             aria-invalid={erros.nome ? true : undefined}
-            aria-describedby={erros.nome ? idErroNome : undefined}
+            aria-describedby={descricao(tela.dicaNome && idDicaNome, erros.nome && idErroNome)}
           />
         </div>
+        {tela.dicaNome && <Dica id={idDicaNome} texto={tela.dicaNome} />}
         {erros.nome && <MensagemErro id={idErroNome} texto={erros.nome} />}
       </div>
 
@@ -101,14 +152,14 @@ export default function FormularioLogin() {
             type={mostrarSenha ? "text" : "password"}
             value={senha}
             onChange={(evento) => editarSenha(evento.target.value)}
-            placeholder="Sua senha"
-            autoComplete="current-password"
+            placeholder={tela.placeholderSenha}
+            autoComplete={tela.autocompleteSenha}
             autoCapitalize="none"
             autoCorrect="off"
             spellCheck={false}
             required
             aria-invalid={erros.senha ? true : undefined}
-            aria-describedby={erros.senha ? idErroSenha : undefined}
+            aria-describedby={descricao(tela.dicaSenha && idDicaSenha, erros.senha && idErroSenha)}
           />
           {/* type="button": o olho nunca envia o formulário. */}
           <button
@@ -125,11 +176,12 @@ export default function FormularioLogin() {
             )}
           </button>
         </div>
+        {tela.dicaSenha && <Dica id={idDicaSenha} texto={tela.dicaSenha} />}
         {erros.senha && <MensagemErro id={idErroSenha} texto={erros.senha} />}
       </div>
 
       <button type="submit" className="botao-principal">
-        Entrar
+        {tela.botao}
         <ArrowRight aria-hidden="true" focusable="false" size={17} strokeWidth={2} />
       </button>
 
@@ -138,11 +190,33 @@ export default function FormularioLogin() {
         {camposProntos && (
           <>
             <Info aria-hidden="true" focusable="false" size={15} strokeWidth={2} />
-            Campos preenchidos. A conexão com o servidor ainda não está ativa.
+            {tela.aviso}
           </>
         )}
       </p>
+
+      <p className="troca">
+        {tela.pergunta}{" "}
+        {/* type="button": trocar de tela nunca envia o formulário. */}
+        <button type="button" className="troca__botao" onClick={aoTrocarModo}>
+          {tela.trocar}
+        </button>
+      </p>
     </form>
+  );
+}
+
+// Junta os ids da dica e do erro para o aria-describedby (ou nada).
+function descricao(...ids: (string | null | false)[]): string | undefined {
+  const lista = ids.filter(Boolean).join(" ");
+  return lista || undefined;
+}
+
+function Dica({ id, texto }: { id: string; texto: string }) {
+  return (
+    <p id={id} className="campo__dica">
+      {texto}
+    </p>
   );
 }
 

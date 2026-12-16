@@ -19,7 +19,7 @@
   - [ ] **1.1c** Integrar cadastro, login e saída no Tauri e testar no Linux e no Windows.
     - [x] **1.1c.1** Aplicar a [identidade v3 aprovada](docs/visual-v3/README.md) à janela Tauri, com mascote, tipografia local, layout e seletor de tema.
     - [x] **1.1c.2** Montar o formulário de login com navegação por teclado e opção de mostrar a senha.
-    - [ ] **1.1c.3** Montar o formulário de cadastro e a troca entre as duas telas.
+    - [x] **1.1c.3** Montar o formulário de cadastro e a troca entre as duas telas.
     - [ ] **1.1c.4** Conectar os formulários à API e tratar carregamento, falhas e limites de tentativas.
     - [ ] **1.1c.5** Validar a sessão, tratar expiração e permitir sair da conta.
     - [ ] **1.1c.6** Testar o fluxo completo no Linux e no Windows.
@@ -47,6 +47,13 @@ Em cada tarefa de mídia, testar o recurso no WebKitGTK (Linux Wayland e X11) e 
 - [ ] **2.4** **Câmera** na call (ligar/desligar webcam P2P).
 - [ ] **2.5** Incluir **Live** na barra da call para compartilhar a tela entre **Windows ↔ Linux** (incluindo Linux Wayland via PipeWire + seletor de tela/janela).
 - [ ] **2.6** Configurar fallback **TURN** (ex.: Cloudflare TURN) para garantir conexão mesmo atrás de CGNAT/roteadores restritos.
+- [ ] **2.7** **Ouvir e assistir juntos** dentro da call por link, com adesão individual.
+  - [ ] **2.7a** Adicionar a ação “Juntos” ao lado de Live. Identificar links de YouTube, SoundCloud e Spotify, confirmar o conteúdo e convidar a sala. Colar no chat não deve iniciar reprodução.
+  - [ ] **2.7b** Validar o player oficial do YouTube nas duas WebViews e sincronizar vídeo, pausa e posição entre dois PCs. Exibir o vídeo completo com controles.
+  - [ ] **2.7c** Validar o widget oficial do SoundCloud e sincronizar faixas compatíveis. Permitir volume individual sem alterar a reprodução dos demais.
+  - [ ] **2.7d** Reconhecer links de músicas e playlists do Spotify e abrir no serviço. Para ouvir juntos, permitir compartilhar um convite oficial de Jam e explicar o requisito Premium remoto.
+  - [ ] **2.7e** Testar no Linux e Windows entrada tardia, reconexão, saída do anfitrião, anúncios, bloqueio de reprodução automática e conteúdo indisponível. Permitir sair da atividade sem sair da call.
+
 
 ---
 
