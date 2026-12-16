@@ -1,9 +1,7 @@
 # Morro da Sapazana — Arquitetura do Projeto
 
 ## 1. Visão Geral
-**Morro da Sapazana** é um aplicativo desktop **open-source** que combina:
-- **Comunicação (estilo Discord):** servidores, canais de texto, DMs, calls de voz, câmera, chat dentro da call e compartilhamento de tela.
-- **Acesso Remoto de Baixa Latência (estilo Parsec):** controle remoto focado em **jogos** (60+ FPS, baixa latência, mouse relativo, teclado e controle/gamepad virtual) e **suporte técnico** para ajudar amigos.
+**Morro da Sapazana** é um aplicativo de comunicação open-source para servidores, canais, DMs, voz, câmera e Live. O MVP exige compartilhar a tela com som sem devolver a voz de quem assiste. Acesso remoto e jogos por controle remoto estão fora do escopo ativo.
 
 ### Perfil e identidade
 
@@ -29,11 +27,17 @@ Para conteúdo compatível, cada PC reproduz a mídia diretamente no player ofic
 
 Antes da implementação, rever as regras dos serviços e testar as duas WebViews. Aceitar apenas URLs HTTPS de domínios e formatos reconhecidos. Construir o player a partir de identificadores validados, sem carregar HTML fornecido por usuários ou conceder permissões nativas a conteúdo externo. Carregar o player apenas após adesão. Quando a incorporação falhar, explicar o motivo disponível e oferecer abrir no serviço original sem indicar sincronização ativa.
 
-### Acesso remoto dentro da call
+### Live com som sem retorno da chamada
 
-A barra da chamada reúne **Live** e **Acesso remoto** lado a lado. A barra lateral continua dedicada a servidores, canais e mensagens. A live permite assistir à tela. Para conceder controle, o dono do PC escolhe um participante da call e confirma o acesso naquela sessão. Sem live, apenas o participante autorizado recebe a tela. Com live, os demais continuam como espectadores.
+Quem transmite ouve o jogo e os amigos. Quem assiste ouve o jogo pela Live e os amigos pela chamada, sem receber a própria voz de volta pela Live. Isso vale também ao compartilhar a tela inteira e em grupos.
 
-Encerrar o acesso mantém a conversa e qualquer live independente. A saída ou desconexão de uma das duas pessoas revoga a autorização. Reconectar exige novo consentimento.
+- Separar a escolha da tela ou janela da escolha do aplicativo que fornece o som. Exibir a fonte de áudio antes de iniciar. Capturar apenas o som autorizado, sem gravar a mistura final dos fones. Se o aplicativo agrupar várias janelas ou abas, informar o alcance da captura e recusar fontes que misturem a chamada.
+- Manter o microfone do transmissor na trilha de voz da call. A trilha de áudio da Live acompanha o vídeo e exclui todos os sons do Sapazana, inclusive as vozes recebidas. Não reproduzir a própria transmissão localmente. Silenciar o microfone mantém o som do jogo. Ajustar o volume da Live não altera o volume das vozes.
+- Se perder a fonte ou a separação, interromper o áudio da Live e avisar. Nunca trocar automaticamente para a saída geral. Oferecer nova seleção ou continuar só com vídeo por escolha explícita. Esse modo de contingência não satisfaz o requisito do MVP.
+- Tratar à parte o eco acústico de caixas de som captado pelo microfone. Cancelamento acústico e supressão de ruído não substituem a separação das fontes.
+- Linux: testar captura seletiva dos fluxos de reprodução no PipeWire, mantendo a saída local. No Wayland, selecionar vídeo pelo portal ScreenCast. A Live independe do portal RemoteDesktop.
+- Windows: avaliar [captura por processo via WASAPI](https://learn.microsoft.com/en-us/samples/microsoft/windows-classic-samples/applicationloopbackaudio-sample/), incluindo os subprocessos necessários. A amostra exige build 20348 ou posterior. Investigar alternativa para Windows 10 anterior e validar cada versão antes de anunciar suporte.
+- Web: verificar se o navegador oferece [captura da aba com áudio](https://developer.mozilla.org/en-US/docs/Web/API/MediaDevices/getDisplayMedia) e se a chamada fica isolada. Não prometer som do sistema em todos os navegadores.
 
 **Sistemas Operacionais Alvo:**
 - **Linux** (X11 e Wayland — GNOME/Mutter, KDE/KWin, wlroots/Hyprland/Sway; GPUs NVIDIA, AMD e Intel)
@@ -50,7 +54,7 @@ Encerrar o acesso mantém a conversa e qualquer live independente. A saída ou d
    - Responsável por: autenticação/perfis, lista de servidores/canais, histórico de mensagens de texto/DMs, status online e **sinalização WebRTC** (apresentar dois PCs para eles se conectarem).
    - Leve o suficiente para rodar em hospedagem web barata/gratuita (Fly.io, Railway, Render ou VPS simples) e também suportar **self-hosting**.
 2. **Conexão Direta P2P (WebRTC):**
-   - **Voz, câmera, compartilhamento de tela e comandos de controle remoto (mouse/teclado/gamepad)** trafegam **diretamente de PC para PC (P2P)** via WebRTC (SRTP + DataChannel UDP não-ordenado para input de jogos).
+   - **Voz, câmera e Live** usam WebRTC com mídia protegida por SRTP. Manter voz e áudio da Live em trilhas distintas.
    - **STUN** gratuito para descobrir IPs públicos.
    - **TURN** opcional apenas como fallback quando o roteador/CGNAT bloquear conexão direta (ex.: Cloudflare Calls TURN ou `coturn`).
 
@@ -62,7 +66,7 @@ Encerrar o acesso mantém a conversa e qualquer live independente. A saída ou d
 - **[Identidade visual v3 aprovada](docs/visual-v3/README.md)** — escultura de gato formada por fileiras de garrafas PET transparentes na cabeça, no corpo, nas patas e na cauda, com olhos turquesa e roxo como destaque da interface. Somente temas claro e escuro.
 - **Tauri 2 + Rust** em `apps/desktop/src-tauri` desde a 0.3. A janela usa a [WebView do sistema](https://v2.tauri.app/reference/webview-versions/) (WebKitGTK no Linux e WebView2 no Windows). Isso evita distribuir um navegador completo com cada versão do aplicativo.
 - **Desempenho** — priorizar pacotes pequenos e baixo consumo de memória. Medir RAM e CPU em repouso e em chamada com a versão de produção, incluindo os processos da WebView. O tamanho do pacote por si só não demonstra o consumo em execução.
-- **Mídia** — na Fase 2, validar WebRTC, codecs, permissões de microfone e câmera e captura de tela separadamente em cada sistema. Se uma WebView não oferecer o suporte necessário, avaliar uma implementação nativa em Rust para o recurso afetado. Manter o servidor leve e a comunicação P2P.
+- **Mídia** — antes da 1.5, validar em protótipo a separação do áudio da Live, WebRTC, codecs, permissões de microfone e câmera e captura de tela separadamente em cada sistema. Se uma WebView não oferecer o suporte necessário, avaliar uma implementação nativa em Rust para o recurso afetado. Manter o servidor leve e a comunicação P2P.
 - **React + TypeScript + Vite** (interface moderna e fácil de manter com IAs).
 - **Tailwind CSS** (estilização rápida e consistente).
 
@@ -71,18 +75,9 @@ Encerrar o acesso mantém a conversa e qualquer live independente. A saída ou d
 - **Fastify** (API REST leve) + **WebSocket** (`ws` ou `socket.io`) para tempo real e sinalização WebRTC.
 - **SQLite** (via Prisma ou Drizzle) no MVP → migração fácil para **PostgreSQL** no futuro.
 
-### Módulo Nativo de Jogos & Controle Remoto (`apps/native-helper` — Fases 3 e 4)
-- **Rust** (executável auxiliar leve controlado pelo app desktop via IPC local).
-- Responsabilidades futuras:
-  - **Injeção de Input (Teclado/Mouse/Mouse Relativo):**
-    - Windows: Win32 `SendInput`.
-    - Linux: `xdg-desktop-portal` (RemoteDesktop) + `libei` no Wayland; `XTest` / `uinput` como fallback.
-  - **Controle Virtual (Gamepad):**
-    - Windows: `ViGEmBus`.
-    - Linux: `uinput` (emulação de controle Xbox/evdev).
-  - **Captura de Tela/Áudio Ultra-Rápida (Fase 4):**
-    - Windows: DXGI Desktop Duplication + WASAPI loopback.
-    - Linux: PipeWire (vídeo + áudio por aplicativo) + aceleração por hardware (VA-API / NVENC / Vulkan Video).
+### Integrações nativas de mídia
+
+Se a WebView não permitir isolar a fonte, avaliar um módulo de áudio nativo no Desktop. A captura não depende da implementação de controle remoto.
 
 ---
 
@@ -96,8 +91,7 @@ morro-da-sapazana/
 ├── docs/                    # Prompts, decisões técnicas e guias
 ├── apps/
 │   ├── server/              # Servidor leve (Node.js + TS + WebSocket + SQLite)
-│   ├── desktop/             # App Desktop (Tauri 2 + Rust + React + TS + Tailwind)
-│   └── native-helper/       # (Fase 3+) Helper nativo em Rust (Windows + Linux)
+│   └── desktop/             # App Desktop (Tauri 2 + Rust + React + TS + Tailwind)
 └── packages/
     └── shared/              # Tipos TypeScript compartilhados entre server e desktop
 ```

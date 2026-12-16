@@ -21,7 +21,11 @@ Leia estas regras antes de planejar, pesquisar ou escrever qualquer código para
 - Nunca use caminhos fixos de um sistema só (ex.: `C:\...` ou `/home/...`); use `path.join` e APIs multiplataforma.
 - Para qualquer recurso de sistema no Linux (tela, áudio, input), priorize padrões modernos (**PipeWire**, **xdg-desktop-portal**, **libei**, **uinput**) com fallback limpo para X11 quando necessário.
 
-## 4. Segurança no Controle Remoto (Fases 3 e 4)
+## 4. Live e segurança
+
+- A Live com som sem retorno das vozes da chamada é obrigatória no MVP. Nunca substituir a fonte autorizada pela mistura de áudio dos fones.
+- Controle remoto está fora do escopo ativo. As regras abaixo só se aplicam se a criadora decidir retomar esse recurso.
+
 - Oferecer **Acesso remoto** dentro da call, ao lado de **Live**. Assistir à live não concede controle. Revogar o acesso quando o dono do PC ou o participante autorizado sair ou perder a conexão.
 - Controle remoto **nunca** pode ser ativado sem consentimento explícito do dono do PC na sessão atual.
 - Sempre deve existir um **indicador visual claro** enquanto o controle remoto estiver ativo.
