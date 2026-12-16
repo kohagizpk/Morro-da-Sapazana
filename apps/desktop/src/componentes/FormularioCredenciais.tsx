@@ -1,8 +1,34 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { ArrowRight, CircleAlert, CircleCheck, Eye, EyeOff, Info, LockKeyhole, User } from "lucide-react";
-import { cadastrarConta, entrarNaConta } from "../api";
-import { mensagemDeFalha, mensagemDeLimite, NOME_INDISPONIVEL } from "../mensagens";
+import { cadastrarConta, entrarNaConta, type SessaoDoLogin } from "../api";
+import { mensagemDeFalha, NOME_INDISPONIVEL, type AvisoDeTela } from "../mensagens";
 import { validarNome, validarSenhaCadastro, validarSenhaLogin } from "../validacao";
+
+// Recalcula pelo prazo absoluto, inclusive depois de suspender o computador.
+// Sem prazo ativo, não ficam temporizadores nem ouvintes em execução.
+function useEspera(ate: number | null): number {
+  const [relogio, setRelogio] = useState(() => ({ ate, agora: Date.now() }));
+  const ativo = ate !== null && (relogio.ate !== ate || ate > relogio.agora);
+  useEffect(() => {
+    if (!ativo || ate === null) return;
+    let timer: number;
+    const atualizar = () => {
+      window.clearTimeout(timer);
+      const agora = Date.now();
+      setRelogio({ ate, agora });
+      if (ate > agora) timer = window.setTimeout(atualizar, Math.min(1000, ate - agora));
+    };
+    atualizar();
+    window.addEventListener("focus", atualizar);
+    document.addEventListener("visibilitychange", atualizar);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("focus", atualizar);
+      document.removeEventListener("visibilitychange", atualizar);
+    };
+  }, [ativo, ate]);
+  return ativo && relogio.ate === ate ? Math.ceil((ate - relogio.agora) / 1000) : 0;
+}
 
 export type Modo = "login" | "cadastro";
 
@@ -41,10 +67,12 @@ interface Erros {
   senha: string | null;
 }
 
-// "status" para progresso e sucesso; "alerta" para erros (role="alert").
-interface Aviso {
-  tipo: "status" | "sucesso" | "alerta";
+// "status" para progresso e informação, "sucesso" com o ícone de confirmação
+// (ambos em role="status"); "alerta" para erros (role="alert").
+export interface Aviso {
+  tipo: AvisoDeTela["tipo"] | "sucesso";
   texto: string;
+  manterAoEditar?: boolean;
 }
 
 const SEM_ERROS: Erros = { nome: null, senha: null };
@@ -55,13 +83,16 @@ interface Props {
   aoTrocarModo: () => void;
   // Cadastro confirmado pelo servidor: o App abre o login com este nome.
   aoContaCriada: (username: string) => void;
+  // Login aceito: a sessão (com o token) vai direto para o App, só na memória.
+  aoEntrar: (sessao: SessaoDoLogin) => void;
   // Limite de tentativas (429) desta operação: o App guarda até quando vale.
   bloqueadoAte: number | null;
   aoLimitar: (segundos: number | null) => void;
   // Para onde vai o cursor ao abrir (null = lugar nenhum, na abertura do app).
   focoInicial: "nome" | "senha" | null;
   nomeInicial?: string;
-  avisoInicial?: string;
+  // "Conta criada…" (sucesso) ou o motivo do fim da sessão.
+  avisoInicial?: Aviso;
 }
 
 // Formulário de login e de cadastro. Quem usa passa uma key nova a cada troca
@@ -72,6 +103,7 @@ export default function FormularioCredenciais({
   modo,
   aoTrocarModo,
   aoContaCriada,
+  aoEntrar,
   bloqueadoAte,
   aoLimitar,
   focoInicial,
@@ -91,13 +123,14 @@ export default function FormularioCredenciais({
   const campoNome = useRef<HTMLInputElement>(null);
   const campoSenha = useRef<HTMLInputElement>(null);
 
+  const espera = useEspera(bloqueadoAte);
+  const bloqueado = espera > 0;
+  const tempo = `${Math.floor(espera / 60)}:${String(espera % 60).padStart(2, "0")}`;
   const [nome, setNome] = useState(nomeInicial);
   const [senha, setSenha] = useState("");
   const [mostrarSenha, setMostrarSenha] = useState(false);
   const [erros, setErros] = useState<Erros>(SEM_ERROS);
-  const [aviso, setAviso] = useState<Aviso | null>(
-    avisoInicial === undefined ? null : { tipo: "sucesso", texto: avisoInicial },
-  );
+  const [aviso, setAviso] = useState<Aviso | null>(avisoInicial ?? null);
   const [enviando, setEnviando] = useState(false);
 
   // A trava contra envio duplo é um ref: muda na hora, antes de a tela
@@ -119,7 +152,7 @@ export default function FormularioCredenciais({
   // Um único ponto de envio: clique no botão roxo ou Enter dentro de um campo.
   async function enviar(evento: FormEvent<HTMLFormElement>) {
     evento.preventDefault();
-    if (enviandoAgora.current) return;
+    if (enviandoAgora.current || (bloqueadoAte !== null && Date.now() < bloqueadoAte)) return;
 
     const novosErros: Erros = { nome: validarNome(nome), senha: tela.validarSenha(senha) };
     setErros(novosErros);
@@ -130,13 +163,6 @@ export default function FormularioCredenciais({
     }
 
     setMostrarSenha(false);
-
-    // Ainda dentro do prazo de um 429 desta operação: avisa sem gastar outra tentativa.
-    if (bloqueadoAte !== null && Date.now() < bloqueadoAte) {
-      const restante = Math.ceil((bloqueadoAte - Date.now()) / 1000);
-      setAviso({ tipo: "alerta", texto: mensagemDeLimite(modo, restante) });
-      return;
-    }
 
     enviandoAgora.current = true;
     setEnviando(true);
@@ -157,12 +183,14 @@ export default function FormularioCredenciais({
       if (controlador.signal.aborted) return;
 
       if (resultado.ok) {
-        if (modo === "cadastro") {
+        if ("sessao" in resultado) {
+          // A senha sai da memória do formulário; o App troca para a tela da
+          // conta, que só mostra dados depois de o servidor confirmar a sessão.
+          setSenha("");
+          aoEntrar(resultado.sessao);
+        } else {
           aoContaCriada(resultado.username);
-          return;
         }
-        setSenha("");
-        setAviso({ tipo: "sucesso", texto: `Login confirmado para @${resultado.username}.` });
         return;
       }
 
@@ -180,8 +208,16 @@ export default function FormularioCredenciais({
         campoNome.current?.focus();
         return;
       }
-      if (falha.tipo === "limite") aoLimitar(falha.segundos);
-      setAviso({ tipo: "alerta", texto: mensagemDeFalha(modo, falha) });
+      if (falha.tipo === "limite" && falha.segundos !== null) {
+        aoLimitar(falha.segundos);
+        setAviso(null);
+        return;
+      }
+      setAviso({
+        tipo: "alerta",
+        texto: mensagemDeFalha(modo, falha),
+        manterAoEditar: falha.tipo === "limite",
+      });
     } finally {
       // Os controles sempre voltam, em qualquer resultado.
       if (requisicao.current === controlador) requisicao.current = null;
@@ -190,19 +226,19 @@ export default function FormularioCredenciais({
     }
   }
 
-  // Ao editar, o aviso some. Um erro já mostrado é reavaliado: some quando o
+  // Ao editar, mantemos o aviso de limite. Um erro já mostrado é reavaliado: some quando o
   // valor fica certo. Durante o envio os campos ficam só para leitura.
   function editarNome(valor: string) {
     if (enviandoAgora.current) return;
     setNome(valor);
-    setAviso(null);
+    if (!aviso?.manterAoEditar) setAviso(null);
     if (erros.nome) setErros((atual) => ({ ...atual, nome: validarNome(valor) }));
   }
 
   function editarSenha(valor: string) {
     if (enviandoAgora.current) return;
     setSenha(valor);
-    setAviso(null);
+    if (!aviso?.manterAoEditar) setAviso(null);
     if (erros.senha) setErros((atual) => ({ ...atual, senha: tela.validarSenha(valor) }));
   }
 
@@ -223,7 +259,7 @@ export default function FormularioCredenciais({
         <label className="campo__rotulo" htmlFor={idNome}>
           Nome de usuário
         </label>
-        <div className="campo__caixa">
+        <div className="campo__caixa" data-erro={erros.nome ? "" : undefined}>
           <User className="campo__icone" aria-hidden="true" focusable="false" size={18} strokeWidth={1.75} />
           <input
             ref={campoNome}
@@ -251,7 +287,7 @@ export default function FormularioCredenciais({
         <label className="campo__rotulo" htmlFor={idSenha}>
           Senha
         </label>
-        <div className="campo__caixa campo__caixa--com-botao">
+        <div className="campo__caixa campo__caixa--com-botao" data-erro={erros.senha ? "" : undefined}>
           <LockKeyhole className="campo__icone" aria-hidden="true" focusable="false" size={18} strokeWidth={1.75} />
           <input
             ref={campoSenha}
@@ -291,9 +327,9 @@ export default function FormularioCredenciais({
       </div>
 
       {/* aria-disabled em vez de disabled: o botão não perde o foco durante a espera. */}
-      <button type="submit" className="botao-principal" aria-disabled={enviando || undefined}>
-        {enviando ? tela.botaoOcupado : tela.botao}
-        {!enviando && <ArrowRight aria-hidden="true" focusable="false" size={17} strokeWidth={2} />}
+      <button type="submit" className="botao-principal" aria-disabled={enviando || bloqueado || undefined}>
+        {bloqueado ? `Aguarde ${tempo}` : enviando ? tela.botaoOcupado : tela.botao}
+        {!enviando && !bloqueado && <ArrowRight aria-hidden="true" focusable="false" size={17} strokeWidth={2} />}
       </button>
 
       {/* As duas regiões ficam sempre na página (vazias) para o leitor de tela
@@ -311,7 +347,9 @@ export default function FormularioCredenciais({
         )}
       </p>
       <p role="alert" className="formulario__status formulario__status--alerta">
-        {aviso?.tipo === "alerta" && (
+        {bloqueado ? (
+          <>Muitas tentativas de {modo}. Aguarde para tentar novamente.</>
+        ) : aviso?.tipo === "alerta" && (
           <>
             <CircleAlert aria-hidden="true" focusable="false" size={15} strokeWidth={2} />
             {aviso.texto}

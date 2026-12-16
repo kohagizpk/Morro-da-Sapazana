@@ -1,8 +1,8 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "main",
-  "description": "Permissões mínimas da janela principal: apenas trocar o título.",
+  "description": "A janela principal não precisa de comandos nativos.",
   "local": true,
   "windows": ["main"],
-  "permissions": ["core:window:allow-set-title"]
+  "permissions": []
 }

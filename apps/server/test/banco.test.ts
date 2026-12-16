@@ -5,6 +5,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import argon2 from "argon2";
+import { abrirBanco } from "../src/db/banco.ts";
 import { construirApp } from "../src/app.ts";
 import {
   cadastrar,
@@ -251,4 +252,29 @@ describe("Git não versiona bancos locais", () => {
     const bancos = status.split("\n").filter((linha) => /\.(sqlite3?|db)(-journal|-wal|-shm)?$/i.test(linha.trim()));
     assert.deepEqual(bancos, []);
   });
+});
+
+it("cada conexão do app rejeita vínculos órfãos e respeita ON DELETE CASCADE", async () => {
+  const temporaria = await criarPastaTemporaria();
+  try {
+    for (let vez = 0; vez < 2; vez++) {
+      const { db, fechar } = await abrirBanco(temporaria.caminhoBanco);
+      try {
+        await db.run("CREATE TEMP TABLE pai (id INTEGER PRIMARY KEY)");
+        await db.run("CREATE TEMP TABLE filho (pai_id INTEGER REFERENCES pai(id) ON DELETE CASCADE)");
+        await assert.rejects(async () => db.run("INSERT INTO filho VALUES (1)"), (erro: Error) =>
+          String(erro.cause ?? erro).includes("FOREIGN KEY constraint failed"),
+        );
+        await db.run("INSERT INTO pai VALUES (1)");
+        await db.run("INSERT INTO filho VALUES (1)");
+        assert.equal((await db.all("SELECT * FROM filho")).length, 1);
+        await db.run("DELETE FROM pai");
+        assert.equal((await db.all("SELECT * FROM filho")).length, 0);
+      } finally {
+        fechar();
+      }
+    }
+  } finally {
+    await temporaria.remover();
+  }
 });

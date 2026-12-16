@@ -14,13 +14,15 @@ export async function registrarCors(app: FastifyInstance): Promise<void> {
   await app.register(cors, {
     // Lista de textos: o plugin compara com === (nada de expressão regular).
     origin: [...ORIGENS_DO_APP],
-    // O app só envia POST com JSON; o preflight (OPTIONS) é respondido pelo
+    // POST com JSON (cadastro e login) e GET com o token no cabeçalho
+    // Authorization (GET /auth/me). O preflight (OPTIONS) é respondido pelo
     // plugin numa rota própria, que não passa pelo limite de tentativas.
-    methods: ["POST"],
-    allowedHeaders: ["Content-Type"],
+    methods: ["GET", "POST"],
+    allowedHeaders: ["Content-Type", "Authorization"],
     // Para o app ler o tempo de espera quando houver muitas tentativas (429).
     exposedHeaders: ["Retry-After"],
-    // Nada de cookies ou credenciais do navegador.
+    // Nada de cookies ou credenciais do navegador (o token vai só no
+    // cabeçalho Authorization, que o app escreve sozinho).
     credentials: false,
     // O navegador pode guardar a resposta do preflight por 10 minutos.
     maxAge: 600,

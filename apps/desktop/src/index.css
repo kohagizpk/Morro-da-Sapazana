@@ -10,6 +10,8 @@
   --acao: #7337e1;
   --acao-texto: #ffffff;
   --duracao: 140ms;
+  --avatar: #b99af7;
+  --avatar-texto: #1a1720;
 }
 
 :root,
@@ -22,12 +24,13 @@
   --seletor-fundo: #0c0c0f;
   --seletor-ativo: #242429;
   --seletor-inativo: #aaa9b6;
-  --erro-fundo: #3a1620;
   --erro-texto: #ffc9d3;
   --campo-fundo: #121215;
   --campo-borda: #303036;
   --campo-dica: #93929e;
   --erro-campo: #ff8fa3;
+  --linha: #333338;
+  --botao-conta-hover: #232328;
 }
 
 :root[data-tema="claro"] {
@@ -39,12 +42,13 @@
   --seletor-fundo: #e7e5ed;
   --seletor-ativo: #ffffff;
   --seletor-inativo: #605d6a;
-  --erro-fundo: #fde8ec;
   --erro-texto: #8a1530;
   --campo-fundo: #f4f3f7;
   --campo-borda: #dedde5;
   --campo-dica: #75737e;
   --erro-campo: #b4183d;
+  --linha: #e2e0e7;
+  --botao-conta-hover: #f4f3f7;
 }
 
 /* ── Base ──────────────────────────────────────────────────────────────── */
@@ -202,17 +206,6 @@ body {
   line-height: 1.45;
 }
 
-.aviso-erro {
-  margin: 0 0 20px;
-  padding: 10px 12px;
-  border-radius: 8px;
-  background: var(--erro-fundo);
-  color: var(--erro-texto);
-  font-size: 13px;
-  line-height: 1.4;
-  overflow-wrap: anywhere;
-}
-
 /* ── Formulário (login) ────────────────────────────────────────────────── */
 .formulario {
   display: flex;
@@ -243,16 +236,16 @@ body {
 }
 
 /* Foco visível no campo inteiro: borda e anel na cor de destaque do tema. */
-.campo__caixa:has(.campo__entrada:focus) {
+.campo__caixa:focus-within {
   border-color: var(--destaque);
   box-shadow: 0 0 0 1px var(--destaque);
 }
 
-.campo__caixa:has(.campo__entrada[aria-invalid="true"]) {
+.campo__caixa[data-erro] {
   border-color: var(--erro-campo);
 }
 
-.campo__caixa:has(.campo__entrada[aria-invalid="true"]:focus) {
+.campo__caixa[data-erro]:focus-within {
   box-shadow: 0 0 0 1px var(--erro-campo);
 }
 
@@ -487,6 +480,288 @@ body {
   outline-offset: 2px;
 }
 
+/* ── Minha conta (1.1c.5) ─────────────────────────────────────────────── */
+.tela-conta {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.tela-conta__topo {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  height: 74px;
+  padding: 0 41px 0 41px;
+  border-bottom: 1px solid var(--linha);
+  transition: border-color var(--duracao) ease;
+}
+
+/* Nome do app pequeno, no mesmo estilo do título do painel de arte. */
+.marca {
+  margin: 0;
+  padding-top: 5px;
+  font-family: "Barlow Condensed", "Arial Narrow", sans-serif;
+  font-size: 24.5px;
+  font-style: italic;
+  font-weight: 900;
+  letter-spacing: -0.035em;
+  line-height: 0.84;
+  text-transform: uppercase;
+  user-select: none;
+}
+
+.marca__linha {
+  display: block;
+  white-space: nowrap;
+  transform: rotate(-4deg);
+  transform-origin: 0 100%;
+}
+
+.marca__linha--destaque {
+  color: var(--destaque);
+}
+
+.tela-conta__conteudo {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  padding: 0 32px 48px;
+}
+
+.tela-conta__coluna {
+  max-width: 760px;
+  margin: 0 auto;
+  padding-top: 52px;
+}
+
+.tela-conta__titulo {
+  margin: 0;
+  font-size: 30px;
+  font-weight: 700;
+  line-height: 36px;
+  letter-spacing: -0.035em;
+}
+
+/* O título recebe o foco ao abrir a tela (para o leitor de tela), mas não é
+   um controle: sem contorno. */
+.tela-conta__titulo:focus {
+  outline: none;
+}
+
+/* Arte padrão do perfil: papel, retícula, título e gato do painel de entrada. */
+.faixa-arte {
+  container-type: inline-size;
+  position: relative;
+  aspect-ratio: 760 / 224;
+  margin-top: 22px;
+  overflow: hidden;
+  border-radius: 10px;
+  background-color: var(--papel);
+  background-image: radial-gradient(circle, var(--papel-ponto) 0.9px, transparent 1.4px);
+  background-size: 6px 6px;
+  color: var(--tinta);
+  user-select: none;
+}
+
+.faixa-arte__listras {
+  position: absolute;
+  top: 2.4cqi;
+  left: 46.1cqi;
+  width: 5.9cqi;
+  height: 1.45cqi;
+  background: repeating-linear-gradient(115deg, var(--tinta) 0 0.4cqi, transparent 0.4cqi 0.8cqi);
+}
+
+.faixa-arte__titulo {
+  position: absolute;
+  top: 6.1cqi;
+  left: 6.1cqi;
+  margin: 0;
+  font-family: "Barlow Condensed", "Arial Narrow", sans-serif;
+  font-size: 9.73cqi;
+  font-style: italic;
+  font-weight: 900;
+  letter-spacing: -0.035em;
+  line-height: 0.81;
+  text-transform: uppercase;
+}
+
+.faixa-arte__linha {
+  display: block;
+  white-space: nowrap;
+  transform: rotate(-4deg);
+  transform-origin: 0 100%;
+}
+
+.faixa-arte__linha--destaque {
+  margin-left: 0.6cqi;
+  color: var(--roxo-titulo);
+}
+
+/* O gato aparece da cabeça ao peito, com a cauda, como na referência. */
+.faixa-arte__gato {
+  position: absolute;
+  top: 2.9cqi;
+  left: 47.63cqi;
+  width: 47.37cqi;
+  height: auto;
+  max-width: none;
+}
+
+/* Alinhado pelo topo: um @ longo que quebra de linha cresce para baixo,
+   nunca por cima da faixa. */
+.conta__identidade {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+  margin: -35px 0 0 27px;
+}
+
+/* Avatar padrão com a inicial; o anel tem a cor do fundo da tela. */
+.conta__avatar {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 92px;
+  height: 92px;
+  border: 6px solid var(--fundo);
+  border-radius: 50%;
+  background: var(--avatar);
+  color: var(--avatar-texto);
+  font-size: 32px;
+  font-weight: 700;
+  line-height: 1;
+  transition: border-color var(--duracao) ease;
+}
+
+/* Até 32 caracteres cabem; em janelas estreitas o @ quebra em vez de cortar. */
+.conta__nome {
+  min-width: 0;
+  margin: 51px 0 0;
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 28px;
+  overflow-wrap: anywhere;
+}
+
+.conta__rodape {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin: 28px 28px 0;
+  padding-top: 22px;
+  border-top: 1px solid var(--linha);
+}
+
+.conta__estado {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 20px;
+}
+
+.conta__estado svg {
+  flex: none;
+  color: var(--destaque);
+}
+
+.conta__criada {
+  margin: 4px 0 0;
+  color: var(--texto-suave);
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.botao-conta {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  height: 42px;
+  padding: 0 15px;
+  border: 1px solid var(--linha);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--texto);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+  transition:
+    background-color var(--duracao) ease,
+    border-color var(--duracao) ease;
+}
+
+.botao-conta:hover {
+  background: var(--botao-conta-hover);
+}
+
+.botao-conta:focus-visible {
+  outline: 2px solid var(--destaque);
+  outline-offset: 2px;
+}
+
+.botao-conta--principal {
+  border-color: var(--acao);
+  background: var(--acao);
+  color: var(--acao-texto);
+}
+
+.botao-conta--principal:hover {
+  border-color: #7f47ea;
+  background: #7f47ea;
+}
+
+/* Sem dados confirmados: "Verificando sessão…" ou falha com as duas saídas. */
+.painel-sessao {
+  margin-top: 24px;
+  padding: 22px 24px 24px;
+  border: 1px solid var(--linha);
+  border-radius: 10px;
+}
+
+.painel-sessao__status,
+.painel-sessao__alerta {
+  display: flex;
+  gap: 9px;
+  align-items: flex-start;
+  margin: 0;
+  font-size: 15px;
+  line-height: 22px;
+}
+
+.painel-sessao__status svg,
+.painel-sessao__alerta svg {
+  flex: none;
+  margin-top: 2.5px;
+}
+
+.painel-sessao__status svg {
+  color: var(--destaque);
+}
+
+.painel-sessao__alerta {
+  color: var(--erro-campo);
+}
+
+.painel-sessao__acoes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 20px;
+}
+
 /* ── Janela estreita: a arte vira uma faixa no topo ───────────────────── */
 @media (max-width: 760px) {
   .tela {
@@ -529,10 +804,48 @@ body {
   .conteudo__titulo {
     font-size: 30px;
   }
+
+  .tela-conta__topo {
+    height: 64px;
+    padding: 0 20px;
+  }
+
+  .tela-conta__conteudo {
+    padding: 0 20px 32px;
+  }
+
+  .tela-conta__coluna {
+    padding-top: 28px;
+  }
+
+  .conta__identidade {
+    gap: 12px;
+    margin-left: 16px;
+  }
+
+  .conta__nome {
+    font-size: 20px;
+  }
+
+  .conta__rodape {
+    margin: 24px 0 0;
+  }
 }
 
 /* ── Menos movimento: sem transições ──────────────────────────────────── */
+@keyframes girar {
+  to { transform: rotate(1turn); }
+}
+
+.painel-sessao__girando {
+  animation: girar 0.9s linear infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .painel-sessao__girando {
+    animation: none;
+  }
+
   *,
   *::before,
   *::after {

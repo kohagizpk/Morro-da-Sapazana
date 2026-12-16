@@ -25,6 +25,7 @@ export async function abrirBanco(caminhoBanco: string): Promise<ConexaoBanco> {
   const sqlite = new DatabaseSync(caminhoBanco);
 
   try {
+    sqlite.exec("PRAGMA foreign_keys = ON");
     // WAL: leituras não esperam escritas. Espera até 5 s se o arquivo estiver ocupado.
     sqlite.exec("PRAGMA journal_mode = WAL");
     sqlite.exec("PRAGMA busy_timeout = 5000");

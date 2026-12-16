@@ -1,10 +1,11 @@
-import { useEffect, useState } from "react";
-import { getCurrentWindow } from "@tauri-apps/api/window";
-import FormularioCredenciais, { TELAS, type Modo } from "./componentes/FormularioCredenciais";
+import { useEffect, useState, useSyncExternalStore } from "react";
+import { consultarConta } from "./api";
+import FormularioCredenciais, { TELAS, type Aviso, type Modo } from "./componentes/FormularioCredenciais";
+import TelaConta from "./componentes/TelaConta";
 import TelaEntrada from "./componentes/TelaEntrada";
+import { avisoDeFim } from "./mensagens";
+import { GerenciadorSessao } from "./sessao";
 import { aplicarTema, lerTemaSalvo, salvarTema, type Tema } from "./tema";
-
-const TITULO = "Morro da Sapazana";
 
 // Qual formulário está aberto. "versao" muda a cada troca e vira a key do
 // formulário: assim ele é recriado limpo, mesmo voltando para o mesmo modo.
@@ -13,28 +14,49 @@ interface Entrada {
   versao: number;
   foco: "nome" | "senha" | null;
   nomeInicial?: string;
-  avisoInicial?: string;
+  avisoInicial?: Aviso;
 }
 
 export default function App() {
-  const [erro, setErro] = useState<string | null>(null);
   const [tema, setTema] = useState<Tema>(lerTemaSalvo);
   // Sempre abre no login. Tudo isto fica só na memória (nada é salvo).
   const [entrada, setEntrada] = useState<Entrada>({ modo: "login", versao: 0, foco: null });
-  // Fim do prazo de cada limite (429), separado por operação: um não trava o outro.
+  // Fim do prazo de cada limite (429), separado por operação: um não trava o
+  // outro, e sair da conta não os reinicia.
   const [bloqueios, setBloqueios] = useState<Record<Modo, number | null>>({ login: null, cadastro: null });
+
+  // A sessão (com o token) vive só neste objeto, na memória. Quando ela acaba
+  // por qualquer motivo, o login volta limpo, com o aviso do motivo.
+  const [gerenciador] = useState(
+    () =>
+      new GerenciadorSessao({
+        consultar: (token, { sinal }) => consultarConta(token, { sinal }),
+        aoEncerrar: (motivo) =>
+          setEntrada((atual) => ({
+            modo: "login",
+            versao: atual.versao + 1,
+            foco: "nome",
+            avisoInicial: avisoDeFim(motivo) ?? undefined,
+          })),
+      }),
+  );
+  const sessao = useSyncExternalStore(gerenciador.assinar, gerenciador.estado);
   const { modo } = entrada;
 
+  // Conferir o prazo ao retomar, mesmo nos 30 s após uma confirmação.
   useEffect(() => {
-    try {
-      getCurrentWindow()
-        .setTitle(TITULO)
-        .catch((motivo: unknown) => setErro(String(motivo)));
-    } catch (motivo: unknown) {
-      // Acontece, por exemplo, ao abrir a página num navegador comum, fora do Tauri.
-      setErro(String(motivo));
-    }
-  }, []);
+    const aoFocar = () => gerenciador.retomar();
+    const aoMudarVisibilidade = () => {
+      if (document.visibilityState === "visible") gerenciador.retomar();
+    };
+    window.addEventListener("focus", aoFocar);
+    document.addEventListener("visibilitychange", aoMudarVisibilidade);
+    return () => {
+      gerenciador.destruir();
+      window.removeEventListener("focus", aoFocar);
+      document.removeEventListener("visibilitychange", aoMudarVisibilidade);
+    };
+  }, [gerenciador]);
 
   function mudarTema(novo: Tema) {
     setTema(novo);
@@ -58,7 +80,7 @@ export default function App() {
       versao: atual.versao + 1,
       foco: "senha",
       nomeInicial: username,
-      avisoInicial: "Conta criada. Entre com sua senha.",
+      avisoInicial: { tipo: "sucesso", texto: "Conta criada. Entre com sua senha." },
     }));
   }
 
@@ -67,25 +89,26 @@ export default function App() {
     setBloqueios((atual) => ({ ...atual, [operacao]: Date.now() + segundos * 1000 }));
   }
 
+  if (sessao.fase !== "fora") {
+    return (
+      <TelaConta
+        sessao={sessao}
+        tema={tema}
+        aoMudarTema={mudarTema}
+        aoTentarNovamente={() => gerenciador.tentarNovamente()}
+        aoSair={() => gerenciador.sair()}
+      />
+    );
+  }
+
   return (
-    <TelaEntrada
-      titulo={TELAS[modo].titulo}
-      subtitulo={TELAS[modo].subtitulo}
-      tema={tema}
-      aoMudarTema={mudarTema}
-      aviso={
-        erro && (
-          <p role="alert" className="aviso-erro">
-            Não foi possível definir o título da janela: {erro}
-          </p>
-        )
-      }
-    >
+    <TelaEntrada titulo={TELAS[modo].titulo} subtitulo={TELAS[modo].subtitulo} tema={tema} aoMudarTema={mudarTema}>
       <FormularioCredenciais
         key={entrada.versao}
         modo={modo}
         aoTrocarModo={trocarDeTela}
         aoContaCriada={contaCriada}
+        aoEntrar={(dados) => gerenciador.iniciar(dados)}
         bloqueadoAte={bloqueios[modo]}
         aoLimitar={(segundos) => registrarLimite(modo, segundos)}
         focoInicial={entrada.foco}

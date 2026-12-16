@@ -1,6 +1,7 @@
 // Textos curtos, em português, para cada resultado da API. Nunca mostram a
 // resposta bruta do servidor, detalhes técnicos, a senha ou o token.
 import type { Falha } from "./api";
+import type { FalhaTemporaria, MotivoFim } from "./sessao";
 
 export type Operacao = "login" | "cadastro";
 
@@ -29,6 +30,8 @@ export function mensagemDeFalha(operacao: Operacao, falha: Falha): string {
   switch (falha.tipo) {
     case "credenciais":
       return "Usuário ou senha inválidos.";
+    case "sessao-invalida":
+      return MENSAGEM_SESSAO_RECUSADA;
     case "nome-indisponivel":
       return NOME_INDISPONIVEL;
     case "dados-invalidos":
@@ -58,4 +61,52 @@ export function mensagemDeFalha(operacao: Operacao, falha: Falha): string {
     case "cancelado":
       return "O envio foi cancelado.";
   }
+}
+
+// ── Sessão (1.1c.5) ──────────────────────────────────────────────────────
+
+export const VERIFICANDO_SESSAO = "Verificando sessão…";
+const MENSAGEM_SESSAO_RECUSADA = "Sua sessão não é mais válida. Entre novamente.";
+
+export interface AvisoDeTela {
+  tipo: "status" | "alerta";
+  texto: string;
+}
+
+// Aviso mostrado no login quando a sessão acaba. Sair por vontade própria
+// não precisa de aviso: o login já aparece com os campos vazios.
+export function avisoDeFim(motivo: MotivoFim): AvisoDeTela | null {
+  switch (motivo) {
+    case "saiu":
+      return null;
+    case "expirou":
+      return { tipo: "status", texto: "Sua sessão expirou. Entre novamente." };
+    case "recusada":
+      return { tipo: "status", texto: MENSAGEM_SESSAO_RECUSADA };
+    case "invalida":
+      return { tipo: "alerta", texto: "Não foi possível confirmar a sua conta. Entre novamente." };
+  }
+}
+
+// Falha temporária ao confirmar a sessão. Nunca fala em senha errada.
+export function mensagemDeFalhaDaSessao(falha: FalhaTemporaria): string {
+  const inicio = {
+    "sem-conexao": "Não foi possível falar com o servidor local para confirmar a sessão.",
+    "tempo-esgotado": "O servidor demorou demais para confirmar a sessão.",
+    "erro-servidor": "O servidor teve um problema ao confirmar a sessão.",
+  }[falha];
+  return `${inicio} Tente novamente ou saia da conta.`;
+}
+
+const FORMATO_DATA_CONTA = new Intl.DateTimeFormat("pt-BR", { day: "numeric", month: "long", year: "numeric" });
+
+// "2026-12-15T…Z" → "15 de dezembro de 2026" (no fuso deste computador).
+export function formatarDataDaConta(iso: string): string {
+  return FORMATO_DATA_CONTA.format(new Date(iso));
+}
+
+// Letra do avatar padrão: o primeiro caractere que não seja "_", em maiúscula.
+export function inicialDoNome(username: string): string {
+  const letra = [...username].find((caractere) => caractere !== "_");
+  return (letra ?? "@").toUpperCase();
 }

@@ -7,6 +7,10 @@ export const EMISSOR = "sapazana-server";
 export const DESTINATARIO = "sapazana-desktop";
 export const DURACAO_TOKEN_SEGUNDOS = 900; // 15 minutos
 
+// Absorve pequenos recuos do relógio apenas na emissão. A verificação
+// de exp e nbf pela biblioteca continua sem margem.
+const MARGEM_EMISSAO_SEGUNDOS = 5;
+
 // Formato dos ids criados com randomUUID() no cadastro.
 const FORMATO_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -66,7 +70,7 @@ export function idDaSessao(app: FastifyInstance, autorizacao: string | undefined
     return null;
   }
   const agora = Math.floor(Date.now() / 1000);
-  if ((iat as number) > agora) {
+  if ((iat as number) > agora + MARGEM_EMISSAO_SEGUNDOS) {
     return null; // emitido no futuro
   }
   if ((exp as number) - (iat as number) !== DURACAO_TOKEN_SEGUNDOS) {

@@ -78,13 +78,13 @@ describe("CORS", () => {
   });
 
   for (const origem of ORIGENS_DO_APP) {
-    it(`preflight de ${origem}: libera só POST com Content-Type, sem cookies`, async () => {
+    it(`preflight de ${origem}: libera só GET/POST com Content-Type e Authorization, sem cookies`, async () => {
       for (const url of ["/auth/register", "/auth/login"]) {
         const resposta = await preflight(app, url, origem);
         assert.equal(resposta.statusCode, 204);
         assert.equal(resposta.headers["access-control-allow-origin"], origem);
-        assert.equal(resposta.headers["access-control-allow-methods"], "POST");
-        assert.equal(resposta.headers["access-control-allow-headers"], "Content-Type");
+        assert.equal(resposta.headers["access-control-allow-methods"], "GET, POST");
+        assert.equal(resposta.headers["access-control-allow-headers"], "Content-Type, Authorization");
         assert.equal(resposta.headers["access-control-allow-credentials"], undefined);
         assert.match(String(resposta.headers.vary), /origin/i);
       }
@@ -207,5 +207,97 @@ describe("CORS e limite de tentativas", () => {
     // O cadastro tem contador próprio e continua disponível.
     const cadastro = await postJson(app, "/auth/register", { username: "outra_conta", password: SENHA_FICTICIA }, origem);
     assert.equal(cadastro.statusCode, 201);
+  });
+});
+
+describe("CORS de GET /auth/me (token no cabeçalho Authorization)", () => {
+  let temporaria: PastaTemporaria;
+  let app: FastifyInstance;
+  let token: string;
+
+  beforeEach(async () => {
+    temporaria = await criarPastaTemporaria();
+    app = await construirApp({
+      caminhoBanco: temporaria.caminhoBanco,
+      chaveJwt: CHAVE_TESTE,
+      limiteCadastro: LIMITE_FOLGADO,
+      limiteLogin: LIMITE_FOLGADO,
+    });
+    await postJson(app, "/auth/register", { username: "conta_me", password: SENHA_FICTICIA });
+    const login = await postJson(app, "/auth/login", { username: "conta_me", password: SENHA_FICTICIA });
+    token = (login.json() as { accessToken: string }).accessToken;
+  });
+
+  afterEach(async () => {
+    await app.close();
+    await temporaria.remover();
+  });
+
+  // O que o navegador pergunta antes de um GET com Authorization.
+  function preflightMe(origem: string): Promise<LightMyRequestResponse> {
+    return app.inject({
+      method: "OPTIONS",
+      url: "/auth/me",
+      headers: {
+        origin: origem,
+        "access-control-request-method": "GET",
+        "access-control-request-headers": "authorization",
+      },
+    });
+  }
+
+  function consultar(origem: string | undefined, autorizacao?: string): Promise<LightMyRequestResponse> {
+    const headers: Record<string, string> = {};
+    if (origem !== undefined) headers.origin = origem;
+    if (autorizacao !== undefined) headers.authorization = autorizacao;
+    return app.inject({ method: "GET", url: "/auth/me", headers });
+  }
+
+  for (const origem of ORIGENS_DO_APP) {
+    it(`preflight de ${origem}: libera GET com Authorization, sem cookies`, async () => {
+      const resposta = await preflightMe(origem);
+      assert.equal(resposta.statusCode, 204);
+      assert.equal(resposta.headers["access-control-allow-origin"], origem);
+      assert.equal(resposta.headers["access-control-allow-methods"], "GET, POST");
+      assert.equal(resposta.headers["access-control-allow-headers"], "Content-Type, Authorization");
+      assert.equal(resposta.headers["access-control-allow-credentials"], undefined);
+      assert.match(String(resposta.headers.vary), /origin/i);
+    });
+
+    it(`GET de ${origem}: 200 e 401 chegam legíveis ao app`, async () => {
+      const ok = await consultar(origem, `Bearer ${token}`);
+      assert.equal(ok.statusCode, 200);
+      assert.equal(ok.headers["access-control-allow-origin"], origem);
+      assert.equal(ok.headers["access-control-allow-credentials"], undefined);
+      assert.equal((ok.json() as { user: { username: string } }).user.username, "conta_me");
+
+      const recusado = await consultar(origem, "Bearer a.b.c");
+      assert.equal(recusado.statusCode, 401);
+      assert.equal(recusado.headers["access-control-allow-origin"], origem);
+
+      const semToken = await consultar(origem);
+      assert.equal(semToken.statusCode, 401);
+      assert.equal(semToken.headers["access-control-allow-origin"], origem);
+    });
+  }
+
+  it("recusa site externo, null, sufixos e variações também no /auth/me", async () => {
+    for (const origem of ORIGENS_RECUSADAS) {
+      assertSemCors(await preflightMe(origem));
+      // Mesmo com um token válido, o navegador de outra origem não pode ler a resposta.
+      assertSemCors(await consultar(origem, `Bearer ${token}`));
+    }
+  });
+
+  it("clientes locais sem Origin continuam consultando /auth/me, sem cabeçalhos CORS", async () => {
+    const resposta = await consultar(undefined, `Bearer ${token}`);
+    assert.equal(resposta.statusCode, 200);
+    assertSemCors(resposta);
+  });
+
+  it("o preflight do /auth/me responde vazio, sem dados da conta", async () => {
+    const previa = await preflightMe("tauri://localhost");
+    assert.equal(previa.statusCode, 204);
+    assert.equal(previa.body, "");
   });
 });

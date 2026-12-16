@@ -166,6 +166,17 @@ describe("GET /auth/me", () => {
       assertSessaoInvalida(await consultarConta(app, `Bearer ${token}`), "venceu agora");
     });
 
+    it("tolera até 5 segundos de recuo do relógio só na emissão", async (t) => {
+      const agora = agoraEmSegundos();
+      t.mock.method(Date, "now", () => agora * 1000);
+      for (const recuo of [1, 5, 6]) {
+        const iat = agora + recuo;
+        const token = montarToken({ ...claimsValidas(), iat, exp: iat + 900 });
+        const resposta = await consultarConta(app, `Bearer ${token}`);
+        assert.equal(resposta.statusCode, recuo <= 5 ? 200 : 401);
+      }
+    });
+
     it("rejeita token emitido no futuro", async () => {
       const iat = agoraEmSegundos() + 600;
       const token = montarToken({ ...claimsValidas(), iat, exp: iat + 900 });
