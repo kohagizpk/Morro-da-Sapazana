@@ -37,6 +37,7 @@ Revisão da versão local 1.1c.5. A [validação da 1.1c.6](TESTE_1_1C_6.md) foi
 ## Mídia e reprodução em grupo
 
 - [ ] **17 · Provar áudio e captura na 1.1e, antes do perfil.** Priorizar a Live com som sem retorno da chamada. Depois testar câmera, troca de saída e permissões em cada WebView.
+  - **Diagnóstico no Artix Wayland.** Microfone com sinal, prévia da câmera e captura de tela repetida confirmados. [Resultados e casos pendentes](TESTE_1_1E_1.md). Falta comprovar a separação do áudio.
   - **Experimento inicial no Linux.** Em um PipeWire isolado, dois tons simularam jogo (440 Hz) e voz recebida (880 Hz). Os fones virtuais receberam os dois tons e a saída da Live recebeu só o de 440 Hz. O teste não usou dispositivos reais, Tauri ou rede.
   - **WebRTC local no Artix com WebKitGTK 2.54.5.** Em rede isolada, `max-bundle` com vídeo em elemento separado exibiu quadros sintéticos e permitiu ida e volta de dados em três tentativas. A configuração padrão com mídia e dados juntos não abriu o canal no teste. O seletor `setSinkId` estava ausente. Repetir o experimento com áudio audível e dois PCs antes de escolher a configuração definitiva. A presença de uma API não confirma que ela funciona com dispositivos reais.
   - [ ] **17a** No Linux, compartilhar um aplicativo com áudio e reproduzir simultaneamente a voz recebida pelo Sapazana nos mesmos fones. Com o microfone do transmissor mudo, quem assiste deve ouvir o aplicativo e nunca a própria voz. Repetir com microfone aberto e fones, verificando que a voz do transmissor chega uma única vez.

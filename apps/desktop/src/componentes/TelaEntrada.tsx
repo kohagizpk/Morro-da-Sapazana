@@ -10,11 +10,13 @@ interface Props {
   aoMudarTema: (tema: Tema) => void;
   // Área reutilizável: aqui entra o formulário de login ou de cadastro.
   children?: ReactNode;
+  // Escondida sem desmontar (o diagnóstico de desenvolvimento usa isto).
+  oculta?: boolean;
 }
 
-export default function TelaEntrada({ titulo, subtitulo, tema, aoMudarTema, children }: Props) {
+export default function TelaEntrada({ titulo, subtitulo, tema, aoMudarTema, children, oculta = false }: Props) {
   return (
-    <div className="tela">
+    <div className="tela" hidden={oculta} style={oculta ? { display: "none" } : undefined}>
       <PainelArte />
 
       <main className="conteudo">

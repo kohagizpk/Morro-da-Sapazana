@@ -1,4 +1,4 @@
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { lazy, Suspense, useEffect, useState, useSyncExternalStore } from "react";
 import { consultarConta } from "./api";
 import FormularioCredenciais, { TELAS, type Aviso, type Modo } from "./componentes/FormularioCredenciais";
 import TelaConta from "./componentes/TelaConta";
@@ -6,6 +6,12 @@ import TelaEntrada from "./componentes/TelaEntrada";
 import { avisoDeFim } from "./mensagens";
 import { GerenciadorSessao } from "./sessao";
 import { aplicarTema, lerTemaSalvo, salvarTema, type Tema } from "./tema";
+
+// Diagnóstico de mídia (1.1e.1): só em desenvolvimento. Na compilação de
+// produção, import.meta.env.DEV vira false e o Vite descarta estes módulos
+// (código, textos e estilos). O atalho ainda confere se está no Tauri.
+const TelaDiagnostico = import.meta.env.DEV ? lazy(() => import("./diagnostico/TelaDiagnostico")) : null;
+const AtalhoDiagnostico = import.meta.env.DEV ? lazy(() => import("./diagnostico/AtalhoDiagnostico")) : null;
 
 // Qual formulário está aberto. "versao" muda a cada troca e vira a key do
 // formulário: assim ele é recriado limpo, mesmo voltando para o mesmo modo.
@@ -41,6 +47,8 @@ export default function App() {
       }),
   );
   const sessao = useSyncExternalStore(gerenciador.assinar, gerenciador.estado);
+  // Diagnóstico de mídia aberto? A cada retorno, o foco volta ao atalho.
+  const [diagnostico, setDiagnostico] = useState({ aberto: false, retornos: 0 });
   const { modo } = entrada;
 
   // Conferir o prazo ao retomar, mesmo nos 30 s após uma confirmação.
@@ -101,20 +109,49 @@ export default function App() {
     );
   }
 
+  // Com o diagnóstico aberto, a entrada só fica escondida: o que já foi
+  // digitado continua lá ao voltar.
+  const diagnosticoAberto = TelaDiagnostico !== null && diagnostico.aberto;
+
   return (
-    <TelaEntrada titulo={TELAS[modo].titulo} subtitulo={TELAS[modo].subtitulo} tema={tema} aoMudarTema={mudarTema}>
-      <FormularioCredenciais
-        key={entrada.versao}
-        modo={modo}
-        aoTrocarModo={trocarDeTela}
-        aoContaCriada={contaCriada}
-        aoEntrar={(dados) => gerenciador.iniciar(dados)}
-        bloqueadoAte={bloqueios[modo]}
-        aoLimitar={(segundos) => registrarLimite(modo, segundos)}
-        focoInicial={entrada.foco}
-        nomeInicial={entrada.nomeInicial}
-        avisoInicial={entrada.avisoInicial}
-      />
-    </TelaEntrada>
+    <>
+      <TelaEntrada
+        titulo={TELAS[modo].titulo}
+        subtitulo={TELAS[modo].subtitulo}
+        tema={tema}
+        aoMudarTema={mudarTema}
+        oculta={diagnosticoAberto}
+      >
+        <FormularioCredenciais
+          key={entrada.versao}
+          modo={modo}
+          aoTrocarModo={trocarDeTela}
+          aoContaCriada={contaCriada}
+          aoEntrar={(dados) => gerenciador.iniciar(dados)}
+          bloqueadoAte={bloqueios[modo]}
+          aoLimitar={(segundos) => registrarLimite(modo, segundos)}
+          focoInicial={entrada.foco}
+          nomeInicial={entrada.nomeInicial}
+          avisoInicial={entrada.avisoInicial}
+        />
+        {AtalhoDiagnostico !== null && (
+          <Suspense fallback={null}>
+            <AtalhoDiagnostico
+              retornos={diagnostico.retornos}
+              aoAbrir={() => setDiagnostico((atual) => ({ ...atual, aberto: true }))}
+            />
+          </Suspense>
+        )}
+      </TelaEntrada>
+      {diagnosticoAberto && (
+        <Suspense fallback={null}>
+          <TelaDiagnostico
+            tema={tema}
+            aoMudarTema={mudarTema}
+            aoVoltar={() => setDiagnostico((atual) => ({ aberto: false, retornos: atual.retornos + 1 }))}
+          />
+        </Suspense>
+      )}
+    </>
   );
 }

@@ -5,5 +5,13 @@
     "lib": ["ES2022", "DOM"],
     "allowImportingTsExtensions": true
   },
-  "include": ["src/api.ts", "src/validacao.ts", "src/mensagens.ts", "src/sessao.ts", "test"]
+  "include": [
+    "src/api.ts",
+    "src/validacao.ts",
+    "src/mensagens.ts",
+    "src/sessao.ts",
+    "src/diagnostico/midia.ts",
+    "src/diagnostico/textos.ts",
+    "test"
+  ]
 }
