@@ -13,6 +13,7 @@
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.5",
     "@tauri-apps/cli": "^2.13.1",
+    "@types/node": "^26.6.12",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
@@ -25,7 +26,8 @@
     "build:frontend": "tsc --noEmit && vite build",
     "dev:desktop": "tauri dev",
     "build": "tauri build --debug --no-bundle",
-    "typecheck": "tsc --noEmit && cargo check --manifest-path src-tauri/Cargo.toml",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.test.json && cargo check --manifest-path src-tauri/Cargo.toml",
+    "test": "tsc -p tsconfig.test.json && node --test \"test/**/*.test.ts\"",
     "tauri": "tauri"
   },
   "type": "module"

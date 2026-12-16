@@ -9,6 +9,7 @@ import { erroDeLimite, type LimiteTentativas } from "./auth/credenciais.ts";
 import { registrarRotaLogin } from "./auth/login.ts";
 import { gerarHashFicticio } from "./auth/senha.ts";
 import { registrarJwt, TAMANHO_MINIMO_CHAVE } from "./auth/token.ts";
+import { registrarCors } from "./cors.ts";
 import { abrirBanco } from "./db/banco.ts";
 
 export interface OpcoesApp {
@@ -82,6 +83,10 @@ export async function construirApp(opcoes: OpcoesApp): Promise<FastifyInstance> 
       console.error(`Erro interno ao atender uma requisição (${erro.name}).`);
       return resposta.code(500).send({ erro: "Erro interno no servidor. Tente novamente mais tarde." });
     });
+
+    // Antes de tudo: assim até as respostas de erro e de limite (429)
+    // levam os cabeçalhos CORS e o app consegue lê-las.
+    await registrarCors(app);
 
     await app.register(rateLimit, {
       global: false, // só nas rotas que pedirem (cadastro e login, cada uma com seu contador)

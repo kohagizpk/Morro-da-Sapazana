@@ -1,5 +1,7 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
-import { ArrowRight, CircleAlert, Eye, EyeOff, Info, LockKeyhole, User } from "lucide-react";
+import { ArrowRight, CircleAlert, CircleCheck, Eye, EyeOff, Info, LockKeyhole, User } from "lucide-react";
+import { cadastrarConta, entrarNaConta } from "../api";
+import { mensagemDeFalha, mensagemDeLimite, NOME_INDISPONIVEL } from "../mensagens";
 import { validarNome, validarSenhaCadastro, validarSenhaLogin } from "../validacao";
 
 export type Modo = "login" | "cadastro";
@@ -10,12 +12,12 @@ export const TELAS = {
     titulo: "De volta ao Morro",
     subtitulo: "Entre para conversar com a sua galera.",
     botao: "Entrar",
+    botaoOcupado: "Entrando…",
     autocompleteSenha: "current-password",
     placeholderSenha: "Sua senha",
     validarSenha: validarSenhaLogin,
     dicaNome: null,
     dicaSenha: null,
-    aviso: "Campos preenchidos. A conexão com o servidor ainda não está ativa.",
     pergunta: "Ainda não tem uma conta?",
     trocar: "Criar conta",
   },
@@ -23,12 +25,12 @@ export const TELAS = {
     titulo: "Crie sua conta",
     subtitulo: "Escolha como vão te chamar por aqui.",
     botao: "Criar conta",
+    botaoOcupado: "Criando conta…",
     autocompleteSenha: "new-password",
     placeholderSenha: "Crie uma senha",
     validarSenha: validarSenhaCadastro,
     dicaNome: "3 a 32 letras sem acento, números ou _.",
     dicaSenha: "15 a 128 caracteres.",
-    aviso: "Campos válidos. A conta ainda não foi criada.",
     pergunta: "Já tem uma conta?",
     trocar: "Entrar",
   },
@@ -39,23 +41,43 @@ interface Erros {
   senha: string | null;
 }
 
+// "status" para progresso e sucesso; "alerta" para erros (role="alert").
+interface Aviso {
+  tipo: "status" | "sucesso" | "alerta";
+  texto: string;
+}
+
 const SEM_ERROS: Erros = { nome: null, senha: null };
 
 interface Props {
   modo: Modo;
   // Botão "Criar conta" / "Entrar" de baixo: troca de tela sem enviar nada.
   aoTrocarModo: () => void;
-  // Ao chegar por uma troca de tela, o cursor vai direto para o nome.
-  focarAoAbrir: boolean;
+  // Cadastro confirmado pelo servidor: o App abre o login com este nome.
+  aoContaCriada: (username: string) => void;
+  // Limite de tentativas (429) desta operação: o App guarda até quando vale.
+  bloqueadoAte: number | null;
+  aoLimitar: (segundos: number | null) => void;
+  // Para onde vai o cursor ao abrir (null = lugar nenhum, na abertura do app).
+  focoInicial: "nome" | "senha" | null;
+  nomeInicial?: string;
+  avisoInicial?: string;
 }
 
-// Formulário de login e de cadastro (1.1c.2 e 1.1c.3). Ainda NÃO fala com o
-// servidor (isso vem na 1.1c.4): ao enviar, só confere os campos. Nada é
-// enviado, registrado ou salvo, e os campos não têm "name", então nem um
+// Formulário de login e de cadastro. Quem usa passa uma key nova a cada troca
+// de tela: o formulário é recriado com campos, erros e avisos limpos e a senha
+// oculta. Trocar só o tema mantém tudo. Os campos não têm "name", então nem um
 // envio nativo levaria os valores para a URL.
-// Quem usa passa key={modo}: trocar de tela cria um formulário novo, com
-// campos, erros e avisos limpos e a senha oculta. Trocar só o tema mantém tudo.
-export default function FormularioCredenciais({ modo, aoTrocarModo, focarAoAbrir }: Props) {
+export default function FormularioCredenciais({
+  modo,
+  aoTrocarModo,
+  aoContaCriada,
+  bloqueadoAte,
+  aoLimitar,
+  focoInicial,
+  nomeInicial = "",
+  avisoInicial,
+}: Props) {
   const tela = TELAS[modo];
 
   const id = useId();
@@ -69,49 +91,134 @@ export default function FormularioCredenciais({ modo, aoTrocarModo, focarAoAbrir
   const campoNome = useRef<HTMLInputElement>(null);
   const campoSenha = useRef<HTMLInputElement>(null);
 
-  const [nome, setNome] = useState("");
+  const [nome, setNome] = useState(nomeInicial);
   const [senha, setSenha] = useState("");
   const [mostrarSenha, setMostrarSenha] = useState(false);
   const [erros, setErros] = useState<Erros>(SEM_ERROS);
-  const [camposProntos, setCamposProntos] = useState(false);
+  const [aviso, setAviso] = useState<Aviso | null>(
+    avisoInicial === undefined ? null : { tipo: "sucesso", texto: avisoInicial },
+  );
+  const [enviando, setEnviando] = useState(false);
+
+  // A trava contra envio duplo é um ref: muda na hora, antes de a tela
+  // redesenhar (dois cliques rápidos não geram duas requisições).
+  const enviandoAgora = useRef(false);
+  // Requisição em andamento: cancelada se o formulário sair da tela, para uma
+  // resposta antiga nunca mexer na tela errada.
+  const requisicao = useRef<AbortController | null>(null);
 
   useEffect(() => {
-    if (focarAoAbrir) campoNome.current?.focus();
-  }, [focarAoAbrir]);
+    return () => requisicao.current?.abort();
+  }, []);
+
+  useEffect(() => {
+    if (focoInicial === "nome") campoNome.current?.focus();
+    if (focoInicial === "senha") campoSenha.current?.focus();
+  }, [focoInicial]);
 
   // Um único ponto de envio: clique no botão roxo ou Enter dentro de um campo.
-  function enviar(evento: FormEvent<HTMLFormElement>) {
+  async function enviar(evento: FormEvent<HTMLFormElement>) {
     evento.preventDefault();
+    if (enviandoAgora.current) return;
+
     const novosErros: Erros = { nome: validarNome(nome), senha: tela.validarSenha(senha) };
     setErros(novosErros);
-
     if (novosErros.nome || novosErros.senha) {
-      setCamposProntos(false);
+      setAviso(null);
       (novosErros.nome ? campoNome : campoSenha).current?.focus();
       return;
     }
 
     setMostrarSenha(false);
-    setCamposProntos(true);
+
+    // Ainda dentro do prazo de um 429 desta operação: avisa sem gastar outra tentativa.
+    if (bloqueadoAte !== null && Date.now() < bloqueadoAte) {
+      const restante = Math.ceil((bloqueadoAte - Date.now()) / 1000);
+      setAviso({ tipo: "alerta", texto: mensagemDeLimite(modo, restante) });
+      return;
+    }
+
+    enviandoAgora.current = true;
+    setEnviando(true);
+    setAviso({ tipo: "status", texto: tela.botaoOcupado });
+
+    const controlador = new AbortController();
+    requisicao.current = controlador;
+    // Só os espaços externos do nome saem. Sem mudar maiúsculas; a senha vai inteira.
+    const credenciais = { username: nome.trim(), password: senha };
+
+    try {
+      const resultado =
+        modo === "login"
+          ? await entrarNaConta(credenciais, { sinal: controlador.signal })
+          : await cadastrarConta(credenciais, { sinal: controlador.signal });
+
+      // O formulário saiu da tela durante a espera: não mexe em nada.
+      if (controlador.signal.aborted) return;
+
+      if (resultado.ok) {
+        if (modo === "cadastro") {
+          aoContaCriada(resultado.username);
+          return;
+        }
+        setSenha("");
+        setAviso({ tipo: "sucesso", texto: `Login confirmado para @${resultado.username}.` });
+        return;
+      }
+
+      const { falha } = resultado;
+      if (falha.tipo === "cancelado") return;
+      if (falha.tipo === "credenciais") {
+        setSenha("");
+        setAviso({ tipo: "alerta", texto: mensagemDeFalha(modo, falha) });
+        campoSenha.current?.focus();
+        return;
+      }
+      if (falha.tipo === "nome-indisponivel") {
+        setErros({ nome: NOME_INDISPONIVEL, senha: null });
+        setAviso(null);
+        campoNome.current?.focus();
+        return;
+      }
+      if (falha.tipo === "limite") aoLimitar(falha.segundos);
+      setAviso({ tipo: "alerta", texto: mensagemDeFalha(modo, falha) });
+    } finally {
+      // Os controles sempre voltam, em qualquer resultado.
+      if (requisicao.current === controlador) requisicao.current = null;
+      enviandoAgora.current = false;
+      if (!controlador.signal.aborted) setEnviando(false);
+    }
   }
 
   // Ao editar, o aviso some. Um erro já mostrado é reavaliado: some quando o
-  // valor fica certo.
+  // valor fica certo. Durante o envio os campos ficam só para leitura.
   function editarNome(valor: string) {
+    if (enviandoAgora.current) return;
     setNome(valor);
-    setCamposProntos(false);
+    setAviso(null);
     if (erros.nome) setErros((atual) => ({ ...atual, nome: validarNome(valor) }));
   }
 
   function editarSenha(valor: string) {
+    if (enviandoAgora.current) return;
     setSenha(valor);
-    setCamposProntos(false);
+    setAviso(null);
     if (erros.senha) setErros((atual) => ({ ...atual, senha: tela.validarSenha(valor) }));
+  }
+
+  function alternarSenha() {
+    if (enviandoAgora.current) return;
+    setMostrarSenha((atual) => !atual);
+  }
+
+  function trocarModo() {
+    if (enviandoAgora.current) return;
+    aoTrocarModo();
   }
 
   return (
     // noValidate: as mensagens são nossas, sem os balões nativos duplicados.
-    <form className="formulario" noValidate onSubmit={enviar}>
+    <form className="formulario" noValidate onSubmit={enviar} aria-busy={enviando}>
       <div className="campo">
         <label className="campo__rotulo" htmlFor={idNome}>
           Nome de usuário
@@ -125,6 +232,7 @@ export default function FormularioCredenciais({ modo, aoTrocarModo, focarAoAbrir
             type="text"
             value={nome}
             onChange={(evento) => editarNome(evento.target.value)}
+            readOnly={enviando}
             placeholder="seu_usuario"
             autoComplete="username"
             autoCapitalize="none"
@@ -152,6 +260,7 @@ export default function FormularioCredenciais({ modo, aoTrocarModo, focarAoAbrir
             type={mostrarSenha ? "text" : "password"}
             value={senha}
             onChange={(evento) => editarSenha(evento.target.value)}
+            readOnly={enviando}
             placeholder={tela.placeholderSenha}
             autoComplete={tela.autocompleteSenha}
             autoCapitalize="none"
@@ -167,7 +276,8 @@ export default function FormularioCredenciais({ modo, aoTrocarModo, focarAoAbrir
             className="campo__olho"
             aria-label={mostrarSenha ? "Ocultar senha" : "Mostrar senha"}
             aria-controls={idSenha}
-            onClick={() => setMostrarSenha((atual) => !atual)}
+            aria-disabled={enviando || undefined}
+            onClick={alternarSenha}
           >
             {mostrarSenha ? (
               <EyeOff aria-hidden="true" focusable="false" size={19} strokeWidth={1.75} />
@@ -180,17 +290,31 @@ export default function FormularioCredenciais({ modo, aoTrocarModo, focarAoAbrir
         {erros.senha && <MensagemErro id={idErroSenha} texto={erros.senha} />}
       </div>
 
-      <button type="submit" className="botao-principal">
-        {tela.botao}
-        <ArrowRight aria-hidden="true" focusable="false" size={17} strokeWidth={2} />
+      {/* aria-disabled em vez de disabled: o botão não perde o foco durante a espera. */}
+      <button type="submit" className="botao-principal" aria-disabled={enviando || undefined}>
+        {enviando ? tela.botaoOcupado : tela.botao}
+        {!enviando && <ArrowRight aria-hidden="true" focusable="false" size={17} strokeWidth={2} />}
       </button>
 
-      {/* Fica sempre na página (vazia) para o leitor de tela anunciar a mudança. */}
+      {/* As duas regiões ficam sempre na página (vazias) para o leitor de tela
+          anunciar as mudanças: status para progresso e sucesso, alert para erros. */}
       <p role="status" className="formulario__status">
-        {camposProntos && (
+        {aviso && aviso.tipo !== "alerta" && (
           <>
-            <Info aria-hidden="true" focusable="false" size={15} strokeWidth={2} />
-            {tela.aviso}
+            {aviso.tipo === "sucesso" ? (
+              <CircleCheck aria-hidden="true" focusable="false" size={15} strokeWidth={2} />
+            ) : (
+              <Info aria-hidden="true" focusable="false" size={15} strokeWidth={2} />
+            )}
+            {aviso.texto}
+          </>
+        )}
+      </p>
+      <p role="alert" className="formulario__status formulario__status--alerta">
+        {aviso?.tipo === "alerta" && (
+          <>
+            <CircleAlert aria-hidden="true" focusable="false" size={15} strokeWidth={2} />
+            {aviso.texto}
           </>
         )}
       </p>
@@ -198,7 +322,7 @@ export default function FormularioCredenciais({ modo, aoTrocarModo, focarAoAbrir
       <p className="troca">
         {tela.pergunta}{" "}
         {/* type="button": trocar de tela nunca envia o formulário. */}
-        <button type="button" className="troca__botao" onClick={aoTrocarModo}>
+        <button type="button" className="troca__botao" aria-disabled={enviando || undefined} onClick={trocarModo}>
           {tela.trocar}
         </button>
       </p>
