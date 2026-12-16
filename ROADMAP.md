@@ -29,7 +29,7 @@ O MVP deve permitir conversar com amigos e compartilhar a tela com áudio sem re
 - [x] **1.1c.7** Centralizar as validações comuns em `packages/shared` e preservar o contrato das duas aplicações. [Critérios da pendência 07](docs/PENDENCIAS.md#entrada-e-conta).
 - [ ] **1.1e** Provar a viabilidade da Live antes do perfil. [Testes de mídia](docs/PENDENCIAS.md#mídia-e-reprodução-em-grupo).
   - [x] **1.1e.1** Criar diagnóstico de mídia exclusivo de desenvolvimento no Tauri. Separar API presente, recurso testado e resultado. Capturar somente após ação explícita. [Resultados e limites do diagnóstico](docs/TESTE_1_1E_1.md).
-  - [ ] **1.1e.2** Isolar som de aplicativo e voz recebida no Linux. Testar PipeWire, portal no Wayland e captura no X11. [Medição local validada no Wayland, X11 pendente](docs/TESTE_1_1E_2.md).
+  - [ ] **1.1e.2** Isolar som de aplicativo e voz recebida no Linux. Testar PipeWire, portal no Wayland e captura no X11. [Áudio local validado no Wayland e Xvfb. Vídeo em Xorg real pendente](docs/TESTE_1_1E_2.md).
   - [ ] **1.1e.3** Repetir no Windows, registrando versão, fonte e suporte à captura por processo.
   - [ ] **1.1e.4** Validar entre dois PCs nos dois sentidos, incluindo microfone, troca de saída e perda da fonte. Registrar a decisão sobre os componentes nativos necessários.
 - [ ] **1.1d** Perfil básico com imagem padrão.
