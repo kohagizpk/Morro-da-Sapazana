@@ -5,6 +5,8 @@
 // Fora disso, o módulo nem é compilado.
 #[cfg(any(test, all(dev, target_os = "linux")))]
 mod diagnostico_midia;
+#[cfg(all(target_os = "linux", any(test, dev)))]
+mod diagnostico_audio;
 
 fn main() {
     let builder = tauri::Builder::default();

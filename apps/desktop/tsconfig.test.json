@@ -12,6 +12,7 @@
     "src/sessao.ts",
     "src/diagnostico/midia.ts",
     "src/diagnostico/textos.ts",
+    "src/diagnostico/audioLive.ts",
     "test"
   ]
 }

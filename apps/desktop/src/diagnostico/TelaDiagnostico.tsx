@@ -29,6 +29,7 @@ import {
   textoTentativa,
 } from "./textos";
 import { conectarPrevia } from "./previa";
+import SecaoAudioLive from "./SecaoAudioLive";
 import "./diagnostico.css";
 
 interface Props {
@@ -309,6 +310,7 @@ export default function TelaDiagnostico({ tema, aoMudarTema, aoVoltar }: Props) 
               ))}
             </tbody>
           </table>
+          <SecaoAudioLive />
         </section>
       </main>
     </div>

@@ -246,6 +246,11 @@ mod tauri_glue {
         f(&mut politica, &contexto)
     }
 
+    /// Mesma janela e origem exigidas pelo tratador de permissões.
+    pub fn contexto_valido<R: Runtime>(webview: &Webview<R>) -> bool {
+        com_politica(webview, |_, contexto| contexto.problema().is_none())
+    }
+
     #[tauri::command]
     fn diagnostico_autorizar(webview: Webview, recurso: String) -> Result<u64, String> {
         let recurso = Recurso::do_texto(&recurso).ok_or_else(|| "recurso-invalido".to_owned())?;
@@ -268,9 +273,12 @@ mod tauri_glue {
     }
 
     pub fn instalar(builder: Builder<Wry>) -> Builder<Wry> {
+        use crate::diagnostico_audio::comandos as audio;
         builder
             .manage(Estado(Mutex::new(Politica::default())))
+            .manage(audio::Estado::default())
             .on_page_load(|webview, carga: &PageLoadPayload<'_>| {
+                audio::parar_tudo(webview);
                 let origem = carga.url().origin().ascii_serialization();
                 let estado = webview.state::<Estado>();
                 let mut politica = estado.0.lock().unwrap_or_else(|e| e.into_inner());
@@ -285,12 +293,19 @@ mod tauri_glue {
                     PermissionResponse::Deny
                 }
             })
-            .invoke_handler(tauri::generate_handler![diagnostico_autorizar, diagnostico_encerrar])
+            .invoke_handler(tauri::generate_handler![
+                diagnostico_autorizar,
+                diagnostico_encerrar,
+                audio::audio_live_listar,
+                audio::audio_live_iniciar,
+                audio::audio_live_estado,
+                audio::audio_live_parar
+            ])
     }
 }
 
 #[cfg(all(dev, target_os = "linux"))]
-pub use tauri_glue::instalar;
+pub use tauri_glue::{contexto_valido, instalar};
 
 // ── Testes da política (simulados, sem WebView) ─────────────────────────────
 

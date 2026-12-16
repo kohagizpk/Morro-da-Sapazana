@@ -10,3 +10,5 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 tauri = { version = "2", features = [] }
+# Já vem com o Tauri (mesma versão no Cargo.lock); usado pelo diagnóstico de áudio.
+serde_json = "1"
