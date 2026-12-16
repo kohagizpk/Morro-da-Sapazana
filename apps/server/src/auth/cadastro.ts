@@ -1,5 +1,6 @@
 // Rota POST /auth/register: cadastra um usuário novo.
 import { randomUUID } from "node:crypto";
+import { NOME_MAXIMO, NOME_MINIMO, nomeCanonico, problemaNaSenhaDeCadastro, SENHA_MAXIMO, SENHA_MINIMO } from "@sapazana/shared";
 import type { FastifyInstance } from "fastify";
 import type { Banco } from "../db/banco.ts";
 import { users } from "../db/schema.ts";
@@ -7,7 +8,6 @@ import {
   erroDeLimite,
   ESQUEMA_ERRO,
   ESQUEMA_USUARIO,
-  FORMATO_USERNAME,
   invalido,
   lerCredenciais,
   LIMITE_CORPO_BYTES,
@@ -17,9 +17,6 @@ import {
 } from "./credenciais.ts";
 import { gerarHashSenha } from "./senha.ts";
 
-const SENHA_MINIMO = 15;
-const SENHA_MAXIMO = 128;
-
 // Código do SQLite para violação de UNIQUE (SQLITE_CONSTRAINT_UNIQUE).
 const SQLITE_CONSTRAINT_UNIQUE = 2067;
 
@@ -28,18 +25,19 @@ export function validarCadastro(corpo: unknown): ResultadoLeitura {
   if (!dados.ok) {
     return dados;
   }
-  if (!FORMATO_USERNAME.test(dados.username)) {
+  // O formato ASCII é conferido ANTES de passar para minúsculas.
+  const username = nomeCanonico(dados.username);
+  if (username === null) {
     return invalido(
-      "O nome de usuário deve ter de 3 a 32 caracteres, usando só letras sem acento (a-z), números e sublinhado (_).",
+      `O nome de usuário deve ter de ${NOME_MINIMO} a ${NOME_MAXIMO} caracteres, usando só letras sem acento (a-z), números e sublinhado (_).`,
     );
   }
-  // Conta caracteres de verdade (um emoji = 1), não bytes. Sem cortar nada.
-  const tamanhoSenha = [...dados.password].length;
-  if (tamanhoSenha < SENHA_MINIMO || tamanhoSenha > SENHA_MAXIMO) {
+  // Conta pontos de código (um emoji = 1), não bytes. Sem cortar nada. O
+  // Unicode quebrado já foi recusado em lerCredenciais.
+  if (problemaNaSenhaDeCadastro(dados.password) !== null) {
     return invalido(`A senha deve ter de ${SENHA_MINIMO} a ${SENHA_MAXIMO} caracteres.`);
   }
-  // Só agora, com o formato ASCII já conferido, passa para minúsculas.
-  return { ok: true, username: dados.username.toLowerCase(), password: dados.password };
+  return { ok: true, username, password: dados.password };
 }
 
 // Só considera "nome repetido" o conflito da coluna users.username.

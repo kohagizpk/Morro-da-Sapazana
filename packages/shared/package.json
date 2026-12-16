@@ -2,5 +2,23 @@
   "name": "@sapazana/shared",
   "version": "0.0.0",
   "private": true,
-  "description": "Reservado para tipos TypeScript compartilhados entre server e desktop."
+  "description": "Regras e tipos comuns ao servidor e ao desktop, sem dependências.",
+  "type": "module",
+  "exports": {
+    ".": {
+      "sapazana-fonte": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "devDependencies": {
+    "typescript": "^7.0.2"
+  },
+  "scripts": {
+    "build": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\" && tsc",
+    "typecheck": "tsc --noEmit"
+  }
 }

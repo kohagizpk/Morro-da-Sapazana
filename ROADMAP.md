@@ -26,7 +26,7 @@ O MVP deve permitir conversar com amigos e compartilhar a tela com áudio sem re
     - [x] **1.1c.4** Conectar os formulários à API e tratar carregamento, falhas e limites de tentativas.
     - [x] **1.1c.5** Validar a sessão, tratar expiração e permitir sair da conta.
     - [x] **1.1c.6** Testar o fluxo completo no Linux e no Windows. [Resultados e cobertura](docs/TESTE_1_1C_6.md).
-- [ ] **1.1c.7** Centralizar as validações comuns em `packages/shared` e preservar o contrato das duas aplicações. [Critérios da pendência 07](docs/PENDENCIAS.md#entrada-e-conta).
+- [x] **1.1c.7** Centralizar as validações comuns em `packages/shared` e preservar o contrato das duas aplicações. [Critérios da pendência 07](docs/PENDENCIAS.md#entrada-e-conta).
 - [ ] **1.1e** Provar a viabilidade da Live antes do perfil. [Testes de mídia](docs/PENDENCIAS.md#mídia-e-reprodução-em-grupo).
   - [ ] **1.1e.1** Criar diagnóstico de mídia exclusivo de desenvolvimento no Tauri. Separar API presente, recurso testado e resultado. Capturar somente após ação explícita.
   - [ ] **1.1e.2** Isolar som de aplicativo e voz recebida no Linux. Testar PipeWire, portal no Wayland e captura no X11.
@@ -40,15 +40,15 @@ O MVP deve permitir conversar com amigos e compartilhar a tela com áudio sem re
 - [ ] **1.4** Mensagens diretas, amigos e presença.
 - [ ] **1.5** Publicar o servidor e validar uma conversa entre dois PCs pela internet.
   - [ ] **1.5a** Testar Node.js, Argon2id, migrações, SQLite, persistência e WSS na Square Cloud com dados fictícios.
-  - [ ] **1.5b** Testar backup e restauração, autenticação Web, proxy, limites e consumo. [Verificações de publicação](docs/PENDENCIAS.md#publicação-e-sessões-longas).
+  - [ ] **1.5b** Testar backup e restauração, autenticação do WebSocket na primeira mensagem, proxy da hospedagem, limites e consumo. [Verificações de publicação](docs/PENDENCIAS.md#publicação-e-sessões-longas).
   - [ ] **1.5c** Revisar privacidade e exclusão de conta, publicar com autorização e testar entre duas redes.
 - [ ] **1.6** Adicionar fotos e banners após o chat.
   - [ ] **1.6a** Validar, otimizar e remover metadados no servidor. Testar envio, substituição e exclusão no armazenamento compatível com S3.
   - [ ] **1.6b** Criar prévia e recorte, salvar ou cancelar e verificar o perfil após novo login.
 - [ ] **1.7** Publicar site e aplicativo Web em um projeto Vercel.
-  - [ ] **1.7a** Reaproveitar interface e cliente. Testar login, perfil e chat entre Web e Desktop e acesso direto a rotas internas.
-  - [ ] **1.7b** Publicar página inicial e downloads de versões verificadas via GitHub Releases.
-- [ ] **1.8** Implementar renovação e revogação de sessões e testar reconexão sem interrupção após 15 minutos.
+  - [ ] **1.7a** Reaproveitar interface e cliente. Testar login Web com cookies de terceiros bloqueados, perfil, chat por WSS direto com a API, interoperabilidade com o Desktop e acesso direto a rotas internas.
+  - [ ] **1.7b** Publicar página inicial e links para pacotes de cliente verificados no GitHub Releases. Aceitar empacotamento manual nessa etapa. Identificar plataforma, versão, formato e assinatura. Não distribuir o ZIP de testes com servidor local como cliente oficial.
+- [ ] **1.8** Implementar renovação e revogação de sessões. Validar o fluxo Web na mesma origem, proteção contra CSRF, ausência de cache privado indevido e reconexão após 15 minutos no Desktop e na Web.
 
 ---
 
@@ -58,6 +58,7 @@ Antes da 2.1, validar sessões longas e revisar os resultados da prova de mídia
 
 Em cada tarefa de mídia, testar o recurso no WebKitGTK (Linux Wayland e X11) e no WebView2 (Windows). Na 2.5, validar o seletor do portal e a captura via PipeWire no Wayland.
 - [ ] **2.1** Canais de Voz: entrar/sair da call com sinalização via `apps/server` e áudio WebRTC (Opus), preferindo conexão direta.
+  - [ ] **2.1a** Antes da primeira conexão, avisar que participantes podem descobrir o IP uns dos outros. Se a pessoa não aceitar, não iniciar conexão direta.
 - [ ] **2.2** Controles essenciais de call: mutar microfone, ensurdecer áudio, indicar quem está falando e configurar áudio.
   - [ ] **2.2a** Implementar mute, silenciar a saída e indicador de fala.
   - [ ] **2.2b** Selecionar microfone e saída (fone ou alto-falante) separadamente, antes e durante a call. Incluir padrão do sistema, medidor de entrada e teste de saída.
@@ -71,6 +72,7 @@ Em cada tarefa de mídia, testar o recurso no WebKitGTK (Linux Wayland e X11) e 
   - [ ] **2.5c** Testar Linux → Windows e Windows → Linux com dois e três participantes. Verificar fala simultânea, mute, troca de fones, fechamento da fonte e reconexão. Nenhum participante deve ouvir a própria voz pela Live.
   - [ ] **2.5d** Verificar separadamente quais navegadores permitem compartilhar com áudio isolado e indicar limitações.
 - [ ] **2.6** Testar retransmissão TURN em redes restritas, credenciais temporárias, cotas e alertas de consumo.
+  - [ ] **2.6a** Oferecer “Somente retransmissão” antes da conexão. Testar voz, câmera, Live e reconexão. Se o TURN falhar ou atingir a cota, avisar e encerrar a tentativa sem trocar para conexão direta.
 - [ ] **2.7** **Ouvir e assistir juntos** dentro da call por link, com adesão individual.
   - [ ] **2.7a** Adicionar a ação “Juntos” ao lado de Live. Identificar links de YouTube, SoundCloud e Spotify, confirmar o conteúdo e convidar a sala. Colar no chat não deve iniciar reprodução.
   - [ ] **2.7b** Validar o player oficial do YouTube nas duas WebViews e sincronizar vídeo, pausa e posição entre dois PCs. Exibir o vídeo completo com controles.
@@ -88,4 +90,4 @@ Acesso remoto e modo jogos ficam adiados por tempo indeterminado. A Live não de
 ## Distribuição e otimizações independentes
 
 - [ ] **4.4** **Captura de Vídeo por Hardware (60+ FPS / baixa latência):** pipeline nativo com DXGI/NVENC no Windows e PipeWire + VA-API/NVENC no Linux, com ajuste de bitrate e resolução.
-- [ ] **4.5** Empacotamento e instaladores open-source (`.exe` / NSIS no Windows; `.AppImage` / `.deb` / Flatpak no Linux) via GitHub Actions.
+- [ ] **4.5** Automatizar empacotamento e geração de instaladores (`.exe` / NSIS no Windows; `.AppImage` / `.deb` / Flatpak no Linux) via GitHub Actions.

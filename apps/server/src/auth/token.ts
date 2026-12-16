@@ -1,6 +1,7 @@
 // Token de acesso (JWT) usado depois do login.
 // Assinatura e verificação são feitas pela biblioteca @fastify/jwt (fast-jwt).
 import fastifyJwt from "@fastify/jwt";
+import { FORMATO_UUID } from "@sapazana/shared";
 import type { FastifyInstance } from "fastify";
 
 export const EMISSOR = "sapazana-server";
@@ -10,9 +11,6 @@ export const DURACAO_TOKEN_SEGUNDOS = 900; // 15 minutos
 // Absorve pequenos recuos do relógio apenas na emissão. A verificação
 // de exp e nbf pela biblioteca continua sem margem.
 const MARGEM_EMISSAO_SEGUNDOS = 5;
-
-// Formato dos ids criados com randomUUID() no cadastro.
-const FORMATO_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 // Só o esquema Bearer, um espaço e um JWT (três partes em base64url).
 const FORMATO_AUTORIZACAO = /^Bearer ([A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*)$/i;

@@ -1,9 +1,8 @@
 // Regras comuns ao cadastro e ao login: leitura do corpo, formato do nome,
 // limites de tamanho e de tentativas, respostas de erro e cabeçalhos.
+// As regras de nome e senha ficam em @sapazana/shared (packages/shared).
+import { limparNome, textoBemFormado, type Credenciais } from "@sapazana/shared";
 import type { FastifyReply, FastifyRequest } from "fastify";
-
-// Letras ASCII sem acento, dígitos e sublinhado, de 3 a 32 caracteres.
-export const FORMATO_USERNAME = /^[A-Za-z0-9_]{3,32}$/;
 
 // Maior corpo válido: nome de 32 + senha de 128 emojis escritos como
 // "🐸" (12 caracteres cada) ≈ 1,6 KB. 4 KiB dá folga sem abrir brecha.
@@ -14,9 +13,7 @@ export interface LimiteTentativas {
   janelaMs: number;
 }
 
-export type ResultadoLeitura =
-  | { ok: true; username: string; password: string }
-  | { ok: false; mensagem: string };
+export type ResultadoLeitura = ({ ok: true } & Credenciais) | { ok: false; mensagem: string };
 
 export function invalido(mensagem: string): { ok: false; mensagem: string } {
   return { ok: false, mensagem };
@@ -24,9 +21,10 @@ export function invalido(mensagem: string): { ok: false; mensagem: string } {
 
 // Confere a ESTRUTURA do corpo: objeto JSON com exatamente username e
 // password, os dois em texto. Devolve o nome só sem espaços externos, ainda
-// com as maiúsculas: quem chama confere FORMATO_USERNAME e SÓ DEPOIS converte
-// para minúsculas (o símbolo Kelvin U+212A, por exemplo, vira "k" em
-// minúsculas e passaria na regra ASCII). A senha volta exatamente como chegou.
+// com as maiúsculas: quem chama usa nomeCanonico(), que confere o formato
+// ASCII e SÓ DEPOIS converte para minúsculas (o símbolo Kelvin U+212A, por
+// exemplo, vira "k" em minúsculas e passaria na regra ASCII). A senha volta
+// exatamente como chegou.
 export function lerCredenciais(corpo: unknown): ResultadoLeitura {
   if (typeof corpo !== "object" || corpo === null || Array.isArray(corpo)) {
     return invalido("Envie um objeto JSON com os campos username e password.");
@@ -44,11 +42,11 @@ export function lerCredenciais(corpo: unknown): ResultadoLeitura {
   }
   // Unicode quebrado (metade de um emoji, por exemplo) não pode ser guardado
   // nem comparado de forma fiel, então é recusado.
-  if (!password.isWellFormed()) {
+  if (!textoBemFormado(password)) {
     return invalido("A senha contém caracteres inválidos.");
   }
 
-  return { ok: true, username: username.trim(), password };
+  return { ok: true, username: limparNome(username), password };
 }
 
 // Respostas com dados da conta ou token não podem ficar guardadas em cache.

@@ -56,7 +56,7 @@ Quem transmite ouve o jogo e os amigos. Quem assiste ouve o jogo pela Live e os 
 
 O Desktop e a Web usam a mesma conta e os mesmos contratos. O servidor Fastify gerencia contas, perfis, servidores, canais, mensagens, presença e sinalização das chamadas. Em produção, usar HTTPS para a API e WSS para eventos. Manter desenvolvimento local em loopback.
 
-Autenticar o WebSocket na primeira mensagem, com prazo de espera limitado. Até confirmar a sessão, recusar os demais eventos e não enviar dados privados. Validar origem, formato, tamanho e autorização por ação. Não incluir tokens na URL ou nos registros. Ao reconectar, recuperar mensagens perdidas sem duplicação.
+O cliente Web abre WSS diretamente com o servidor da Square Cloud ou da instalação própria. O proxy HTTP de autenticação da Web não participa dessa conexão. Autenticar o WebSocket na primeira mensagem, com prazo de espera limitado. Até confirmar a sessão, recusar os demais eventos e não enviar dados privados. Validar origem, formato, tamanho e autorização por ação. Não incluir tokens na URL ou nos registros. Ao reconectar, recuperar mensagens perdidas sem duplicação.
 
 Usar Argon2id, testar concorrência e limitar tentativas por IP e por conta sem facilitar o bloqueio de terceiros. A sessão inicial dura 15 minutos em memória. Para sessões longas, prever rotação e revogação conforme a [decisão 001](docs/decisions/001-hospedagem-e-web.md).
 
@@ -66,7 +66,7 @@ O chat inicial não terá criptografia de ponta a ponta. O servidor poderá ler 
 
 ### Mídia e custo
 
-Voz, câmera e Live usam WebRTC com SRTP. Preferir conexão direta quando compatível com a privacidade escolhida. Usar STUN para descobrir rotas e TURN quando necessário, com credenciais temporárias emitidas pelo servidor. Medir tráfego retransmitido e custo antes de ampliar os grupos.
+Voz, câmera e Live usam WebRTC com SRTP. Antes da primeira conexão, avisar sobre a exposição de IP entre participantes. Com autorização, preferir conexão direta. No modo “Somente retransmissão”, usar exclusivamente TURN desde a negociação, inclusive ao reconectar. Se a retransmissão estiver indisponível, avisar e não iniciar conexão direta. O serviço de retransmissão ainda recebe o IP do cliente. Usar STUN para descobrir rotas e TURN quando necessário, com credenciais temporárias emitidas pelo servidor. Medir tráfego retransmitido e custo antes de ampliar os grupos.
 
 Testar inicialmente até cinco pessoas em voz, quatro com câmera e uma Live simultânea por sala. São hipóteses para os testes. Em conexão direta, cada espectador adicional pode exigir outra cópia do vídeo no upload de quem transmite. Comparar com um servidor de encaminhamento de mídia (SFU) se as medições justificarem.
 

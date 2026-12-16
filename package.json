@@ -8,7 +8,7 @@
   ],
   "scripts": {
     "dev:desktop": "npm run dev:desktop -w @sapazana/desktop",
-    "typecheck": "npm run typecheck -w @sapazana/desktop -w @sapazana/server",
+    "typecheck": "npm run typecheck -w @sapazana/shared -w @sapazana/desktop -w @sapazana/server",
     "build": "npm run build -w @sapazana/desktop -w @sapazana/server",
     "dev:server": "npm run dev -w @sapazana/server",
     "test:server": "npm run test -w @sapazana/server",

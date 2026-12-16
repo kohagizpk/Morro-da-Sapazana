@@ -1,4 +1,5 @@
 // Rota POST /auth/login: confere nome e senha e devolve um token de acesso.
+import { nomeCanonico } from "@sapazana/shared";
 import { eq } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import type { Banco } from "../db/banco.ts";
@@ -7,7 +8,6 @@ import {
   erroDeLimite,
   ESQUEMA_ERRO,
   ESQUEMA_USUARIO,
-  FORMATO_USERNAME,
   lerCredenciais,
   LIMITE_CORPO_BYTES,
   semCache,
@@ -64,9 +64,10 @@ export function registrarRotaLogin(
       }
 
       // Um nome fora do formato não pode existir: nem consulta o banco.
-      // O formato ASCII é conferido ANTES de passar para minúsculas.
+      // nomeCanonico confere o formato ASCII ANTES de passar para minúsculas.
       // Consulta com parâmetros pelo Drizzle (sem montar SQL com texto).
-      const conta = FORMATO_USERNAME.test(dados.username)
+      const username = nomeCanonico(dados.username);
+      const conta = username !== null
         ? await db
             .select({
               id: users.id,
@@ -75,7 +76,7 @@ export function registrarRotaLogin(
               createdAt: users.createdAt,
             })
             .from(users)
-            .where(eq(users.username, dados.username.toLowerCase()))
+            .where(eq(users.username, username))
             .get()
         : undefined;
 

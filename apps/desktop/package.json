@@ -5,6 +5,7 @@
   "dependencies": {
     "@fontsource/barlow-condensed": "^5.3.1",
     "@fontsource/dm-sans": "^5.3.1",
+    "@sapazana/shared": "0.0.0",
     "@tauri-apps/api": "^2.13.0",
     "lucide-react": "^1.92.0",
     "react": "^19.3.1",
@@ -27,7 +28,7 @@
     "dev:desktop": "tauri dev",
     "build": "tauri build --debug --no-bundle",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.test.json && cargo check --manifest-path src-tauri/Cargo.toml",
-    "test": "tsc -p tsconfig.test.json && node --test \"test/**/*.test.ts\"",
+    "test": "tsc -p tsconfig.test.json && node --conditions=sapazana-fonte --test \"test/**/*.test.ts\"",
     "tauri": "tauri"
   },
   "type": "module"

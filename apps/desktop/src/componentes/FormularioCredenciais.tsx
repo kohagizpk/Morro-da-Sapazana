@@ -1,3 +1,4 @@
+import { NOME_MAXIMO, NOME_MINIMO, SENHA_MAXIMO, SENHA_MINIMO } from "@sapazana/shared";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { ArrowRight, CircleAlert, CircleCheck, Eye, EyeOff, Info, LockKeyhole, User } from "lucide-react";
 import { cadastrarConta, entrarNaConta, type SessaoDoLogin } from "../api";
@@ -55,8 +56,8 @@ export const TELAS = {
     autocompleteSenha: "new-password",
     placeholderSenha: "Crie uma senha",
     validarSenha: validarSenhaCadastro,
-    dicaNome: "3 a 32 letras sem acento, números ou _.",
-    dicaSenha: "15 a 128 caracteres.",
+    dicaNome: `${NOME_MINIMO} a ${NOME_MAXIMO} letras sem acento, números ou _.`,
+    dicaSenha: `${SENHA_MINIMO} a ${SENHA_MAXIMO} caracteres.`,
     pergunta: "Já tem uma conta?",
     trocar: "Entrar",
   },

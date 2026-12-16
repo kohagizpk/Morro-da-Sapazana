@@ -10,22 +10,16 @@
 //   quem chamou (o gerenciador da sessão);
 // - a resposta só é aceita depois de conferido o status e o formato.
 //
-// Este arquivo não importa nada, para poder ser testado sozinho pelo Node.
+// Este arquivo só importa as regras puras de @sapazana/shared, para poder ser
+// testado sozinho pelo Node.
+import { FORMATO_USERNAME_CANONICO, FORMATO_UUID, type Credenciais, type Usuario } from "@sapazana/shared";
+
+// Credenciais e dados da conta (o id é interno: nunca vai para a tela) têm o
+// mesmo formato no servidor e no app.
+export type { Credenciais, Usuario };
 
 export const BASE_API = "http://127.0.0.1:3000";
 export const PRAZO_MS = 10_000;
-
-export interface Credenciais {
-  username: string;
-  password: string;
-}
-
-// Dados da conta como o servidor devolve. O id é interno: nunca vai para a tela.
-export interface Usuario {
-  id: string;
-  username: string;
-  createdAt: string;
-}
 
 // O que o login deixa para a sessão: o token, o prazo ABSOLUTO (em ms do
 // relógio local, contado a partir do momento do envio) e a conta.
@@ -62,11 +56,7 @@ export interface Opcoes {
   agora?: () => number;
 }
 
-// Usernames que o servidor devolve: já em minúsculas.
-const FORMATO_USERNAME_SERVIDOR = /^[a-z0-9_]{3,32}$/;
 const FORMATO_JWT = /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/;
-// ids criados com randomUUID() no servidor.
-const FORMATO_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 // Data em ISO 8601 com fuso UTC, como o servidor grava (toISOString).
 const FORMATO_DATA = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/;
 const SO_SEGUNDOS = /^\d{1,6}$/;
@@ -203,7 +193,8 @@ function usuarioValido(valor: unknown): Usuario | null {
   if (!ehObjeto(valor)) return null;
   const { id, username, createdAt } = valor;
   if (typeof id !== "string" || !FORMATO_UUID.test(id)) return null;
-  if (typeof username !== "string" || !FORMATO_USERNAME_SERVIDOR.test(username)) return null;
+  // Usernames que o servidor devolve: já em minúsculas.
+  if (typeof username !== "string" || !FORMATO_USERNAME_CANONICO.test(username)) return null;
   if (!dataValida(createdAt)) return null;
   return { id, username, createdAt };
 }
