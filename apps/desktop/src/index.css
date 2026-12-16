@@ -1,1 +1,302 @@
 @import "tailwindcss";
+
+/* ── Cores da identidade v3 ─────────────────────────────────────────────
+   Os dois temas trocam só estas variáveis. O painel de arte é igual nos dois. */
+:root {
+  --papel: #f2efe5;
+  --papel-ponto: #e6e2db;
+  --tinta: #141316;
+  --roxo-titulo: #672ada;
+  --acao: #7337e1;
+  --acao-texto: #ffffff;
+  --duracao: 140ms;
+}
+
+:root,
+:root[data-tema="escuro"] {
+  color-scheme: dark;
+  --fundo: #18181c;
+  --texto: #f7f6fb;
+  --texto-suave: #a4a3af;
+  --destaque: #bf9aff;
+  --seletor-fundo: #0c0c0f;
+  --seletor-ativo: #242429;
+  --seletor-inativo: #aaa9b6;
+  --erro-fundo: #3a1620;
+  --erro-texto: #ffc9d3;
+}
+
+:root[data-tema="claro"] {
+  color-scheme: light;
+  --fundo: #ffffff;
+  --texto: #1a1720;
+  --texto-suave: #666470;
+  --destaque: #6725c6;
+  --seletor-fundo: #e7e5ed;
+  --seletor-ativo: #ffffff;
+  --seletor-inativo: #605d6a;
+  --erro-fundo: #fde8ec;
+  --erro-texto: #8a1530;
+}
+
+/* ── Base ──────────────────────────────────────────────────────────────── */
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--fundo);
+  color: var(--texto);
+  font-family: "DM Sans", system-ui, sans-serif;
+  font-weight: 400;
+  -webkit-font-smoothing: antialiased;
+  transition:
+    background-color var(--duracao) ease,
+    color var(--duracao) ease;
+}
+
+/* ── Layout: arte (46%) à esquerda, conteúdo à direita ────────────────── */
+.tela {
+  display: grid;
+  grid-template-columns: 46% minmax(0, 1fr);
+  height: 100%;
+}
+
+/* ── Painel de arte ────────────────────────────────────────────────────── */
+.arte {
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+  background-color: var(--papel);
+  /* Retícula discreta: pontos pequenos numa grade de 6 px, sem imagem externa. */
+  background-image: radial-gradient(circle, var(--papel-ponto) 0.9px, transparent 1.4px);
+  background-size: 6px 6px;
+  color: var(--tinta);
+}
+
+.arte__topo {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  padding: 20px 22px 0;
+}
+
+.arte__selo {
+  font-family: ui-monospace, "DejaVu Sans Mono", "Cascadia Mono", Consolas, monospace;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  line-height: 1;
+}
+
+.arte__faixa {
+  width: 60px;
+  height: 13px;
+  background: repeating-linear-gradient(
+    115deg,
+    var(--tinta) 0 3px,
+    transparent 3px 6px
+  );
+}
+
+.arte__titulo {
+  flex: none;
+  margin: 0;
+  /* O título acompanha a largura do painel, mas não cresce demais em janelas baixas. */
+  font-size: min(23.5cqi, 16vh);
+  padding: 0.28em 0 0 11.3cqi;
+  font-family: "Barlow Condensed", "Arial Narrow", sans-serif;
+  font-style: italic;
+  font-weight: 900;
+  letter-spacing: -0.035em;
+  line-height: 0.84;
+  text-transform: uppercase;
+}
+
+/* Cada linha inclina −4° a partir do próprio início, então as duas
+   começam alinhadas à esquerda, como na referência aprovada. */
+.arte__titulo-linha {
+  display: block;
+  white-space: nowrap;
+  transform: rotate(-4deg);
+  transform-origin: 0 100%;
+}
+
+.arte__titulo-linha--destaque {
+  color: var(--roxo-titulo);
+}
+
+/* O gato ocupa o espaço que sobra, sempre inteiro (sem cortar patas,
+   orelhas ou cauda), centralizado e apoiado na base do painel. */
+.arte__gato {
+  display: flex;
+  flex: 1 1 0;
+  min-height: 0;
+  padding-top: 4px;
+}
+
+.arte__gato img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  object-position: 50% 100%;
+  user-select: none;
+}
+
+/* ── Conteúdo ──────────────────────────────────────────────────────────── */
+.conteudo {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+.conteudo__topo {
+  display: flex;
+  flex: none;
+  justify-content: flex-end;
+  padding: 24px 28px 0;
+}
+
+.conteudo__centro {
+  display: flex;
+  flex: 1 0 auto;
+  align-items: center;
+  justify-content: center;
+  padding: 32px 32px 48px;
+}
+
+.conteudo__coluna {
+  width: 100%;
+  max-width: 374px;
+}
+
+.conteudo__titulo {
+  margin: 0;
+  font-size: 36px;
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: -0.03em;
+}
+
+.conteudo__subtitulo {
+  margin: 10px 0 0;
+  color: var(--texto-suave);
+  font-size: 15px;
+  line-height: 1.45;
+}
+
+.aviso-erro {
+  margin: 0 0 20px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--erro-fundo);
+  color: var(--erro-texto);
+  font-size: 13px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+/* ── Seletor de tema ───────────────────────────────────────────────────── */
+.seletor-tema {
+  display: inline-flex;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 9px;
+  background: var(--seletor-fundo);
+  transition: background-color var(--duracao) ease;
+}
+
+.seletor-tema__botao {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 33px;
+  padding: 0 10.5px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--seletor-inativo);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background-color var(--duracao) ease,
+    color var(--duracao) ease;
+}
+
+.seletor-tema__botao:hover {
+  color: var(--texto);
+}
+
+.seletor-tema__botao[aria-pressed="true"] {
+  background: var(--seletor-ativo);
+  color: var(--texto);
+}
+
+.seletor-tema__botao:focus-visible {
+  outline: 2px solid var(--destaque);
+  outline-offset: 2px;
+}
+
+/* ── Janela estreita: a arte vira uma faixa no topo ───────────────────── */
+@media (max-width: 760px) {
+  .tela {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+
+  .arte {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: auto 1fr;
+    height: min(220px, 34vh);
+  }
+
+  .arte__topo {
+    grid-column: 1 / -1;
+  }
+
+  .arte__titulo {
+    align-self: center;
+    font-size: min(13cqi, 10vh);
+    padding-left: 22px;
+  }
+
+  .arte__gato {
+    height: 100%;
+    max-width: 44cqi;
+    aspect-ratio: 1;
+    padding: 0 12px 0 0;
+  }
+
+  .conteudo__topo {
+    padding: 16px 20px 0;
+  }
+
+  .conteudo__centro {
+    padding: 24px 20px 32px;
+  }
+
+  .conteudo__titulo {
+    font-size: 30px;
+  }
+}
+
+/* ── Menos movimento: sem transições ──────────────────────────────────── */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition: none !important;
+  }
+}

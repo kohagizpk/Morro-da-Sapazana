@@ -1,10 +1,13 @@
 import { useEffect, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import TelaEntrada from "./componentes/TelaEntrada";
+import { aplicarTema, lerTemaSalvo, salvarTema, type Tema } from "./tema";
 
 const TITULO = "Morro da Sapazana";
 
 export default function App() {
   const [erro, setErro] = useState<string | null>(null);
+  const [tema, setTema] = useState<Tema>(lerTemaSalvo);
 
   useEffect(() => {
     try {
@@ -17,13 +20,25 @@ export default function App() {
     }
   }, []);
 
+  function mudarTema(novo: Tema) {
+    setTema(novo);
+    aplicarTema(novo);
+    salvarTema(novo);
+  }
+
   return (
-    <main className="min-h-screen">
-      {erro && (
-        <p role="alert" className="m-4 rounded bg-red-100 p-3 text-red-800">
-          Não foi possível definir o título da janela: {erro}
-        </p>
-      )}
-    </main>
+    <TelaEntrada
+      titulo="De volta ao Morro"
+      subtitulo="Entre para conversar com a sua galera."
+      tema={tema}
+      aoMudarTema={mudarTema}
+      aviso={
+        erro && (
+          <p role="alert" className="aviso-erro">
+            Não foi possível definir o título da janela: {erro}
+          </p>
+        )
+      }
+    />
   );
 }

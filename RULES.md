@@ -22,6 +22,7 @@ Leia estas regras antes de planejar, pesquisar ou escrever qualquer código para
 - Para qualquer recurso de sistema no Linux (tela, áudio, input), priorize padrões modernos (**PipeWire**, **xdg-desktop-portal**, **libei**, **uinput**) com fallback limpo para X11 quando necessário.
 
 ## 4. Segurança no Controle Remoto (Fases 3 e 4)
+- Oferecer **Acesso remoto** dentro da call, ao lado de **Live**. Assistir à live não concede controle. Revogar o acesso quando o dono do PC ou o participante autorizado sair ou perder a conexão.
 - Controle remoto **nunca** pode ser ativado sem consentimento explícito do dono do PC na sessão atual.
 - Sempre deve existir um **indicador visual claro** enquanto o controle remoto estiver ativo.
 - Sempre deve existir um **atalho de pânico** local que corta o controle remoto imediatamente.

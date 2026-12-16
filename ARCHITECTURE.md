@@ -5,6 +5,24 @@
 - **Comunicação (estilo Discord):** servidores, canais de texto, DMs, calls de voz, câmera, chat dentro da call e compartilhamento de tela.
 - **Acesso Remoto de Baixa Latência (estilo Parsec):** controle remoto focado em **jogos** (60+ FPS, baixa latência, mouse relativo, teclado e controle/gamepad virtual) e **suporte técnico** para ajudar amigos.
 
+### Perfil e identidade
+
+A foto de perfil, o banner, a bio, o nome de exibição e o @ são editáveis. O nome de exibição pode se repetir e aceita acentos. O @ é público, único e corresponde ao username atual, exibido com o prefixo @. Mudá-lo altera o nome usado no próximo login. Manter o UUID interno imutável para sessões, vínculos, mensagens e permissões. Contas existentes começam com o nome atual, bio vazia e imagens padrão.
+
+Só o titular autenticado edita o perfil. Validar nomes duplicados, tamanho e formato real das imagens no servidor. Gerar versões otimizadas sem metadados pessoais. Exibir uma prévia antes de salvar e permitir remover as imagens. Nunca expor dados de autenticação no perfil público.
+
+### Voz e dispositivos
+
+Nas configurações de voz e na própria call, separar entrada (microfone) e saída (fones ou caixas). Incluir a opção Padrão do sistema para ambas. Guardar as escolhas por máquina. Ao perder um dispositivo, avisar e oferecer a troca sem encerrar a call. Não abrir outro microfone automaticamente nem desfazer o mute.
+
+Processar o microfone localmente antes do envio. Os níveis iniciais de supressão são Desligada, Baixa, Média e Alta. Verificar que a intensidade realmente varia, preservar a fala e evitar filtragem dupla. Não aplicar o filtro ao áudio da live. Testar seleção de saída e processamento nas duas WebViews. Se necessário, avaliar processamento ou roteamento nativo em Rust. Informar limitações em vez de exibir controles sem efeito.
+
+### Acesso remoto dentro da call
+
+A barra da chamada reúne **Live** e **Acesso remoto** lado a lado. A barra lateral continua dedicada a servidores, canais e mensagens. A live permite assistir à tela. Para conceder controle, o dono do PC escolhe um participante da call e confirma o acesso naquela sessão. Sem live, apenas o participante autorizado recebe a tela. Com live, os demais continuam como espectadores.
+
+Encerrar o acesso mantém a conversa e qualquer live independente. A saída ou desconexão de uma das duas pessoas revoga a autorização. Reconectar exige novo consentimento.
+
 **Sistemas Operacionais Alvo:**
 - **Linux** (X11 e Wayland — GNOME/Mutter, KDE/KWin, wlroots/Hyprland/Sway; GPUs NVIDIA, AMD e Intel)
 - **Windows** (10 e 11)
@@ -29,6 +47,7 @@
 ## 3. Stack Tecnológica
 
 ### Frontend & App Desktop (`apps/desktop`)
+- **[Identidade visual v3 aprovada](docs/visual-v3/README.md)** — escultura de gato formada por fileiras de garrafas PET transparentes na cabeça, no corpo, nas patas e na cauda, com olhos turquesa e roxo como destaque da interface. Somente temas claro e escuro.
 - **Tauri 2 + Rust** em `apps/desktop/src-tauri` desde a 0.3. A janela usa a [WebView do sistema](https://v2.tauri.app/reference/webview-versions/) (WebKitGTK no Linux e WebView2 no Windows). Isso evita distribuir um navegador completo com cada versão do aplicativo.
 - **Desempenho** — priorizar pacotes pequenos e baixo consumo de memória. Medir RAM e CPU em repouso e em chamada com a versão de produção, incluindo os processos da WebView. O tamanho do pacote por si só não demonstra o consumo em execução.
 - **Mídia** — na Fase 2, validar WebRTC, codecs, permissões de microfone e câmera e captura de tela separadamente em cada sistema. Se uma WebView não oferecer o suporte necessário, avaliar uma implementação nativa em Rust para o recurso afetado. Manter o servidor leve e a comunicação P2P.

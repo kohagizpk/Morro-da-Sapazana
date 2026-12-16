@@ -17,6 +17,16 @@
   - [x] **1.1a** Cadastrar usuário na API local e persistir no SQLite com senha protegida.
   - [x] **1.1b** Fazer login, emitir JWT com prazo de validade e validar a sessão na API.
   - [ ] **1.1c** Integrar cadastro, login e saída no Tauri e testar no Linux e no Windows.
+    - [x] **1.1c.1** Aplicar a [identidade v3 aprovada](docs/visual-v3/README.md) à janela Tauri, com mascote, tipografia local, layout e seletor de tema.
+    - [ ] **1.1c.2** Montar o formulário de login com navegação por teclado e opção de mostrar a senha.
+    - [ ] **1.1c.3** Montar o formulário de cadastro e a troca entre as duas telas.
+    - [ ] **1.1c.4** Conectar os formulários à API e tratar carregamento, falhas e limites de tentativas.
+    - [ ] **1.1c.5** Validar a sessão, tratar expiração e permitir sair da conta.
+    - [ ] **1.1c.6** Testar o fluxo completo no Linux e no Windows.
+- [ ] **1.1d** Personalizar o perfil antes dos servidores.
+  - [ ] **1.1d.1** Persistir e editar nome de exibição, @ único e bio. Preservar o ID interno e testar mudança do @, conflitos e login com o novo nome.
+  - [ ] **1.1d.2** Adicionar envio, substituição e remoção de foto de perfil e banner, com limites e validação no servidor.
+  - [ ] **1.1d.3** Criar editor com prévia, recorte, salvar e cancelar. Mostrar o perfil a outros usuários e testar persistência após novo login.
 - [ ] **1.2** Criar e entrar em **Servidores** (via código de convite simples).
 - [ ] **1.3** Criar **Canais de Texto** dentro de um servidor e trocar mensagens em tempo real (WebSocket) com histórico salvo no banco.
 - [ ] **1.4** **Mensagens Diretas (DMs)** entre dois usuários + lista de amigos/usuários online.
@@ -28,10 +38,14 @@
 
 Em cada tarefa de mídia, testar o recurso no WebKitGTK (Linux Wayland e X11) e no WebView2 (Windows). Na 2.5, validar o seletor do portal e a captura via PipeWire no Wayland.
 - [ ] **2.1** Canais de Voz: entrar/sair da call com sinalização via `apps/server` e áudio **100% P2P via WebRTC** (Opus).
-- [ ] **2.2** Controles essenciais de call: mutar microfone, ensurdecer áudio, escolher dispositivo de entrada/saída e indicador visual de quem está falando.
+- [ ] **2.2** Controles essenciais de call: mutar microfone, ensurdecer áudio, indicar quem está falando e configurar áudio.
+  - [ ] **2.2a** Implementar mute, silenciar a saída e indicador de fala.
+  - [ ] **2.2b** Selecionar microfone e saída (fone ou alto-falante) separadamente, antes e durante a call. Incluir padrão do sistema, medidor de entrada e teste de saída.
+  - [ ] **2.2c** Aplicar supressão de ruído ao microfone em níveis Desligada, Baixa, Média e Alta. Comparar voz, ventilador e teclado em cada nível e medir CPU e latência.
+  - [ ] **2.2d** Lembrar preferências locais e testar troca, desconexão e reconexão de dispositivos no Linux e Windows sem derrubar a call ou desfazer o mute.
 - [ ] **2.3** **Chat da Call** (painel lateral de texto integrado à chamada).
 - [ ] **2.4** **Câmera** na call (ligar/desligar webcam P2P).
-- [ ] **2.5** **Compartilhamento de Tela** funcionando entre **Windows ↔ Linux** (incluindo Linux Wayland via PipeWire + seletor de tela/janela).
+- [ ] **2.5** Incluir **Live** na barra da call para compartilhar a tela entre **Windows ↔ Linux** (incluindo Linux Wayland via PipeWire + seletor de tela/janela).
 - [ ] **2.6** Configurar fallback **TURN** (ex.: Cloudflare TURN) para garantir conexão mesmo atrás de CGNAT/roteadores restritos.
 
 ---
@@ -39,10 +53,10 @@ Em cada tarefa de mídia, testar o recurso no WebKitGTK (Linux Wayland e X11) e 
 ## Fase 3 — Controle Remoto Básico (Modo Suporte / Parsec v1)
 - [ ] **3.1** Criar esqueleto do `apps/native-helper` em **Rust** comunicando-se localmente com o núcleo Rust do Tauri 2 (IPC).
 - [ ] **3.2** Criar **WebRTC DataChannel** (UDP, baixa latência) dedicado ao envio de comandos de mouse e teclado.
-- [ ] **3.3** Interface de segurança: botão *"Permitir que [Amigo] controle meu PC"*, indicador visual permanente na tela quando alguém está controlando e **atalho de pânico** (ex.: `Ctrl+Alt+Backspace`) para revogar o controle instantaneamente.
+- [ ] **3.3** Incluir **Acesso remoto** ao lado de **Live** na barra da call, com escolha de participante, botão *"Permitir que [Amigo] controle meu PC"*, indicador visual permanente na tela quando alguém está controlando e **atalho de pânico** (ex.: `Ctrl+Alt+Backspace`) para revogar o controle instantaneamente.
 - [ ] **3.4** Injeção básica de mouse e teclado no **Windows** (`SendInput`).
 - [ ] **3.5** Injeção básica de mouse e teclado no **Linux** (Wayland via `xdg-desktop-portal` / `libei` + X11 fallback).
-- [ ] **3.6** Testar sessão completa de controle remoto **Linux → Windows** e **Windows → Linux**.
+- [ ] **3.6** Testar controle remoto na call **Linux → Windows** e **Windows → Linux**, com e sem live. Conferir que espectadores não controlam o PC, que encerrar o controle preserva a call e a live, e que sair ou desconectar revoga o acesso.
 
 ---
 
