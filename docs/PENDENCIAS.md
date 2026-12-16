@@ -19,7 +19,7 @@ Revisão da versão local 1.1c.5. A [validação da 1.1c.6](TESTE_1_1C_6.md) foi
 
 - [x] **11 · Integridade das relações.** O Node 26.15.0 já ativava as chaves estrangeiras. A configuração agora é explícita antes das migrações. Duas conexões com banco temporário rejeitaram vínculos órfãos e respeitaram ON DELETE CASCADE.
 - [x] **12 · Compilação do servidor.** O build limpa apenas apps/server/dist antes de compilar e os testes usam o mesmo comando. Um arquivo JS obsoleto de teste foi removido e a execução do servidor compilado foi validada.
-- [ ] **13 · Rever a ordem do editor de perfil.** Antes da 1.1d.2, decidir com a criadora se vale antecipar 1.2 e 1.3 para conversar mais cedo. A alternativa mantém nome, @ e bio primeiro e adia foto, banner e recorte. A ordem atual continua valendo até a decisão.
+- [x] **13 · Ordem do perfil.** O perfil em texto vem após a prova de mídia. Fotos, banner e recorte passam para a 1.6, depois do chat e da publicação do servidor. Isso conclui a decisão de ordem. A implementação continua aberta.
 
 ## Publicação e sessões longas
 
@@ -27,12 +27,22 @@ Revisão da versão local 1.1c.5. A [validação da 1.1c.6](TESTE_1_1C_6.md) foi
 - [ ] **15 · Testar limites atrás do proxy da hospedagem.** Identificar como o provedor encaminha o IP e definir `trustProxy` conforme a infraestrutura. Testar com dois IPs distintos que o bloqueio de um não afeta o outro e que cabeçalhos não confiáveis não mudam a identidade do cliente.
 - [ ] **16 · Planejar renovação antes das chamadas.** Testar sessão acima de 15 minutos, reconexão, revogação e saída. Avaliar renovação silenciosa com rotação e, se houver persistência aprovada, cofre nativo no Linux e Windows. Manter a sessão atual apenas em memória até essa decisão.
 
+- [ ] **19 · Ambiente de hospedagem.** Confirmar versão efetiva do Node e testar os recursos usados de `node:sqlite`, Argon2id, migrações, WebSocket e reinício com atualização. Verificar a porta e o endereço exigidos pelo provedor sem mudar o padrão local.
+- [ ] **20 · Backup.** Confirmar disco compatível com WAL. Restaurar uma cópia consistente fora da instância e conferir contas e histórico fictícios. Avaliar Litestream com R2 se o provedor permitir processo adicional. Não copiar somente o arquivo principal de um banco ativo.
+- [ ] **21 · Autenticação e carga.** Testar WSS sem token na URL, autenticação inicial com prazo e autorização por evento. Medir logins simultâneos com Argon2id, fila limitada e limites por IP e conta. Conferir que não há credenciais nos registros.
+- [ ] **22 · Privacidade.** Antes de abrir ao público, revisar LGPD, termos, política de privacidade, retenção e exclusão de conta. Informar que mensagens não têm criptografia de ponta a ponta e verificar o que ocorre com dados em backups.
+- [ ] **23 · Web.** Testar autenticação com cookies de terceiros bloqueados, CSRF, cache e renovação. Conferir que somente origens autorizadas acessam a API e que prévias não usam dados reais. Separar chaves privadas de URLs públicas.
+- [ ] **24 · Distribuição.** Planejar formatos Linux e Windows antes da 1.7. Distinguir assinatura do executável, assinatura das atualizações do Tauri e integridade de downloads. Testar cada pacote anunciado.
+
 ## Mídia e reprodução em grupo
 
-- [ ] **17 · Provar áudio e captura antes da 1.5.** Priorizar a Live com som sem retorno da chamada. Depois testar câmera, troca de saída e permissões em cada WebView.
+- [ ] **17 · Provar áudio e captura na 1.1e, antes do perfil.** Priorizar a Live com som sem retorno da chamada. Depois testar câmera, troca de saída e permissões em cada WebView.
   - **Experimento inicial no Linux.** Em um PipeWire isolado, dois tons simularam jogo (440 Hz) e voz recebida (880 Hz). Os fones virtuais receberam os dois tons e a saída da Live recebeu só o de 440 Hz. O teste não usou dispositivos reais, Tauri ou rede.
+  - **WebRTC local no Artix com WebKitGTK 2.54.5.** Em rede isolada, `max-bundle` com vídeo em elemento separado exibiu quadros sintéticos e permitiu ida e volta de dados em três tentativas. A configuração padrão com mídia e dados juntos não abriu o canal no teste. O seletor `setSinkId` estava ausente. Repetir o experimento com áudio audível e dois PCs antes de escolher a configuração definitiva. A presença de uma API não confirma que ela funciona com dispositivos reais.
   - [ ] **17a** No Linux, compartilhar um aplicativo com áudio e reproduzir simultaneamente a voz recebida pelo Sapazana nos mesmos fones. Com o microfone do transmissor mudo, quem assiste deve ouvir o aplicativo e nunca a própria voz. Repetir com microfone aberto e fones, verificando que a voz do transmissor chega uma única vez.
   - [ ] **17b** Repetir no Windows, registrando versão, método de captura e limitações. Verificar fontes com subprocessos.
   - [ ] **17c** Validar entre dois computadores, nos dois sentidos. Com o aplicativo em silêncio e a chamada ativa, confirmar silêncio na trilha da Live. Fechar o aplicativo ou trocar a saída não pode fazer a Live capturar a chamada. Testar tela inteira e janela, Linux Wayland e X11.
 
 - [ ] **18 · Validar o YouTube na 2.7b.** Testar o player oficial em Linux e Windows compilados com vídeo incorporável e vídeo restrito. Registrar origem efetiva, `Referer`, CSP e eventuais erros 150/153 separadamente. Avaliar requisitos oficiais de identificação e permissões mínimas antes de alterar a CSP ou considerar servidor HTTP local. Prever mensagem e abertura externa quando a incorporação for indisponível.
+
+- [ ] **25 · Grupos e custo.** Medir upload, CPU, latência e consumo de saída em cenários diretos e via TURN. Avaliar cotas por usuário, alertas de orçamento e limites para novas credenciais. Verificar a medição disponível no provedor antes de depender dela. Testar uma Live por sala com até cinco pessoas em voz ou quatro com câmera.

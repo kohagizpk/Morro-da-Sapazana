@@ -14,7 +14,7 @@
 
 ## Fase 1 — Chat e Servidores (Mini-Discord de Texto)
 
-Antes do perfil, concluir a [pendência 07 sobre validações compartilhadas](docs/PENDENCIAS.md#entrada-e-conta). Revisar a integridade do banco antes da 1.2 e a configuração de produção na 1.5.
+O MVP deve permitir conversar com amigos e compartilhar a tela com áudio sem retorno da chamada. A [decisão 001](docs/decisions/001-hospedagem-e-web.md) orienta a publicação. Os códigos de tarefa são identificadores. Seguir a ordem abaixo.
 
 - [x] **1.1** Cadastro e login simples (usuário + senha com hash seguro + token JWT).
   - [x] **1.1a** Cadastrar usuário na API local e persistir no SQLite com senha protegida.
@@ -26,15 +26,29 @@ Antes do perfil, concluir a [pendência 07 sobre validações compartilhadas](do
     - [x] **1.1c.4** Conectar os formulários à API e tratar carregamento, falhas e limites de tentativas.
     - [x] **1.1c.5** Validar a sessão, tratar expiração e permitir sair da conta.
     - [x] **1.1c.6** Testar o fluxo completo no Linux e no Windows. [Resultados e cobertura](docs/TESTE_1_1C_6.md).
-- [ ] **1.1d** Personalizar o perfil antes dos servidores.
-  - [ ] **1.1d.1** Persistir e editar nome de exibição, @ único e bio. Preservar o ID interno e testar mudança do @, conflitos e login com o novo nome.
-  - [ ] **1.1d.2** Adicionar envio, substituição e remoção de foto de perfil e banner, com limites e validação no servidor.
-  - [ ] **1.1d.3** Criar editor com prévia, recorte, salvar e cancelar. Mostrar o perfil a outros usuários e testar persistência após novo login.
-- [ ] **1.2** Criar e entrar em **Servidores** (via código de convite simples).
-- [ ] **1.3** Criar **Canais de Texto** dentro de um servidor e trocar mensagens em tempo real (WebSocket) com histórico salvo no banco.
-- [ ] **1.4** **Mensagens Diretas (DMs)** entre dois usuários + lista de amigos/usuários online.
-- [ ] **Prova de mídia antes da 1.5** — [validar a Live sem retorno](docs/PENDENCIAS.md#mídia-e-reprodução-em-grupo) antes de publicar o servidor. Começar pela separação de áudio no Linux e repetir no Windows.
-- [ ] **1.5** Publicar `apps/server` em um serviço web gratuito/barato (ex.: Fly.io, Render ou Railway) e testar conversa entre dois PCs pela internet.
+- [ ] **1.1c.7** Centralizar as validações comuns em `packages/shared` e preservar o contrato das duas aplicações. [Critérios da pendência 07](docs/PENDENCIAS.md#entrada-e-conta).
+- [ ] **1.1e** Provar a viabilidade da Live antes do perfil. [Testes de mídia](docs/PENDENCIAS.md#mídia-e-reprodução-em-grupo).
+  - [ ] **1.1e.1** Criar diagnóstico de mídia exclusivo de desenvolvimento no Tauri. Separar API presente, recurso testado e resultado. Capturar somente após ação explícita.
+  - [ ] **1.1e.2** Isolar som de aplicativo e voz recebida no Linux. Testar PipeWire, portal no Wayland e captura no X11.
+  - [ ] **1.1e.3** Repetir no Windows, registrando versão, fonte e suporte à captura por processo.
+  - [ ] **1.1e.4** Validar entre dois PCs nos dois sentidos, incluindo microfone, troca de saída e perda da fonte. Registrar a decisão sobre os componentes nativos necessários.
+- [ ] **1.1d** Perfil básico com imagem padrão.
+  - [ ] **1.1d.1** Persistir nome de exibição, @ único e bio. Preservar o UUID interno e testar conflitos e login com o novo @.
+  - [ ] **1.1d.2** Editar os campos no Desktop. Testar salvar, cancelar e reabrir a conta.
+- [ ] **1.2** Criar e entrar em servidores por convite.
+- [ ] **1.3** Implementar canais de texto e histórico com WebSocket autenticado. Testar permissões e reconexão.
+- [ ] **1.4** Mensagens diretas, amigos e presença.
+- [ ] **1.5** Publicar o servidor e validar uma conversa entre dois PCs pela internet.
+  - [ ] **1.5a** Testar Node.js, Argon2id, migrações, SQLite, persistência e WSS na Square Cloud com dados fictícios.
+  - [ ] **1.5b** Testar backup e restauração, autenticação Web, proxy, limites e consumo. [Verificações de publicação](docs/PENDENCIAS.md#publicação-e-sessões-longas).
+  - [ ] **1.5c** Revisar privacidade e exclusão de conta, publicar com autorização e testar entre duas redes.
+- [ ] **1.6** Adicionar fotos e banners após o chat.
+  - [ ] **1.6a** Validar, otimizar e remover metadados no servidor. Testar envio, substituição e exclusão no armazenamento compatível com S3.
+  - [ ] **1.6b** Criar prévia e recorte, salvar ou cancelar e verificar o perfil após novo login.
+- [ ] **1.7** Publicar site e aplicativo Web em um projeto Vercel.
+  - [ ] **1.7a** Reaproveitar interface e cliente. Testar login, perfil e chat entre Web e Desktop e acesso direto a rotas internas.
+  - [ ] **1.7b** Publicar página inicial e downloads de versões verificadas via GitHub Releases.
+- [ ] **1.8** Implementar renovação e revogação de sessões e testar reconexão sem interrupção após 15 minutos.
 
 ---
 
@@ -43,7 +57,7 @@ Antes do perfil, concluir a [pendência 07 sobre validações compartilhadas](do
 Antes da 2.1, validar sessões longas e revisar os resultados da prova de mídia. Na 2.7b, conferir a incorporação do YouTube no aplicativo compilado.
 
 Em cada tarefa de mídia, testar o recurso no WebKitGTK (Linux Wayland e X11) e no WebView2 (Windows). Na 2.5, validar o seletor do portal e a captura via PipeWire no Wayland.
-- [ ] **2.1** Canais de Voz: entrar/sair da call com sinalização via `apps/server` e áudio **100% P2P via WebRTC** (Opus).
+- [ ] **2.1** Canais de Voz: entrar/sair da call com sinalização via `apps/server` e áudio WebRTC (Opus), preferindo conexão direta.
 - [ ] **2.2** Controles essenciais de call: mutar microfone, ensurdecer áudio, indicar quem está falando e configurar áudio.
   - [ ] **2.2a** Implementar mute, silenciar a saída e indicador de fala.
   - [ ] **2.2b** Selecionar microfone e saída (fone ou alto-falante) separadamente, antes e durante a call. Incluir padrão do sistema, medidor de entrada e teste de saída.
@@ -56,12 +70,12 @@ Em cada tarefa de mídia, testar o recurso no WebKitGTK (Linux Wayland e X11) e 
   - [ ] **2.5b** Transmitir som da fonte separado das vozes. Manter volume independente e sincronização com o vídeo.
   - [ ] **2.5c** Testar Linux → Windows e Windows → Linux com dois e três participantes. Verificar fala simultânea, mute, troca de fones, fechamento da fonte e reconexão. Nenhum participante deve ouvir a própria voz pela Live.
   - [ ] **2.5d** Verificar separadamente quais navegadores permitem compartilhar com áudio isolado e indicar limitações.
-- [ ] **2.6** Configurar fallback **TURN** (ex.: Cloudflare TURN) para garantir conexão mesmo atrás de CGNAT/roteadores restritos.
+- [ ] **2.6** Testar retransmissão TURN em redes restritas, credenciais temporárias, cotas e alertas de consumo.
 - [ ] **2.7** **Ouvir e assistir juntos** dentro da call por link, com adesão individual.
   - [ ] **2.7a** Adicionar a ação “Juntos” ao lado de Live. Identificar links de YouTube, SoundCloud e Spotify, confirmar o conteúdo e convidar a sala. Colar no chat não deve iniciar reprodução.
   - [ ] **2.7b** Validar o player oficial do YouTube nas duas WebViews e sincronizar vídeo, pausa e posição entre dois PCs. Exibir o vídeo completo com controles.
   - [ ] **2.7c** Validar o widget oficial do SoundCloud e sincronizar faixas compatíveis. Permitir volume individual sem alterar a reprodução dos demais.
-  - [ ] **2.7d** Reconhecer links de músicas e playlists do Spotify e abrir no serviço. Para ouvir juntos, permitir compartilhar um convite oficial de Jam e explicar o requisito Premium remoto.
+  - [ ] **2.7d** Spotify experimental. Reconhecer links de músicas e playlists do Spotify e abrir no serviço. Para ouvir juntos, permitir compartilhar um convite oficial de Jam e explicar o requisito Premium remoto.
   - [ ] **2.7e** Testar no Linux e Windows entrada tardia, reconexão, saída do anfitrião, anúncios, bloqueio de reprodução automática e conteúdo indisponível. Permitir sair da atividade sem sair da call.
 
 

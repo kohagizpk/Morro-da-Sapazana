@@ -3,11 +3,13 @@
 ## 1. Visão Geral
 **Morro da Sapazana** é um aplicativo de comunicação open-source para servidores, canais, DMs, voz, câmera e Live. O MVP exige compartilhar a tela com som sem devolver a voz de quem assiste. Acesso remoto e jogos por controle remoto estão fora do escopo ativo.
 
+Este documento descreve a arquitetura planejada. O [roadmap](ROADMAP.md) registra o progresso e as [pendências](docs/PENDENCIAS.md) guardam resultados de testes e riscos. A [decisão de hospedagem e Web](docs/decisions/001-hospedagem-e-web.md) explica as escolhas e quando revê-las.
+
 ### Perfil e identidade
 
 A foto de perfil, o banner, a bio, o nome de exibição e o @ são editáveis. O nome de exibição pode se repetir e aceita acentos. O @ é público, único e corresponde ao username atual, exibido com o prefixo @. Mudá-lo altera o nome usado no próximo login. Manter o UUID interno imutável para sessões, vínculos, mensagens e permissões. Contas existentes começam com o nome atual, bio vazia e imagens padrão.
 
-Só o titular autenticado edita o perfil. Validar nomes duplicados, tamanho e formato real das imagens no servidor. Gerar versões otimizadas sem metadados pessoais. Exibir uma prévia antes de salvar e permitir remover as imagens. Nunca expor dados de autenticação no perfil público.
+Só o titular autenticado edita o perfil. Verificar conflitos de @, tamanho e formato real das imagens no servidor. Gerar versões otimizadas sem metadados pessoais. Exibir uma prévia antes de salvar e permitir remover as imagens. Nunca expor dados de autenticação no perfil público.
 
 ### Voz e dispositivos
 
@@ -23,7 +25,7 @@ Para conteúdo compatível, cada PC reproduz a mídia diretamente no player ofic
 
 - **YouTube** — usar a [IFrame Player API](https://developers.google.com/youtube/iframe_api_reference) com vídeo visível e controles oficiais. Preservar anúncios e respeitar as [políticas de reprodução](https://developers.google.com/youtube/terms/developer-policies).
 - **SoundCloud** — usar a [Widget API](https://developers.soundcloud.com/docs/api/html5-widget) para faixas com reprodução incorporada disponível.
-- **Spotify** — links comuns abrem no serviço. Para reprodução conjunta, compartilhar um convite de [Jam](https://support.spotify.com/br-pt/article/jam/) criado no Spotify. Participar remotamente requer Premium. Manter a Jam no Spotify, separada dos demais players, conforme a [política da plataforma](https://developer.spotify.com/policy).
+- **Spotify (experimental)** — links comuns abrem no serviço. Para reprodução conjunta, compartilhar um convite de [Jam](https://support.spotify.com/br-pt/article/jam/) criado no Spotify. Participar remotamente requer Premium. Manter a Jam no Spotify, separada dos demais players, conforme a [política da plataforma](https://developer.spotify.com/policy).
 
 Antes da implementação, rever as regras dos serviços e testar as duas WebViews. Aceitar apenas URLs HTTPS de domínios e formatos reconhecidos. Construir o player a partir de identificadores validados, sem carregar HTML fornecido por usuários ou conceder permissões nativas a conteúdo externo. Carregar o player apenas após adesão. Quando a incorporação falhar, explicar o motivo disponível e oferecer abrir no serviço original sem indicar sincronização ativa.
 
@@ -50,13 +52,23 @@ Quem transmite ouve o jogo e os amigos. Quem assiste ouve o jogo pela Live e os 
 
 ## 2. Arquitetura de Rede (Híbrida: Servidor Leve + Mídia P2P)
 
-1. **Servidor Web Leve (`apps/server`):**
-   - Responsável por: autenticação/perfis, lista de servidores/canais, histórico de mensagens de texto/DMs, status online e **sinalização WebRTC** (apresentar dois PCs para eles se conectarem).
-   - Leve o suficiente para rodar em hospedagem web barata/gratuita (Fly.io, Railway, Render ou VPS simples) e também suportar **self-hosting**.
-2. **Conexão Direta P2P (WebRTC):**
-   - **Voz, câmera e Live** usam WebRTC com mídia protegida por SRTP. Manter voz e áudio da Live em trilhas distintas.
-   - **STUN** gratuito para descobrir IPs públicos.
-   - **TURN** opcional apenas como fallback quando o roteador/CGNAT bloquear conexão direta (ex.: Cloudflare Calls TURN ou `coturn`).
+### Clientes e API
+
+O Desktop e a Web usam a mesma conta e os mesmos contratos. O servidor Fastify gerencia contas, perfis, servidores, canais, mensagens, presença e sinalização das chamadas. Em produção, usar HTTPS para a API e WSS para eventos. Manter desenvolvimento local em loopback.
+
+Autenticar o WebSocket na primeira mensagem, com prazo de espera limitado. Até confirmar a sessão, recusar os demais eventos e não enviar dados privados. Validar origem, formato, tamanho e autorização por ação. Não incluir tokens na URL ou nos registros. Ao reconectar, recuperar mensagens perdidas sem duplicação.
+
+Usar Argon2id, testar concorrência e limitar tentativas por IP e por conta sem facilitar o bloqueio de terceiros. A sessão inicial dura 15 minutos em memória. Para sessões longas, prever rotação e revogação conforme a [decisão 001](docs/decisions/001-hospedagem-e-web.md).
+
+### Privacidade
+
+O chat inicial não terá criptografia de ponta a ponta. O servidor poderá ler as mensagens. Explicar isso antes do uso. Definir retenção de histórico, registros e cópias de segurança, exclusão de conta e atendimento a solicitações de titulares. Explicar que conexões diretas podem revelar o IP entre participantes.
+
+### Mídia e custo
+
+Voz, câmera e Live usam WebRTC com SRTP. Preferir conexão direta quando compatível com a privacidade escolhida. Usar STUN para descobrir rotas e TURN quando necessário, com credenciais temporárias emitidas pelo servidor. Medir tráfego retransmitido e custo antes de ampliar os grupos.
+
+Testar inicialmente até cinco pessoas em voz, quatro com câmera e uma Live simultânea por sala. São hipóteses para os testes. Em conexão direta, cada espectador adicional pode exigir outra cópia do vídeo no upload de quem transmite. Comparar com um servidor de encaminhamento de mídia (SFU) se as medições justificarem.
 
 ---
 
@@ -66,14 +78,14 @@ Quem transmite ouve o jogo e os amigos. Quem assiste ouve o jogo pela Live e os 
 - **[Identidade visual v3 aprovada](docs/visual-v3/README.md)** — escultura de gato formada por fileiras de garrafas PET transparentes na cabeça, no corpo, nas patas e na cauda, com olhos turquesa e roxo como destaque da interface. Somente temas claro e escuro.
 - **Tauri 2 + Rust** em `apps/desktop/src-tauri` desde a 0.3. A janela usa a [WebView do sistema](https://v2.tauri.app/reference/webview-versions/) (WebKitGTK no Linux e WebView2 no Windows). Isso evita distribuir um navegador completo com cada versão do aplicativo.
 - **Desempenho** — priorizar pacotes pequenos e baixo consumo de memória. Medir RAM e CPU em repouso e em chamada com a versão de produção, incluindo os processos da WebView. O tamanho do pacote por si só não demonstra o consumo em execução.
-- **Mídia** — antes da 1.5, validar em protótipo a separação do áudio da Live, WebRTC, codecs, permissões de microfone e câmera e captura de tela separadamente em cada sistema. Se uma WebView não oferecer o suporte necessário, avaliar uma implementação nativa em Rust para o recurso afetado. Manter o servidor leve e a comunicação P2P.
+- **Mídia** — na 1.1e, antes do perfil, validar em protótipo a separação do áudio da Live, WebRTC, codecs, permissões de microfone e câmera e captura de tela separadamente em cada sistema. Se uma WebView não oferecer o suporte necessário, avaliar uma implementação nativa em Rust para o recurso afetado. Manter o servidor leve e preferir conexão direta, conforme a seção 2.
 - **React + TypeScript + Vite** (interface moderna e fácil de manter com IAs).
 - **Tailwind CSS** (estilização rápida e consistente).
 
 ### Servidor de Sinalização & Chat (`apps/server`)
 - **Node.js + TypeScript** (mesma linguagem do frontend para facilitar manutenção).
 - **Fastify** (API REST leve) + **WebSocket** (`ws` ou `socket.io`) para tempo real e sinalização WebRTC.
-- **SQLite** (via Prisma ou Drizzle) no MVP → migração fácil para **PostgreSQL** no futuro.
+- **SQLite** com Drizzle e `node:sqlite`, uma instância, chaves estrangeiras ativas, migrações versionadas e restauração testada.
 
 ### Integrações nativas de mídia
 
@@ -95,6 +107,8 @@ morro-da-sapazana/
 └── packages/
     └── shared/              # Tipos TypeScript compartilhados entre server e desktop
 ```
+
+Criar `apps/web` apenas na etapa Web, reunindo site e aplicativo. Extrair componentes para `packages/ui` e lógica de sessão, rede e chamadas para `packages/client` quando houver consumidores compartilhados. Isolar chamadas do Tauri em adaptadores do Desktop. Não criar pacotes vazios ou `apps/native-helper` por antecipação.
 
 ---
 
