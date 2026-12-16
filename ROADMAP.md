@@ -15,7 +15,7 @@
 ## Fase 1 — Chat e Servidores (Mini-Discord de Texto)
 - [ ] **1.1** Cadastro e login simples (usuário + senha com hash seguro + token JWT).
   - [x] **1.1a** Cadastrar usuário na API local e persistir no SQLite com senha protegida.
-  - [ ] **1.1b** Fazer login, emitir JWT com prazo de validade e validar a sessão na API.
+  - [x] **1.1b** Fazer login, emitir JWT com prazo de validade e validar a sessão na API.
   - [ ] **1.1c** Integrar cadastro, login e saída no Tauri e testar no Linux e no Windows.
 - [ ] **1.2** Criar e entrar em **Servidores** (via código de convite simples).
 - [ ] **1.3** Criar **Canais de Texto** dentro de um servidor e trocar mensagens em tempo real (WebSocket) com histórico salvo no banco.

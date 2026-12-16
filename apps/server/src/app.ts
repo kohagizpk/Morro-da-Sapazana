@@ -1,8 +1,14 @@
 // Monta o servidor Fastify SEM abrir a porta. Assim os testes conseguem
 // usar app.inject() com um banco temporário, e o server.ts só abre a porta.
+import { randomBytes } from "node:crypto";
 import rateLimit from "@fastify/rate-limit";
 import Fastify, { type FastifyError, type FastifyInstance } from "fastify";
-import { registrarRotaCadastro, type LimiteTentativas } from "./auth/cadastro.ts";
+import { registrarRotaCadastro } from "./auth/cadastro.ts";
+import { registrarRotaConta } from "./auth/conta.ts";
+import { erroDeLimite, type LimiteTentativas } from "./auth/credenciais.ts";
+import { registrarRotaLogin } from "./auth/login.ts";
+import { gerarHashFicticio } from "./auth/senha.ts";
+import { registrarJwt, TAMANHO_MINIMO_CHAVE } from "./auth/token.ts";
 import { abrirBanco } from "./db/banco.ts";
 
 export interface OpcoesApp {
@@ -10,9 +16,15 @@ export interface OpcoesApp {
   caminhoBanco: string;
   // Tentativas de cadastro por IP. Padrão: 10 a cada 15 minutos.
   limiteCadastro?: LimiteTentativas;
+  // Tentativas de login por IP (contador separado). Padrão: 10 a cada 15 minutos.
+  limiteLogin?: LimiteTentativas;
+  // Chave que assina os tokens. Só os testes informam uma. Sem ela, cada
+  // instância do servidor sorteia a própria chave ao iniciar.
+  chaveJwt?: Uint8Array;
 }
 
 const LIMITE_CADASTRO_PADRAO: LimiteTentativas = { maximo: 10, janelaMs: 15 * 60 * 1000 };
+const LIMITE_LOGIN_PADRAO: LimiteTentativas = { maximo: 10, janelaMs: 15 * 60 * 1000 };
 
 const ERROS_DE_JSON = new Set([
   "FST_ERR_CTP_INVALID_JSON_BODY",
@@ -38,6 +50,14 @@ function mensagemErroDoCliente(erro: FastifyError, status: number): string {
 }
 
 export async function construirApp(opcoes: OpcoesApp): Promise<FastifyInstance> {
+  // Etapa local: chave aleatória de 32 bytes, criada uma vez por instância e
+  // guardada só na memória. Reiniciar o servidor invalida os tokens antigos
+  // (as contas continuam no banco). Rever esta estratégia antes da 1.5.
+  const chaveJwt = Buffer.from(opcoes.chaveJwt ?? randomBytes(TAMANHO_MINIMO_CHAVE));
+  if (chaveJwt.length < TAMANHO_MINIMO_CHAVE) {
+    throw new Error(`A chave do token precisa ter pelo menos ${TAMANHO_MINIMO_CHAVE} bytes.`);
+  }
+
   const conexao = await abrirBanco(opcoes.caminhoBanco);
 
   try {
@@ -64,16 +84,14 @@ export async function construirApp(opcoes: OpcoesApp): Promise<FastifyInstance> 
     });
 
     await app.register(rateLimit, {
-      global: false, // só nas rotas que pedirem (hoje, apenas o cadastro)
-      errorResponseBuilder: (_requisicao, contexto) => {
-        const segundos = Math.max(1, Math.ceil(contexto.ttl / 1000));
-        const erro = new Error(
-          `Muitas tentativas de cadastro. Aguarde ${segundos} segundos e tente novamente.`,
-        ) as Error & { statusCode: number };
-        erro.statusCode = contexto.statusCode;
-        return erro;
-      },
+      global: false, // só nas rotas que pedirem (cadastro e login, cada uma com seu contador)
+      errorResponseBuilder: erroDeLimite("acesso"), // cada rota troca pela própria mensagem
     });
+
+    await registrarJwt(app, chaveJwt);
+
+    // Gerado uma vez por instância, para o login de nomes inexistentes.
+    const hashFicticio = await gerarHashFicticio();
 
     app.get("/health", async () => ({ status: "ok" }));
 
@@ -81,6 +99,12 @@ export async function construirApp(opcoes: OpcoesApp): Promise<FastifyInstance> 
       db: conexao.db,
       limite: opcoes.limiteCadastro ?? LIMITE_CADASTRO_PADRAO,
     });
+    registrarRotaLogin(app, {
+      db: conexao.db,
+      limite: opcoes.limiteLogin ?? LIMITE_LOGIN_PADRAO,
+      hashFicticio,
+    });
+    registrarRotaConta(app, { db: conexao.db });
 
     await app.ready();
     return app;

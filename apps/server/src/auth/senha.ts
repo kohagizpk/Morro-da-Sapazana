@@ -1,6 +1,7 @@
 // Proteção de senhas com Argon2id (recomendação da OWASP).
 // Usamos a biblioteca "argon2" (mantida e com binários prontos para Linux e
 // Windows). Nunca escrevemos criptografia própria.
+import { randomBytes } from "node:crypto";
 import argon2 from "argon2";
 
 // Parâmetros mínimos recomendados pela OWASP: 19 MiB de memória,
@@ -17,4 +18,16 @@ const PARAMETROS_ARGON2 = {
 // Assíncrono: o cálculo roda fora da linha principal e não trava o servidor.
 export function gerarHashSenha(senha: string): Promise<string> {
   return argon2.hash(senha, PARAMETROS_ARGON2);
+}
+
+// Confere a senha com o hash gravado. Os parâmetros são lidos do próprio hash.
+export function senhaConfere(hash: string, senha: string): Promise<boolean> {
+  return argon2.verify(hash, senha);
+}
+
+// Hash de uma senha aleatória descartada na hora, gerado uma vez ao iniciar.
+// No login de um nome inexistente, a senha enviada é conferida contra ele
+// para gastar o mesmo tempo de uma senha errada. Esse caso nunca autentica.
+export function gerarHashFicticio(): Promise<string> {
+  return gerarHashSenha(randomBytes(32).toString("base64url"));
 }

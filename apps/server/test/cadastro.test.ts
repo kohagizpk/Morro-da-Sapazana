@@ -192,6 +192,14 @@ describe("POST /auth/register", () => {
       });
     }
 
+    it("responde 400 para o símbolo Kelvin (U+212A), que vira \"k\" em minúsculas", async () => {
+      // Regressão: "\u212Aai".toLowerCase() === "kai". A regra ASCII deve valer
+      // para o nome como foi enviado, antes de converter para minúsculas.
+      const resposta = await cadastrar(app, { username: "\u212Aai", password: SENHA_FICTICIA });
+      assertErroSimples(resposta, 400);
+      assert.equal(lerUsuariosDoBanco(temporaria.caminhoBanco).length, 0, "não pode criar conta");
+    });
+
     it("não grava nada no banco quando os dados são inválidos", async () => {
       for (const [, corpo] of casosInvalidos) {
         await cadastrar(app, corpo);

@@ -1,4 +1,5 @@
 // Funções de apoio usadas pelos testes. Nada aqui roda no servidor de verdade.
+import { createHmac } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -67,4 +68,53 @@ export function contarMigracoesAplicadas(caminhoBanco: string): number {
   } finally {
     banco.close();
   }
+}
+
+export function entrar(
+  app: FastifyInstance,
+  corpo: unknown,
+  extras: { remoteAddress?: string } = {},
+): Promise<LightMyRequestResponse> {
+  return app.inject({
+    method: "POST",
+    url: "/auth/login",
+    payload: corpo as Record<string, unknown>,
+    ...extras,
+  });
+}
+
+export function consultarConta(app: FastifyInstance, authorization?: string): Promise<LightMyRequestResponse> {
+  return app.inject({
+    method: "GET",
+    url: "/auth/me",
+    headers: authorization === undefined ? {} : { authorization },
+  });
+}
+
+// Chave fixa usada só nos testes, para conseguirmos montar tokens à mão.
+export const CHAVE_TESTE = Buffer.alloc(32, 7);
+
+// Monta um JWT manualmente (só nos testes), para simular tokens vencidos,
+// adulterados ou com claims erradas. O servidor usa a biblioteca @fastify/jwt.
+export function montarToken(
+  payload: Record<string, unknown>,
+  opcoes: { chave?: Buffer; cabecalho?: Record<string, unknown>; hmac?: "sha256" | "sha384" | "sha512" | null } = {},
+): string {
+  const cabecalho = opcoes.cabecalho ?? { alg: "HS256", typ: "JWT" };
+  const parte = (objeto: Record<string, unknown>): string =>
+    Buffer.from(JSON.stringify(objeto)).toString("base64url");
+  const conteudo = `${parte(cabecalho)}.${parte(payload)}`;
+  const hmac = opcoes.hmac === undefined ? "sha256" : opcoes.hmac;
+  const assinatura =
+    hmac === null ? "" : createHmac(hmac, opcoes.chave ?? CHAVE_TESTE).update(conteudo).digest("base64url");
+  return `${conteudo}.${assinatura}`;
+}
+
+export function lerPayloadDoToken(token: string): Record<string, unknown> {
+  const partes = token.split(".");
+  return JSON.parse(Buffer.from(partes[1] ?? "", "base64url").toString("utf8")) as Record<string, unknown>;
+}
+
+export function agoraEmSegundos(): number {
+  return Math.floor(Date.now() / 1000);
 }
