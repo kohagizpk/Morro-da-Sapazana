@@ -1,0 +1,18 @@
+Você é o Programador do Morro da Sapazana. Implemente somente a tarefa 1.1c.2 do ROADMAP.md. A 1.1c.1 foi aprovada no commit c2c3265. Leia RULES.md, ARCHITECTURE.md, ROADMAP.md, docs/visual-v3/README.md e docs/TESTE_1_1C_2.md. Abra docs/visual-v3/entrada-v3.png e docs/visual-v3/entrada-clara-v3.png. Inspecione git status e os componentes de apps/desktop antes de editar. Preserve o trabalho existente e os documentos da Chefe.
+
+## Entrega
+
+Monte o formulário de login em React e TypeScript estrito dentro de TelaEntrada, usando o espaço children já previsto. Mantenha o título da janela, a saudação, o aviso de erro do Tauri, o gato, o selo MS / 01, as listras, o ajuste de 44cqi e o seletor de tema. Reutilize o CSS, as fontes locais e lucide-react. Não adicione dependências ou permissões.
+
+1. Crie um componente FormularioLogin com form semântico. Use rótulos visíveis associados aos campos “Nome de usuário” e “Senha”. Use os ícones de usuário e cadeado e o botão roxo “Entrar” com seta da referência. Use autocomplete=username e current-password. Desligue autocorreção e capitalização automática do nome. Mantenha a largura máxima de 374 px e os campos e botão com cerca de 49 px de altura.
+2. Inicie com a senha oculta. O botão de olho deve ter type="button" e nome acessível atualizado entre “Mostrar senha” e “Ocultar senha”. Permita Tab, Enter e Espaço. Mostrar, ocultar e trocar o tema não devem apagar nem modificar os valores. Permita colar nos campos. Preserve os espaços, maiúsculas e Unicode da senha.
+3. Use um único onSubmit com preventDefault para clique em Entrar ou Enter nos campos. Não recarregue a janela. Valide ao enviar e permita corrigir erros sem reabrir a tela. Valide o usuário após retirar apenas espaços externos, antes de qualquer conversão de caixa. Siga a regra do servidor em apps/server/src/auth/credenciais.ts, de 3 a 32 caracteres em [A-Za-z0-9_]. Não use flag Unicode de caixa insensível. Não trunque valores. Nesta tela, o nome é o username sem o prefixo @. A senha deve estar preenchida. Não aplique trim na senha nem imponha aqui as regras de criação de uma nova senha.
+4. Informe os erros junto aos respectivos campos, em português, sem depender só de cor. Use aria-invalid, aria-describedby, foco no primeiro erro e indicação de foco visível nos dois temas. Evite mensagens nativas duplicadas. Ao corrigir, retire o erro correspondente.
+5. Com os campos válidos, o único resultado desta etapa deve ser uma mensagem discreta com role="status" dizendo “Campos preenchidos. A conexão com o servidor ainda não está ativa.”. Volte a ocultar a senha e retire o aviso ao editar. Não simule uma sessão. Não envie, registre ou persista credenciais, nem use a URL. Apenas o tema continua salvo.
+6. Ainda não inclua “Criar conta” ou um link inativo. A troca de telas virá na 1.1c.3. Não inclua o botão de explorar a prévia, avisos do protótipo, recuperação de senha ou dados de demonstração. Não conecte à API, não altere CSP, Rust, servidor, banco ou scripts. Não avance para a 1.1c.3 ou a 1.1c.4.
+
+## Verificação e parada
+
+Da raiz, rode npm run typecheck, npm run build e npm run test:server. Teste a janela com npm run dev:desktop quando possível. Siga docs/TESTE_1_1C_2.md. Confira temas, teclado, mensagens, ausência de envio de credenciais e redimensionamento em 1024×720, 1280×800, 760, 420 e 320 px de largura. Permita rolagem vertical em janelas baixas para alcançar todos os campos. Preserve prefers-reduced-motion. Não use credenciais reais. Feche apenas processos que você iniciou.
+
+Informe arquivos alterados, resultados, limitações e o que resta à criadora testar. Escreva em português simples com comandos e pasta. Não marque o roadmap, não faça commit nem push. Pare para revisão da Chefe.

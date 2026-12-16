@@ -24,6 +24,10 @@
   --seletor-inativo: #aaa9b6;
   --erro-fundo: #3a1620;
   --erro-texto: #ffc9d3;
+  --campo-fundo: #121215;
+  --campo-borda: #303036;
+  --campo-dica: #93929e;
+  --erro-campo: #ff8fa3;
 }
 
 :root[data-tema="claro"] {
@@ -37,6 +41,10 @@
   --seletor-inativo: #605d6a;
   --erro-fundo: #fde8ec;
   --erro-texto: #8a1530;
+  --campo-fundo: #f4f3f7;
+  --campo-borda: #dedde5;
+  --campo-dica: #75737e;
+  --erro-campo: #b4183d;
 }
 
 /* ── Base ──────────────────────────────────────────────────────────────── */
@@ -203,6 +211,179 @@ body {
   font-size: 13px;
   line-height: 1.4;
   overflow-wrap: anywhere;
+}
+
+/* ── Formulário (login) ────────────────────────────────────────────────── */
+.formulario {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  margin-top: 21px;
+}
+
+.campo__rotulo {
+  display: block;
+  margin-bottom: 8px;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 18px;
+}
+
+.campo__caixa {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 49px;
+  border: 1px solid var(--campo-borda);
+  border-radius: 8px;
+  background: var(--campo-fundo);
+  /* Só o fundo acompanha a troca de tema; a borda de erro e a de foco
+     mudam na hora, para o aviso nunca parecer atrasado. */
+  transition: background-color var(--duracao) ease;
+}
+
+/* Foco visível no campo inteiro: borda e anel na cor de destaque do tema. */
+.campo__caixa:has(.campo__entrada:focus) {
+  border-color: var(--destaque);
+  box-shadow: 0 0 0 1px var(--destaque);
+}
+
+.campo__caixa:has(.campo__entrada[aria-invalid="true"]) {
+  border-color: var(--erro-campo);
+}
+
+.campo__caixa:has(.campo__entrada[aria-invalid="true"]:focus) {
+  box-shadow: 0 0 0 1px var(--erro-campo);
+}
+
+.campo__icone {
+  position: absolute;
+  left: 14px;
+  color: var(--campo-dica);
+  pointer-events: none;
+}
+
+.campo__entrada {
+  width: 100%;
+  min-width: 0;
+  height: 100%;
+  padding: 0 14px 0 42px;
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  color: var(--texto);
+  font: inherit;
+  font-size: 15px;
+  outline: none;
+}
+
+.campo__caixa--com-botao .campo__entrada {
+  padding-right: 58px;
+}
+
+.campo__entrada::placeholder {
+  color: var(--campo-dica);
+  opacity: 1;
+}
+
+/* Sem o olho nativo do WebView2 (Windows): o nosso já faz isso. */
+.campo__entrada::-ms-reveal,
+.campo__entrada::-ms-clear {
+  display: none;
+}
+
+/* Preenchimento automático sem o fundo amarelo do navegador. */
+.campo__entrada:-webkit-autofill {
+  -webkit-text-fill-color: var(--texto);
+  box-shadow: 0 0 0 100px var(--campo-fundo) inset;
+}
+
+.campo__olho {
+  position: absolute;
+  right: 14px;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--seletor-inativo);
+  cursor: pointer;
+  transition: color var(--duracao) ease;
+}
+
+.campo__olho:hover {
+  color: var(--texto);
+}
+
+.campo__olho:focus-visible {
+  outline: 2px solid var(--destaque);
+  outline-offset: 0;
+}
+
+.campo__erro,
+.formulario__status {
+  display: flex;
+  gap: 7px;
+  align-items: flex-start;
+  margin: 8px 0 0;
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.campo__erro {
+  color: var(--erro-campo);
+}
+
+.campo__erro svg,
+.formulario__status svg {
+  flex: none;
+  margin-top: 1.5px;
+}
+
+.botao-principal {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  height: 49px;
+  margin-top: 5px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--acao);
+  color: var(--acao-texto);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color var(--duracao) ease;
+}
+
+.botao-principal:hover {
+  background: #7f47ea;
+}
+
+.botao-principal:active {
+  background: #672ed0;
+}
+
+.botao-principal:focus-visible {
+  outline: 2px solid var(--destaque);
+  outline-offset: 2px;
+}
+
+/* Aviso discreto depois de conferir os campos. Vazio, não ocupa espaço. */
+.formulario__status {
+  margin: -6px 0 0;
+  color: var(--texto-suave);
+}
+
+.formulario__status:empty {
+  display: block;
+  height: 0;
+  margin: 0 0 -22px;
 }
 
 /* ── Seletor de tema ───────────────────────────────────────────────────── */

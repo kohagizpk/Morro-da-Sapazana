@@ -18,7 +18,7 @@
   - [x] **1.1b** Fazer login, emitir JWT com prazo de validade e validar a sessão na API.
   - [ ] **1.1c** Integrar cadastro, login e saída no Tauri e testar no Linux e no Windows.
     - [x] **1.1c.1** Aplicar a [identidade v3 aprovada](docs/visual-v3/README.md) à janela Tauri, com mascote, tipografia local, layout e seletor de tema.
-    - [ ] **1.1c.2** Montar o formulário de login com navegação por teclado e opção de mostrar a senha.
+    - [x] **1.1c.2** Montar o formulário de login com navegação por teclado e opção de mostrar a senha.
     - [ ] **1.1c.3** Montar o formulário de cadastro e a troca entre as duas telas.
     - [ ] **1.1c.4** Conectar os formulários à API e tratar carregamento, falhas e limites de tentativas.
     - [ ] **1.1c.5** Validar a sessão, tratar expiração e permitir sair da conta.

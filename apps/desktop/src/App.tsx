@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import FormularioLogin from "./componentes/FormularioLogin";
 import TelaEntrada from "./componentes/TelaEntrada";
 import { aplicarTema, lerTemaSalvo, salvarTema, type Tema } from "./tema";
 
@@ -39,6 +40,8 @@ export default function App() {
           </p>
         )
       }
-    />
+    >
+      <FormularioLogin />
+    </TelaEntrada>
   );
 }
