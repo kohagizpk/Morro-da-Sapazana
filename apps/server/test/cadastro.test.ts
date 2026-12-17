@@ -99,10 +99,10 @@ describe("POST /auth/register", () => {
       assert.equal((await cadastrar(app, { username: nome32, password: SENHA_FICTICIA })).statusCode, 201);
     });
 
-    it("aceita senhas com exatamente 15 e 128 caracteres", async () => {
-      const senha15 = "x".repeat(15);
+    it("aceita senhas com exatamente 8 e 128 caracteres", async () => {
+      const senha8 = "x".repeat(8);
       const senha128 = "y".repeat(128);
-      assert.equal((await cadastrar(app, { username: "senha_15", password: senha15 })).statusCode, 201);
+      assert.equal((await cadastrar(app, { username: "senha_8", password: senha8 })).statusCode, 201);
       assert.equal((await cadastrar(app, { username: "senha_128", password: senha128 })).statusCode, 201);
     });
 
@@ -177,7 +177,7 @@ describe("POST /auth/register", () => {
       ["nome com letra não ASCII parecida", { username: "tеste", password: SENHA_FICTICIA }],
       ["nome curto após remover espaços", { username: "  ab  ", password: SENHA_FICTICIA }],
       ["senha curta", { username: "teste_x", password: "curta" }],
-      ["senha com 14 caracteres", { username: "teste_x", password: "x".repeat(14) }],
+      ["senha com 7 caracteres", { username: "teste_x", password: "x".repeat(7) }],
       ["senha com 129 caracteres", { username: "teste_x", password: "x".repeat(129) }],
       ["senha com 129 emojis", { username: "teste_x", password: "🐸".repeat(129) }],
       ["senha vazia", { username: "teste_x", password: "" }],
@@ -209,7 +209,7 @@ describe("POST /auth/register", () => {
 
     it("explica em português simples o problema da senha", async () => {
       const resposta = await cadastrar(app, { username: "teste_x", password: "curta" });
-      assert.match((resposta.json() as { erro: string }).erro, /senha.*15.*128/i);
+      assert.match((resposta.json() as { erro: string }).erro, /senha.*8.*128/i);
     });
 
     it("explica em português simples o problema do nome", async () => {
@@ -303,15 +303,15 @@ describe("POST /auth/register", () => {
     });
 
     it("não completa com espaços uma senha curta", async () => {
-      // 13 caracteres visíveis + 2 espaços = 15: deve passar, porque espaços contam.
-      const resposta = await cadastrar(app, { username: "teste_esp15", password: " abcdefghijklm " });
+      // 6 caracteres visíveis + 2 espaços = 8: deve passar, porque espaços contam.
+      const resposta = await cadastrar(app, { username: "teste_esp8", password: " abcdef " });
       assert.equal(resposta.statusCode, 201, resposta.body);
-      // 13 caracteres sem os espaços: deve falhar.
-      assertErroSimples(await cadastrar(app, { username: "teste_esp13", password: "abcdefghijklm" }), 400);
+      // 6 caracteres sem os espaços: deve falhar.
+      assertErroSimples(await cadastrar(app, { username: "teste_esp6", password: "abcdef" }), 400);
     });
 
-    it("aceita senha só de espaços com 15 caracteres (a política inicial só olha o tamanho)", async () => {
-      const resposta = await cadastrar(app, { username: "teste_branco", password: " ".repeat(15) });
+    it("aceita senha só de espaços com 8 caracteres (a política inicial só olha o tamanho)", async () => {
+      const resposta = await cadastrar(app, { username: "teste_branco", password: " ".repeat(8) });
       assert.equal(resposta.statusCode, 201, resposta.body);
     });
   });

@@ -36,7 +36,7 @@ O MVP deve permitir conversar com amigos e compartilhar a tela com áudio sem re
     - [x] **1.1e.4b** [Dois clientes Linux em rede virtual isolada no mesmo PC](docs/TESTE_1_1E_4B.md). Preservar a validação Linux e Windows nos dois sentidos em máquinas distintas como pendência separada (17c).
     - [ ] **1.1e.4c** Registrar as medições e escolher os componentes nativos necessários.
 - [ ] **1.1d** Perfil básico com imagem padrão.
-  - [ ] **1.1d.1** Persistir nome de exibição, @ único e bio. Preservar o UUID interno e testar conflitos e login com o novo @.
+  - [x] **1.1d.1** Persistir nome de exibição, @ único e bio. Preservar o UUID interno e testar conflitos e login com o novo @.
   - [ ] **1.1d.2** Editar os campos no Desktop. Testar salvar, cancelar e reabrir a conta.
 - [ ] **1.2** Criar e entrar em servidores por convite.
 - [ ] **1.3** Implementar canais de texto e histórico com WebSocket autenticado. Testar permissões e reconexão.

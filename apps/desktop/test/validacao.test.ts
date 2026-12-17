@@ -11,8 +11,8 @@ it("nome aceita ASCII e espaços externos, sem transformar K em k", () => {
 
 it("cadastro conta caracteres inteiros, incluindo emoji e espaços", () => {
   for (const simbolo of ["a", "🐈", " "]) {
-    for (const tamanho of [14, 15, 128, 129]) {
-      assert.equal(validarSenhaCadastro(simbolo.repeat(tamanho)) === null, tamanho === 15 || tamanho === 128);
+    for (const tamanho of [7, 8, 14, 15, 128, 129]) {
+      assert.equal(validarSenhaCadastro(simbolo.repeat(tamanho)) === null, tamanho >= 8 && tamanho <= 128);
     }
   }
   for (const invalido of ["\uD800", "\uDC00"]) {

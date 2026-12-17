@@ -70,7 +70,7 @@ export function nomeCanonico(digitado: string): string | null {
 
 // ── Senha ───────────────────────────────────────────────────────────────────
 
-export const SENHA_MINIMO = 15;
+export const SENHA_MINIMO = 8;
 export const SENHA_MAXIMO = 128;
 
 // Metade de um emoji (surrogate sem par). Equivale a !texto.isWellFormed(),
@@ -89,11 +89,60 @@ export function tamanhoDaSenha(senha: string): number {
 
 export type ProblemaSenhaCadastro = "malformada" | "tamanho";
 
-// Regra do cadastro: texto Unicode bem formado, de 15 a 128 pontos de código.
+// Regra do cadastro: texto Unicode bem formado, de 8 a 128 pontos de código.
 // O login não usa esta regra: lá basta a senha estar preenchida.
 export function problemaNaSenhaDeCadastro(senha: string): ProblemaSenhaCadastro | null {
   if (!textoBemFormado(senha)) return "malformada";
   const tamanho = tamanhoDaSenha(senha);
   if (tamanho < SENHA_MINIMO || tamanho > SENHA_MAXIMO) return "tamanho";
+  return null;
+}
+
+// ── Perfil (1.1d.1) ─────────────────────────────────────────────────────────
+
+// O que GET e PATCH /auth/me/profile devolvem. O @ público é o username.
+export interface Perfil {
+  username: string;
+  displayName: string;
+  bio: string;
+}
+
+export const NOME_EXIBICAO_MINIMO = 1;
+export const NOME_EXIBICAO_MAXIMO = 64;
+export const BIO_MAXIMO = 500;
+
+// Caracteres invisíveis que não cabem num texto de perfil: controles C0 e C1
+// (inclui tabulação e quebras de linha), separadores de linha e parágrafo
+// Unicode e marcas de direção (bidi), que podem disfarçar o texto. O ZWJ dos
+// emojis compostos continua aceito.
+const CONTROLE_NO_NOME = /[\p{Cc}\u2028\u2029\p{Bidi_Control}]/u;
+// Na bio, só tabulação, \n e \r (quebras de linha) passam.
+const CONTROLE_NA_BIO = /[\0-\x08\x0B\x0C\x0E-\x1F\x7F-\x9F\u2028\u2029\p{Bidi_Control}]/u;
+
+export type ProblemaTextoPerfil = "malformado" | "controle" | "tamanho";
+
+// Nome de exibição: sem espaços externos, uma linha, 1 a 64 pontos de código
+// (um emoji composto pode usar vários). Acentos, emojis e repetições são aceitos.
+export function limparNomeDeExibicao(digitado: string): string {
+  return digitado.trim();
+}
+
+export function problemaNoNomeDeExibicao(digitado: string): ProblemaTextoPerfil | null {
+  if (!textoBemFormado(digitado)) return "malformado";
+  const nome = limparNomeDeExibicao(digitado);
+  // Permite a junção de emojis, mas não um nome feito só de espaços e marcas invisíveis.
+  if (/^[\s\p{Default_Ignorable_Code_Point}\u2800]+$/u.test(nome)) return "controle";
+  if (CONTROLE_NO_NOME.test(nome)) return "controle";
+  const tamanho = [...nome].length;
+  if (tamanho < NOME_EXIBICAO_MINIMO || tamanho > NOME_EXIBICAO_MAXIMO) return "tamanho";
+  return null;
+}
+
+// Bio: texto simples guardado como veio, de 0 a 500 pontos de código, com
+// quebras de linha. Vazia apaga a bio.
+export function problemaNaBio(bio: string): ProblemaTextoPerfil | null {
+  if (!textoBemFormado(bio)) return "malformado";
+  if (CONTROLE_NA_BIO.test(bio)) return "controle";
+  if ([...bio].length > BIO_MAXIMO) return "tamanho";
   return null;
 }

@@ -118,3 +118,28 @@ export function lerPayloadDoToken(token: string): Record<string, unknown> {
 export function agoraEmSegundos(): number {
   return Math.floor(Date.now() / 1000);
 }
+
+export function consultarPerfil(app: FastifyInstance, authorization?: string): Promise<LightMyRequestResponse> {
+  return app.inject({
+    method: "GET",
+    url: "/auth/me/profile",
+    headers: authorization === undefined ? {} : { authorization },
+  });
+}
+
+// corpo em texto vai como veio (para JSON com Unicode quebrado, por exemplo).
+export function alterarPerfil(
+  app: FastifyInstance,
+  authorization: string | undefined,
+  corpo: unknown,
+  extras: { origin?: string } = {},
+): Promise<LightMyRequestResponse> {
+  const headers: Record<string, string> = { "content-type": "application/json", ...extras };
+  if (authorization !== undefined) headers.authorization = authorization;
+  return app.inject({
+    method: "PATCH",
+    url: "/auth/me/profile",
+    headers,
+    payload: typeof corpo === "string" ? corpo : JSON.stringify(corpo),
+  });
+}

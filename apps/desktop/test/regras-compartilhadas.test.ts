@@ -42,13 +42,13 @@ const CASOS_NOME: [string, string | null, string | null][] = [
 const EMOJI = "🐈";
 // [descrição, senha, problema no cadastro, tamanho em pontos de código]
 const CASOS_SENHA: [string, string, string | null, number][] = [
-  ["14 emojis", EMOJI.repeat(14), "tamanho", 14],
-  ["15 emojis", EMOJI.repeat(15), null, 15],
+  ["7 emojis", EMOJI.repeat(7), "tamanho", 7],
+  ["8 emojis", EMOJI.repeat(8), null, 8],
   ["128 emojis", EMOJI.repeat(128), null, 128],
   ["129 emojis", EMOJI.repeat(129), "tamanho", 129],
-  ["14 espaços", " ".repeat(14), "tamanho", 14],
-  ["15 espaços", " ".repeat(15), null, 15],
-  ["espaços nas pontas contam", ` ${"a".repeat(13)} `, null, 15],
+  ["7 espaços", " ".repeat(7), "tamanho", 7],
+  ["8 espaços", " ".repeat(8), null, 8],
+  ["espaços nas pontas contam", ` ${"a".repeat(6)} `, null, 8],
   ["metade alta de um emoji", `${"a".repeat(15)}\uD83D`, "malformada", 16],
   ["metade baixa de um emoji", `\uDC08${"a".repeat(15)}`, "malformada", 16],
   ["metades na ordem errada", `${"a".repeat(15)}\uDC08\uD83D`, "malformada", 17],
@@ -79,7 +79,7 @@ describe("regras compartilhadas no desktop: nome", () => {
 });
 
 describe("regras compartilhadas no desktop: senha", () => {
-  assert.equal(SENHA_MINIMO, 15);
+  assert.equal(SENHA_MINIMO, 8);
   assert.equal(SENHA_MAXIMO, 128);
 
   for (const [descricao, senha, problema, tamanho] of CASOS_SENHA) {
@@ -95,7 +95,7 @@ describe("regras compartilhadas no desktop: senha", () => {
 
   it("as mensagens do formulário continuam as mesmas", () => {
     assert.equal(validarSenhaCadastro(""), "Crie uma senha.");
-    assert.equal(validarSenhaCadastro(EMOJI.repeat(14)), "A senha deve ter de 15 a 128 caracteres. Agora tem 14.");
+    assert.equal(validarSenhaCadastro(EMOJI.repeat(7)), "A senha deve ter de 8 a 128 caracteres. Agora tem 7.");
     assert.equal(validarSenhaCadastro(`${"a".repeat(15)}\uD83D`), "A senha contém caracteres inválidos.");
     assert.equal(validarSenhaLogin(""), "Digite a sua senha.");
     assert.equal(validarNome(""), "Digite o seu nome de usuário.");

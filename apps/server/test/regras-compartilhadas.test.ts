@@ -38,7 +38,7 @@ const ERRO_CREDENCIAIS = { erro: "Usuário ou senha inválidos." };
 const ERRO_NOME = {
   erro: "O nome de usuário deve ter de 3 a 32 caracteres, usando só letras sem acento (a-z), números e sublinhado (_).",
 };
-const ERRO_TAMANHO_SENHA = { erro: "A senha deve ter de 15 a 128 caracteres." };
+const ERRO_TAMANHO_SENHA = { erro: "A senha deve ter de 8 a 128 caracteres." };
 const ERRO_SENHA_QUEBRADA = { erro: "A senha contém caracteres inválidos." };
 
 // [nome digitado, problema esperado, nome canônico esperado]
@@ -64,13 +64,13 @@ const CASOS_NOME: [string, string | null, string | null][] = [
 const EMOJI = "🐈";
 // [descrição, senha, problema no cadastro, tamanho em pontos de código]
 const CASOS_SENHA: [string, string, string | null, number][] = [
-  ["14 emojis", EMOJI.repeat(14), "tamanho", 14],
-  ["15 emojis", EMOJI.repeat(15), null, 15],
+  ["7 emojis", EMOJI.repeat(7), "tamanho", 7],
+  ["8 emojis", EMOJI.repeat(8), null, 8],
   ["128 emojis", EMOJI.repeat(128), null, 128],
   ["129 emojis", EMOJI.repeat(129), "tamanho", 129],
-  ["14 espaços", " ".repeat(14), "tamanho", 14],
-  ["15 espaços", " ".repeat(15), null, 15],
-  ["espaços nas pontas contam", ` ${"a".repeat(13)} `, null, 15],
+  ["7 espaços", " ".repeat(7), "tamanho", 7],
+  ["8 espaços", " ".repeat(8), null, 8],
+  ["espaços nas pontas contam", ` ${"a".repeat(6)} `, null, 8],
   ["metade alta de um emoji", `${"a".repeat(15)}\uD83D`, "malformada", 16],
   ["metade baixa de um emoji", `\uDC08${"a".repeat(15)}`, "malformada", 16],
   ["metades na ordem errada", `${"a".repeat(15)}\uDC08\uD83D`, "malformada", 17],
@@ -102,7 +102,7 @@ describe("regras compartilhadas no servidor: nome", () => {
 });
 
 describe("regras compartilhadas no servidor: senha", () => {
-  assert.equal(SENHA_MINIMO, 15);
+  assert.equal(SENHA_MINIMO, 8);
   assert.equal(SENHA_MAXIMO, 128);
 
   for (const [descricao, senha, problema, tamanho] of CASOS_SENHA) {
@@ -226,12 +226,12 @@ describe("regras compartilhadas no servidor: rotas", () => {
     }
   });
 
-  it("senhas de 15 e 128 emojis e de 15 espaços são aceitas; 14 e 129 não", async () => {
+  it("senhas de 8 e 128 emojis e de 8 espaços são aceitas; 7 e 129 não", async () => {
     const casos: [string, string, number][] = [
-      ["conta_15e", EMOJI.repeat(15), 201],
+      ["conta_8e", EMOJI.repeat(8), 201],
       ["conta_128e", EMOJI.repeat(128), 201],
-      ["conta_15s", " ".repeat(15), 201],
-      ["conta_14e", EMOJI.repeat(14), 400],
+      ["conta_8s", " ".repeat(8), 201],
+      ["conta_7e", EMOJI.repeat(7), 400],
       ["conta_129e", EMOJI.repeat(129), 400],
     ];
     for (const [nome, senha, status] of casos) {

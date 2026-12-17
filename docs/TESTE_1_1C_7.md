@@ -7,7 +7,7 @@ Depois do relatório do Claude, feche qualquer servidor anterior que você mesma
 No primeiro terminal, rode `npm run dev:server`. Espere “Servidor pronto”. Se aparecer erro de porta ocupada, pare aqui para identificar o servidor. No segundo terminal, rode `npm run dev:desktop`.
 
 1. Em **Criar conta**, cole `Kai` no nome. A primeira letra é o símbolo Kelvin. O formulário deve recusar esse nome. Alguns teclados podem substituir o símbolo, por isso também existe o teste automático.
-2. Digite um nome novo como `Teste_Morro_17`. Use uma senha fictícia de 14 caracteres. Confira a mensagem de tamanho. Complete pelo menos 15 caracteres e envie. A tela deve voltar ao login com o nome em minúsculas e a senha vazia.
+2. Digite um nome novo como `Teste_Morro_17`. Use uma senha fictícia de 7 caracteres. Confira a mensagem de tamanho. Complete pelo menos 8 caracteres e envie. A tela deve voltar ao login com o nome em minúsculas e a senha vazia.
 3. Tente entrar com o nome precedido de @. O formulário deve pedir a remoção do @. Em seguida use o nome sem @ e uma senha errada curta. O erro deve ser de credenciais, sem exigir o tamanho de cadastro.
 4. Entre com o nome em maiúsculas, espaços nas pontas e a senha correta. Confira **Minha conta**, o @ em minúsculas e a saída para o formulário vazio.
 5. Feche o aplicativo e pressione Ctrl+C no terminal do servidor. Informe quais passos funcionaram. Não envie a senha, o token ou o banco.

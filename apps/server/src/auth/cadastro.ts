@@ -42,7 +42,7 @@ export function validarCadastro(corpo: unknown): ResultadoLeitura {
 
 // Só considera "nome repetido" o conflito da coluna users.username.
 // Qualquer outro erro do banco vira 500.
-function ehNomeRepetido(erro: unknown): boolean {
+export function ehNomeRepetido(erro: unknown): boolean {
   const causa = erro instanceof Error && erro.cause !== undefined ? erro.cause : erro;
   if (!(causa instanceof Error)) {
     return false;
@@ -97,7 +97,8 @@ export function registrarRotaCadastro(
       };
 
       try {
-        await db.insert(users).values({ ...usuario, passwordHash });
+        // O perfil começa com o próprio username como nome de exibição.
+        await db.insert(users).values({ ...usuario, passwordHash, displayName: usuario.username });
       } catch (erro) {
         if (ehNomeRepetido(erro)) {
           return resposta

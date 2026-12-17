@@ -36,7 +36,7 @@ export function validarSenhaLogin(senha: string): string | null {
   return senha.length === 0 ? "Digite a sua senha." : null;
 }
 
-// Cadastro: de 15 a 128 caracteres contados como o servidor conta
+// Cadastro: de 8 a 128 caracteres contados como o servidor conta
 // (pontos de código: um emoji vale 1). Sem trim, sem normalizar, sem cortar.
 export function validarSenhaCadastro(senha: string): string | null {
   if (senha.length === 0) return "Crie uma senha.";

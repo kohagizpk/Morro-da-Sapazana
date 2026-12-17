@@ -4,8 +4,9 @@ Regras e tipos que o servidor (`apps/server`) e o desktop (`apps/desktop`) preci
 
 - formato do UUID das contas;
 - nome de usuário digitado (3 a 32 letras ASCII, números ou `_`, só sem espaços externos) e nome canônico em minúsculas devolvido pela API;
-- limites da senha de cadastro (15 a 128 pontos de código Unicode, sem aparar, normalizar ou cortar) e recusa de Unicode quebrado;
-- tipos `Credenciais` e `Usuario`.
+- limites da senha de cadastro (8 a 128 pontos de código Unicode, sem aparar, normalizar ou cortar) e recusa de Unicode quebrado;
+- perfil (1.1d.1): nome de exibição de 1 a 64 pontos de código, sem espaços externos e numa linha só; bio de 0 a 500 pontos de código, com quebras de linha; os dois recusam Unicode quebrado e controles invisíveis;
+- tipos `Credenciais`, `Usuario` e `Perfil`.
 
 O pacote não tem dependências. Ele não importa React, Tauri, Node, Fastify, SQLite, Argon2 nem lê variáveis de ambiente. As funções devolvem códigos, e cada aplicação escreve as próprias mensagens. O código usa apenas recursos do ES2022 para funcionar igual no Node, no WebKitGTK e no WebView2.
 

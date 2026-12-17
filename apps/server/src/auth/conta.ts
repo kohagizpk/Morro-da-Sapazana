@@ -6,7 +6,7 @@ import { users } from "../db/schema.ts";
 import { ESQUEMA_ERRO, ESQUEMA_USUARIO, semCache } from "./credenciais.ts";
 import { idDaSessao } from "./token.ts";
 
-function sessaoInvalida(resposta: FastifyReply) {
+export function sessaoInvalida(resposta: FastifyReply) {
   return resposta
     .code(401)
     .header("www-authenticate", "Bearer")

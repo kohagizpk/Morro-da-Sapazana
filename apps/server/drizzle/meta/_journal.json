@@ -8,6 +8,13 @@
       "when": 1797380053448,
       "tag": "0000_criar_tabela_users",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1797473108698,
+      "tag": "0001_perfil_de_texto",
+      "breakpoints": true
     }
   ]
 }

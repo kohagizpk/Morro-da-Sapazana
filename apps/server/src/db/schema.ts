@@ -11,4 +11,9 @@ export const users = sqliteTable("users", {
   passwordHash: text("password_hash").notNull(),
   // Data de criação em UTC no formato ISO 8601 (ex.: 2026-12-15T23:59:59.000Z).
   createdAt: text("created_at").notNull(),
+  // Perfil (1.1d.1). Nome livre para exibição, começa igual ao username.
+  // Sem padrão aqui: o cadastro precisa informar (o TypeScript cobra).
+  displayName: text("display_name").notNull(),
+  // Texto simples, pode ficar vazio.
+  bio: text("bio").notNull().default(""),
 });

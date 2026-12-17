@@ -78,12 +78,12 @@ describe("CORS", () => {
   });
 
   for (const origem of ORIGENS_DO_APP) {
-    it(`preflight de ${origem}: libera só GET/POST com Content-Type e Authorization, sem cookies`, async () => {
+    it(`preflight de ${origem}: libera só GET/POST/PATCH com Content-Type e Authorization, sem cookies`, async () => {
       for (const url of ["/auth/register", "/auth/login"]) {
         const resposta = await preflight(app, url, origem);
         assert.equal(resposta.statusCode, 204);
         assert.equal(resposta.headers["access-control-allow-origin"], origem);
-        assert.equal(resposta.headers["access-control-allow-methods"], "GET, POST");
+        assert.equal(resposta.headers["access-control-allow-methods"], "GET, POST, PATCH");
         assert.equal(resposta.headers["access-control-allow-headers"], "Content-Type, Authorization");
         assert.equal(resposta.headers["access-control-allow-credentials"], undefined);
         assert.match(String(resposta.headers.vary), /origin/i);
@@ -258,7 +258,7 @@ describe("CORS de GET /auth/me (token no cabeçalho Authorization)", () => {
       const resposta = await preflightMe(origem);
       assert.equal(resposta.statusCode, 204);
       assert.equal(resposta.headers["access-control-allow-origin"], origem);
-      assert.equal(resposta.headers["access-control-allow-methods"], "GET, POST");
+      assert.equal(resposta.headers["access-control-allow-methods"], "GET, POST, PATCH");
       assert.equal(resposta.headers["access-control-allow-headers"], "Content-Type, Authorization");
       assert.equal(resposta.headers["access-control-allow-credentials"], undefined);
       assert.match(String(resposta.headers.vary), /origin/i);
