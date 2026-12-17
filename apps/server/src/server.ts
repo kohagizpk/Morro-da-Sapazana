@@ -1,6 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import { construirApp } from "./app.ts";
 import { CAMINHO_BANCO_PADRAO } from "./caminhos.ts";
+import { criarEncerramento } from "./encerramento.ts";
 
 // Só aceita conexões vindas deste próprio computador.
 const HOST = "127.0.0.1";
@@ -16,14 +17,15 @@ try {
   process.exit(1);
 }
 
-async function encerrar(sinal: string): Promise<void> {
-  console.log(`\nRecebido ${sinal}. Encerrando o servidor…`);
-  await app.close(); // também fecha o banco de dados
-  process.exit(0);
-}
+const encerrar = criarEncerramento(app, (codigo) => process.exit(codigo));
 
-process.once("SIGINT", () => void encerrar("SIGINT"));
-process.once("SIGTERM", () => void encerrar("SIGTERM"));
+// "on", e não "once": um segundo Ctrl+C cai no aviso, sem fechar o banco de novo.
+for (const sinal of ["SIGINT", "SIGTERM"] as const) {
+  process.on(sinal, () => {
+    console.log(`\nRecebido ${sinal}. Encerrando o servidor…`);
+    void encerrar(0);
+  });
+}
 
 try {
   const endereco = await app.listen({ host: HOST, port: PORTA });
@@ -38,8 +40,7 @@ try {
         "Feche esse programa (ou o servidor aberto em outro terminal) e tente de novo.",
     );
   } else {
-    console.error("Erro ao iniciar o servidor:", erro);
+    console.error(`Erro ao iniciar o servidor (${codigo ?? (erro as Error).name}).`);
   }
-  await app.close();
-  process.exit(1);
+  await encerrar(1);
 }

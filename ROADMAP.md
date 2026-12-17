@@ -43,6 +43,8 @@ O MVP deve permitir conversar com amigos e compartilhar a tela com áudio sem re
   - [x] **1.2.2** [Mostrar e criar servidores no desktop](docs/TESTE_1_2_2.md). Interface aprovada com bolinhas e coluna de canais.
   - [x] **1.2.3** [Gerar, listar, revogar e aceitar convites pela API](docs/TESTE_1_2_3.md).
   - [x] **1.2.4** [Convidar e entrar pelo desktop](docs/TESTE_1_2_4.md). Fluxo aprovado no Linux.
+- [x] **1.2.5** [Manutenção da API local e instruções para rodar o projeto](docs/TESTE_1_2_5.md). Padronizar 404, definir prazos HTTP, enviar nosniff, tratar o encerramento e documentar a versão do Node.
+- [ ] **1.2.6** Automatizar verificações no Linux e Windows com GitHub Actions. Introduzir Biome, rustfmt e Clippy sem reformatação em massa.
 - [ ] **1.3** Implementar canais de texto e histórico com WebSocket autenticado. Testar permissões e reconexão.
 - [ ] **1.4** Mensagens diretas, amigos e presença.
 - [ ] **1.5** Publicar o servidor e validar uma conversa entre dois PCs pela internet.

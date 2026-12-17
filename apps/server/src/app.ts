@@ -38,6 +38,15 @@ const LIMITE_LOGIN_PADRAO: LimiteTentativas = { maximo: 10, janelaMs: 15 * 60 * 
 const LIMITE_GERACAO_CONVITES_PADRAO: LimiteTentativas = { maximo: 20, janelaMs: 60 * 60 * 1000 };
 const LIMITE_ENTRADA_CONVITE_PADRAO: LimiteTentativas = { maximo: 10, janelaMs: 15 * 60 * 1000 };
 
+// Prazos HTTP (ms) do servidor real. A API local só troca JSON pequeno.
+// requestTimeout: tempo máximo para o cliente enviar a requisição inteira
+// (cabeçalhos e corpo). Cobre também o headersTimeout padrão do Node (60 s).
+export const PRAZO_REQUISICAO_MS = 30_000;
+// connectionTimeout: tempo máximo de inatividade do socket durante uma
+// requisição. Entre requisições, quem manda é o keepAliveTimeout (72 s do Fastify).
+// Proxy e conexões persistentes (WebSocket) serão reavaliados na 1.3 e na 1.5.
+export const PRAZO_CONEXAO_MS = 60_000;
+
 const ERROS_DE_JSON = new Set([
   "FST_ERR_CTP_INVALID_JSON_BODY",
   "FST_ERR_CTP_EMPTY_JSON_BODY",
@@ -74,7 +83,20 @@ export async function construirApp(opcoes: OpcoesApp): Promise<FastifyInstance> 
 
   try {
     // Sem logger: o Fastify não registra requisições, corpos nem senhas.
-    const app = Fastify();
+    const app = Fastify({ requestTimeout: PRAZO_REQUISICAO_MS, connectionTimeout: PRAZO_CONEXAO_MS });
+
+    // Ao encerrar, respostas ainda em andamento fecham a conexão. Sem isso, o
+    // encerramento esperaria a conexão ociosa pelo keepAliveTimeout (72 s).
+    let encerrando = false;
+    app.addHook("preClose", async () => {
+      encerrando = true;
+    });
+
+    // Primeiro hook: vale para todas as respostas (sucesso, erros, 404 e preflight).
+    app.addHook("onSend", async (_requisicao, resposta) => {
+      resposta.header("x-content-type-options", "nosniff");
+      if (encerrando) resposta.header("connection", "close");
+    });
 
     // Fecha o banco junto com o servidor (Ctrl+C, testes, etc.).
     app.addHook("onClose", async () => {
@@ -83,6 +105,11 @@ export async function construirApp(opcoes: OpcoesApp): Promise<FastifyInstance> 
 
     // Só JSON é aceito. Sem o leitor de texto puro, outros formatos recebem 415.
     app.removeContentTypeParser("text/plain");
+
+    // Rota desconhecida: nunca ecoa a URL, a query ou o corpo.
+    app.setNotFoundHandler((_requisicao, resposta) => {
+      return resposta.code(404).send({ erro: "Rota não encontrada." });
+    });
 
     app.setErrorHandler((erro: FastifyError, _requisicao, resposta) => {
       const status = erro.statusCode ?? 500;
