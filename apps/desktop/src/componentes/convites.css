@@ -1,0 +1,61 @@
+.convite-abrir { margin-top: 20px; }
+
+.convites {
+  margin: auto;
+  width: min(460px, calc(100vw - 24px));
+  max-height: calc(100dvh - 32px);
+  padding: clamp(16px, 4vw, 28px);
+  border: 1px solid var(--linha);
+  border-radius: 18px;
+  background: var(--fundo);
+  color: var(--texto);
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+}
+
+.convites::backdrop { background: rgb(9 8 14 / 65%); }
+.convites header, .convites-barra, .convites-linha, .convites-acoes {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.convites header { margin-bottom: 22px; }
+.convites header > svg { color: var(--destaque); }
+.convites h2 { font-size: 22px; font-weight: 700; letter-spacing: -.025em; }
+.convites h3 { font-size: 15px; font-weight: 700; }
+.convites p { font-size: 14px; color: var(--texto-suave); line-height: 1.5; }
+.convites p:empty { display: none; }
+.convites p[role] { margin-top: 12px; }
+.convites p[role=alert] { color: var(--erro-campo); }
+.convites button { cursor: pointer; }
+.convites button:disabled { opacity: .6; cursor: not-allowed; }
+.convites button:focus-visible, .convites input:focus { outline: 2px solid var(--destaque); outline-offset: 2px; }
+.convites-fechar { margin-left: auto; color: var(--texto-suave); padding: 7px; border-radius: 8px; }
+.convites-fechar:hover { background: var(--botao-conta-hover); color: var(--texto); }
+.convites label { display: block; font-size: 14px; font-weight: 600; }
+.convites input {
+  display: block;
+  width: 100%;
+  margin-top: 10px;
+  background: var(--campo-fundo);
+  border: 1px solid var(--campo-borda);
+  border-radius: 9px;
+  padding: 12px;
+  font: 14px monospace;
+  user-select: text;
+}
+.convites-servidor { display: block; margin-bottom: 4px; }
+.convites form > button, .convites > .botao-conta { width: 100%; margin-top: 20px; }
+.convites-acoes, .convites-linha, .convites-barra { flex-wrap: wrap; }
+.convites-acoes { margin-top: 12px; }
+.convites-barra, .convites-linha { justify-content: space-between; }
+.convites-barra { padding: 20px 0 12px; border-top: 1px solid var(--linha); margin-top: 24px; }
+.convites-barra button { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--destaque); }
+.convites ul { list-style: none; padding: 0; }
+.convites li { padding: 12px 0; font-size: 14px; }
+.convites li + li { border-top: 1px solid var(--linha); }
+.convites li p { font-size: 13px; }
+.convites li strong { color: var(--destaque); }
+.convites-confirmar, .convites-codigo { margin-top: 16px; }
+.convites-confirmar button:last-child { color: var(--erro-campo); }

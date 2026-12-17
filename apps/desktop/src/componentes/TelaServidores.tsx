@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
-import { CircleAlert, Crown, Hash, LoaderCircle, LogOut, Plus, RotateCw, Users, Volume2 } from "lucide-react";
+import { CircleAlert, Crown, Hash, Ticket, UserPlus, LoaderCircle, LogOut, Plus, RotateCw, Users, Volume2 } from "lucide-react";
 import { NOME_SERVIDOR_MAXIMO } from "@sapazana/shared";
 import type { AlteracaoPerfil, Servidor } from "../api";
 import { formatarDataDaConta, inicialDoNome } from "../mensagens";
@@ -14,9 +14,11 @@ import {
 } from "../servidores";
 import type { Tema } from "../tema";
 import SeletorTema from "./SeletorTema";
+import Convites, { type AcoesConvites } from "./Convites";
 import TelaConta from "./TelaConta";
 
 interface Props {
+  convites: AcoesConvites;
   // Qualquer estado com sessão (nunca "fora": aí o App mostra o login).
   sessao: Exclude<EstadoSessao, { fase: "fora" }>;
   perfil: EstadoPerfil;
@@ -37,6 +39,7 @@ type Visao = "servidores" | "conta";
 // esquerda, coluna de canais e Minha conta no rodapé, e a área de conteúdo.
 // A seleção, o formulário e a visão ficam só nesta tela (memória).
 export default function TelaServidores({
+  convites,
   sessao,
   perfil,
   servidores,
@@ -50,6 +53,10 @@ export default function TelaServidores({
   aoSair,
 }: Props) {
   const usuario = sessao.fase === "ativa" || sessao.fase === "verificando" ? sessao.usuario : null;
+  const [painel, setPainel] = useState<"entrar" | Servidor | null>(null);
+  useEffect(() => {
+    if (!usuario) setPainel(null);
+  }, [usuario]);
   const [visao, setVisao] = useState<Visao>("servidores");
   const [selecionado, setSelecionado] = useState<string | null>(null);
   const [criando, setCriando] = useState(false);
@@ -172,6 +179,10 @@ export default function TelaServidores({
         >
           <Plus aria-hidden="true" focusable="false" size={20} strokeWidth={2} />
         </button>
+        <button type="button" className="servidores__criar" disabled={!usuario || enviando}
+          title="Entrar com convite" aria-label="Entrar com convite" onClick={() => setPainel("entrar")}>
+          <Ticket aria-hidden="true" size={21} />
+        </button>
         <div className="servidores__faixa-rodape">
           {usuario !== null && (
             <button
@@ -255,6 +266,7 @@ export default function TelaServidores({
         ) : (
           <div className="servidores__conteudo">
             <ConteudoServidores
+              aoAbrirConvites={setPainel}
               servidores={servidores}
               ativo={ativo}
               temServidores={lista.length > 0}
@@ -264,6 +276,26 @@ export default function TelaServidores({
           </div>
         )}
       </section>
+      {usuario && painel && (
+        <Convites key={usuario.id} acoes={convites} painel={painel}
+          fechar={() => setPainel(null)}
+          consultarServidores={() => {
+            setPainel(null);
+            setCriando(false);
+            setVisao("servidores");
+            aoCarregarServidores();
+          }}
+          aoEntrar={(servidor, jaParticipava) => {
+            setPainel(null);
+            escolherServidor(servidor);
+            setAnuncio(jaParticipava ? "Você já participa deste servidor." : "Você entrou no servidor.");
+            requestAnimationFrame(() => {
+              document.querySelector(".servidores__icone--ativo")?.scrollIntoView({ block: "nearest" });
+              titulo.current?.focus();
+            });
+          }}
+        />
+      )}
     </div>
   );
 }
@@ -317,12 +349,14 @@ function BotaoServidorFaixa({
 // Carregando, falha com nova tentativa, lista vazia ou nenhum servidor escolhido.
 // Só mostra o que o servidor confirmou.
 function ConteudoServidores({
+  aoAbrirConvites,
   servidores,
   ativo,
   temServidores,
   aoCarregar,
   aoCriar,
 }: {
+  aoAbrirConvites: (painel: "entrar" | Servidor) => void;
   servidores: EstadoServidores;
   ativo: Servidor | null;
   temServidores: boolean;
@@ -359,6 +393,9 @@ function ConteudoServidores({
           <Plus aria-hidden="true" focusable="false" size={16} strokeWidth={2} />
           Criar servidor
         </button>
+        <button type="button" className="botao-conta" onClick={() => aoAbrirConvites("entrar")}>
+          <Ticket size={17} aria-hidden="true" /> Entrar com convite
+        </button>
       </div>
     );
   }
@@ -382,6 +419,11 @@ function ConteudoServidores({
       <p className="servidores__criado">
         Criado em <time dateTime={ativo.createdAt}>{formatarDataDaConta(ativo.createdAt)}</time>
       </p>
+      {ativo.isOwner && (
+        <button type="button" className="botao-conta botao-conta--principal convite-abrir" onClick={() => aoAbrirConvites(ativo)}>
+          <UserPlus size={17} aria-hidden="true" /> Convites
+        </button>
+      )}
       <Canais />
     </article>
   );

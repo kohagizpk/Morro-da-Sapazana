@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useState, useSyncExternalStore } from "react";
-import { alterarPerfil, consultarConta, consultarPerfil, criarServidor, listarServidores } from "./api";
+import { aceitarConvite, gerarConvite, listarConvites, revogarConvite, alterarPerfil, consultarConta, consultarPerfil, criarServidor, listarServidores } from "./api";
 import FormularioCredenciais, { TELAS, type Aviso, type Modo } from "./componentes/FormularioCredenciais";
 import TelaServidores from "./componentes/TelaServidores";
 import TelaEntrada from "./componentes/TelaEntrada";
@@ -43,6 +43,7 @@ export default function App() {
         alterarPerfil: (token, campos, { sinal }) => alterarPerfil(token, campos, { sinal }),
         listarServidores: (token, { sinal }) => listarServidores(token, { sinal }),
         criarServidor: (token, nome, { sinal }) => criarServidor(token, nome, { sinal }),
+        listarConvites, gerarConvite, revogarConvite, aceitarConvite,
         aoEncerrar: (motivo) =>
           setEntrada((atual) => ({
             modo: "login",
@@ -108,6 +109,7 @@ export default function App() {
   if (sessao.fase !== "fora") {
     return (
       <TelaServidores
+        convites={gerenciador}
         sessao={sessao}
         perfil={perfil}
         servidores={servidores}

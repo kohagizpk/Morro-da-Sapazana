@@ -17,7 +17,7 @@ Revisão da versão local 1.1c.5. A [validação da 1.1c.6](TESTE_1_1C_6.md) foi
 
 - [ ] **Perfil no desktop** — repetir a [validação do perfil](TESTE_1_1D_2.md) no Windows, incluindo reabertura, teclado e edição em duas sessões.
 
-- [ ] **1.2.2 · Teste no aplicativo.** Repetir o [roteiro de servidores](TESTE_1_2_2.md) no Tauri Linux e Windows junto com os convites da 1.2.4. Conferir teclado, temas, falha de rede e isolamento entre contas.
+- [ ] **Servidores e convites no Windows.** Repetir os roteiros de [servidores](TESTE_1_2_2.md) e [convites](TESTE_1_2_4.md) no WebView2. Conferir teclado, cópia, temas, falha de rede e isolamento entre contas.
 
 ## Antes dos servidores
 

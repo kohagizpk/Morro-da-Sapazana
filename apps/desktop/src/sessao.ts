@@ -20,10 +20,15 @@
 // pode ser testado com um servidor simulado e um relógio controlado.
 import type {
   AlteracaoPerfil,
+  Convite,
+  ConviteCriado,
   Falha,
   Perfil,
   ResultadoConta,
+  ResultadoConviteCriado,
+  ResultadoConvites,
   ResultadoPerfil,
+  ResultadoRevogacao,
   ResultadoServidor,
   ResultadoServidores,
   Servidor,
@@ -82,6 +87,50 @@ export type ResultadoCriarServidor =
   | { tipo: "ocupado" }
   | { tipo: "encerrada" };
 
+// Convites (1.2.4). "incerto": a resposta se perdeu; nada é repetido sozinho.
+// "limite": 429; "ate" é o fim do bloqueio (ms do relógio local) quando o
+// servidor informou Retry-After.
+export type ResultadoListarConvites =
+  | { tipo: "lista"; convites: Convite[] }
+  | { tipo: "nao-encontrado" }
+  | { tipo: "falha" }
+  | { tipo: "encerrada" };
+
+export type ResultadoGerarConvite =
+  | { tipo: "gerado"; convite: ConviteCriado }
+  | { tipo: "nao-encontrado" }
+  | { tipo: "limite"; ate: number | null }
+  | { tipo: "recusado" }
+  | { tipo: "incerto" }
+  | { tipo: "ocupado" }
+  | { tipo: "encerrada" };
+
+export type ResultadoRevogarConvite =
+  | { tipo: "revogado" }
+  | { tipo: "nao-encontrado" }
+  | { tipo: "limite"; ate: number | null }
+  | { tipo: "recusado" }
+  | { tipo: "incerto" }
+  | { tipo: "ocupado" }
+  | { tipo: "encerrada" };
+
+// "invalido": a mesma resposta para código desconhecido, vencido ou revogado.
+export type ResultadoEntrarComConvite =
+  | { tipo: "entrou"; servidor: Servidor; jaParticipava: boolean }
+  | { tipo: "invalido" }
+  | { tipo: "limite"; ate: number | null }
+  | { tipo: "recusado" }
+  | { tipo: "incerto" }
+  | { tipo: "ocupado" }
+  | { tipo: "encerrada" };
+
+// Fim de cada bloqueio por 429 da conta atual (ms do relógio local). Só
+// orienta a tela: quem autoriza é o servidor.
+export interface BloqueiosConvite {
+  geracao: number | null;
+  entrada: number | null;
+}
+
 // Por que a sessão acabou (para o aviso na tela de login).
 export type MotivoFim =
   | "saiu" // "Sair da conta"
@@ -111,6 +160,11 @@ export interface OpcoesSessao {
   // (testes antigos), a lista nunca é lida e a criação é recusada.
   listarServidores?: (token: string, opcoes: { sinal: AbortSignal }) => Promise<ResultadoServidores>;
   criarServidor?: (token: string, nome: string, opcoes: { sinal: AbortSignal }) => Promise<ResultadoServidor>;
+  // Convites (no app: as funções de mesmo nome em api.ts). Sem elas, recusadas.
+  listarConvites?: (token: string, serverId: string, opcoes: { sinal: AbortSignal }) => Promise<ResultadoConvites>;
+  gerarConvite?: (token: string, serverId: string, opcoes: { sinal: AbortSignal }) => Promise<ResultadoConviteCriado>;
+  revogarConvite?: (token: string, serverId: string, inviteId: string, opcoes: { sinal: AbortSignal }) => Promise<ResultadoRevogacao>;
+  aceitarConvite?: (token: string, codigo: string, opcoes: { sinal: AbortSignal }) => Promise<ResultadoServidor>;
   relogio?: Relogio;
   aoEncerrar?: (motivo: MotivoFim) => void;
 }
@@ -138,6 +192,10 @@ const FORA: EstadoSessao = { fase: "fora" };
 const PERFIL_VAZIO: EstadoPerfil = { fase: "vazio" };
 const SERVIDORES_VAZIO: EstadoServidores = { fase: "vazio" };
 const SEM_CONEXAO = { ok: false, falha: { tipo: "sem-conexao" } } as const;
+const SEM_BLOQUEIO: BloqueiosConvite = { geracao: null, entrada: null };
+
+type Envio = "geracao" | "revogacao" | "entrada";
+type RespostaApi = { ok: true } | { ok: false; falha: Falha };
 
 export class GerenciadorSessao {
   readonly #consultar: OpcoesSessao["consultar"];
@@ -145,6 +203,10 @@ export class GerenciadorSessao {
   readonly #alterarPerfil: OpcoesSessao["alterarPerfil"];
   readonly #listar: NonNullable<OpcoesSessao["listarServidores"]> | null;
   readonly #criar: NonNullable<OpcoesSessao["criarServidor"]> | null;
+  readonly #listarConvites: NonNullable<OpcoesSessao["listarConvites"]> | null;
+  readonly #gerarConvite: NonNullable<OpcoesSessao["gerarConvite"]> | null;
+  readonly #revogarConvite: NonNullable<OpcoesSessao["revogarConvite"]> | null;
+  readonly #aceitarConvite: NonNullable<OpcoesSessao["aceitarConvite"]> | null;
   readonly #relogio: Relogio;
   readonly #aoEncerrar: (motivo: MotivoFim) => void;
   readonly #ouvintes = new Set<() => void>();
@@ -171,6 +233,12 @@ export class GerenciadorSessao {
   // Muda a cada leitura e a cada criação confirmada: um GET antigo, que não
   // tem o servidor recém-criado, não pode apagá-lo da lista.
   #versaoServidores = 0;
+  // Pedidos de convite em andamento (cancelados ao sair) e envios em curso.
+  readonly #pedidosConvite = new Set<AbortController>();
+  readonly #enviando = new Set<Envio>();
+  // Bloqueios por conta: trocar de conta não leva nem apaga o bloqueio da outra.
+  readonly #bloqueiosPorConta = new Map<string, BloqueiosConvite>();
+  #bloqueios: BloqueiosConvite = SEM_BLOQUEIO;
 
   constructor(opcoes: OpcoesSessao) {
     this.#consultar = opcoes.consultar;
@@ -178,6 +246,10 @@ export class GerenciadorSessao {
     this.#alterarPerfil = opcoes.alterarPerfil;
     this.#listar = opcoes.listarServidores ?? null;
     this.#criar = opcoes.criarServidor ?? null;
+    this.#listarConvites = opcoes.listarConvites ?? null;
+    this.#gerarConvite = opcoes.gerarConvite ?? null;
+    this.#revogarConvite = opcoes.revogarConvite ?? null;
+    this.#aceitarConvite = opcoes.aceitarConvite ?? null;
     this.#relogio = opcoes.relogio ?? RELOGIO_DO_SISTEMA;
     this.#aoEncerrar = opcoes.aoEncerrar ?? (() => {});
   }
@@ -186,6 +258,7 @@ export class GerenciadorSessao {
   readonly estado = (): EstadoSessao => this.#estado;
   readonly perfil = (): EstadoPerfil => this.#perfil;
   readonly servidores = (): EstadoServidores => this.#servidores;
+  readonly bloqueiosConvite = (): BloqueiosConvite => this.#bloqueios;
 
   readonly assinar = (ouvinte: () => void): (() => void) => {
     this.#ouvintes.add(ouvinte);
@@ -203,6 +276,7 @@ export class GerenciadorSessao {
     this.#token = sessao.token;
     this.#idDaConta = sessao.usuario.id;
     this.#expiraEm = sessao.expiraEm;
+    this.#bloqueios = this.#bloqueiosPorConta.get(sessao.usuario.id) ?? SEM_BLOQUEIO;
     this.#agendarFim();
     if (this.#venceu()) {
       this.#encerrar("expirou");
@@ -367,6 +441,127 @@ export class GerenciadorSessao {
         return { tipo: "encerrada" };
       default:
         // Sem resposta confiável: o servidor pode ter criado a comunidade.
+        return { tipo: "incerto" };
+    }
+  }
+
+  // ── Convites (1.2.4) ───────────────────────────────────────────────────
+  // A tela ignora leituras antigas (cada painel numera as suas).
+  async listarConvites(serverId: string): Promise<ResultadoListarConvites> {
+    const listar = this.#listarConvites;
+    if (listar === null) return { tipo: "falha" };
+    const resultado = await this.#comToken((token, sinal) => listar(token, serverId, { sinal }));
+    if (resultado === null) return { tipo: "encerrada" };
+    if (resultado.ok) return { tipo: "lista", convites: resultado.convites };
+    return resultado.falha.tipo === "nao-encontrado" ? { tipo: "nao-encontrado" } : { tipo: "falha" };
+  }
+
+  async gerarConvite(serverId: string): Promise<ResultadoGerarConvite> {
+    const gerar = this.#gerarConvite;
+    if (gerar === null) return { tipo: "recusado" };
+    const resultado = await this.#enviar("geracao", (token, sinal) => gerar(token, serverId, { sinal }));
+    if (resultado === "bloqueado") return { tipo: "limite", ate: this.#bloqueios.geracao };
+    if (typeof resultado === "string") return { tipo: resultado };
+    if (resultado.ok) return { tipo: "gerado", convite: resultado.convite };
+    if (resultado.falha.tipo === "nao-encontrado") return { tipo: "nao-encontrado" };
+    return this.#falhaDeEnvio("geracao", resultado.falha);
+  }
+
+  async revogarConvite(serverId: string, inviteId: string): Promise<ResultadoRevogarConvite> {
+    const revogar = this.#revogarConvite;
+    if (revogar === null) return { tipo: "recusado" };
+    const resultado = await this.#enviar("revogacao", (token, sinal) => revogar(token, serverId, inviteId, { sinal }));
+    if (resultado === "bloqueado") return { tipo: "ocupado" }; // revogar nunca fica bloqueado aqui
+    if (typeof resultado === "string") return { tipo: resultado };
+    if (resultado.ok) return { tipo: "revogado" };
+    if (resultado.falha.tipo === "nao-encontrado") return { tipo: "nao-encontrado" };
+    return this.#falhaDeEnvio(null, resultado.falha);
+  }
+
+  // Entra com um código colado pela pessoa. Em sucesso, o servidor entra na
+  // lista (uma vez por UUID) e leituras antigas da lista são ignoradas.
+  async entrarComConvite(codigo: string): Promise<ResultadoEntrarComConvite> {
+    const aceitar = this.#aceitarConvite;
+    if (aceitar === null) return { tipo: "recusado" };
+    const resultado = await this.#enviar("entrada", (token, sinal) => aceitar(token, codigo, { sinal }));
+    if (resultado === "bloqueado") return { tipo: "limite", ate: this.#bloqueios.entrada };
+    if (typeof resultado === "string") return { tipo: resultado };
+    if (resultado.ok) {
+      const atual = this.#servidores.fase === "pronto" ? this.#servidores.servidores : null;
+      const jaParticipava = atual?.some((servidor) => servidor.id === resultado.servidor.id) ?? false;
+      this.#versaoServidores++;
+      this.#leituraServidores?.abort();
+      this.#leituraServidores = null;
+      this.#mudarServidores({ fase: "pronto", servidores: inserirServidor(atual ?? [], resultado.servidor) });
+      if (atual === null) this.carregarServidores();
+      return { tipo: "entrou", servidor: resultado.servidor, jaParticipava };
+    }
+    if (resultado.falha.tipo === "nao-encontrado") return { tipo: "invalido" };
+    return this.#falhaDeEnvio("entrada", resultado.falha);
+  }
+
+  // Um envio de cada tipo por vez, sem repetir, e nada durante um bloqueio 429.
+  async #enviar<R extends RespostaApi>(
+    tipo: Envio,
+    chamar: (token: string, sinal: AbortSignal) => Promise<R>,
+  ): Promise<R | "ocupado" | "encerrada" | "bloqueado"> {
+    if (this.#enviando.has(tipo)) return "ocupado";
+    const bloqueio = tipo === "revogacao" ? null : this.#bloqueios[tipo];
+    if (bloqueio !== null && bloqueio > this.#relogio.agora()) return "bloqueado";
+    this.#enviando.add(tipo);
+    const geracao = this.#geracao;
+    try {
+      return (await this.#comToken(chamar)) ?? "encerrada";
+    } finally {
+      // Depois de sair ou trocar de conta, #limpar já esvaziou a lista.
+      if (geracao === this.#geracao) this.#enviando.delete(tipo);
+    }
+  }
+
+  // Chama a API com o token atual. null: a sessão acabou, mudou ou foi recusada no caminho.
+  async #comToken<R extends RespostaApi>(chamar: (token: string, sinal: AbortSignal) => Promise<R>): Promise<R | null> {
+    const token = this.#token;
+    if (token === null || !this.#confirmada()) return null;
+    if (this.#venceu()) {
+      this.#encerrar("expirou");
+      return null;
+    }
+    const geracao = this.#geracao;
+    const controlador = new AbortController();
+    this.#pedidosConvite.add(controlador);
+    const resultado = await chamar(token, controlador.signal).catch((): R => SEM_CONEXAO as unknown as R);
+    this.#pedidosConvite.delete(controlador);
+    if (geracao !== this.#geracao) return null;
+    if (this.#venceu()) {
+      this.#encerrar("expirou");
+      return null;
+    }
+    if (!resultado.ok && resultado.falha.tipo === "sessao-invalida") {
+      this.#encerrar("recusada");
+      return null;
+    }
+    if (!resultado.ok && resultado.falha.tipo === "cancelado") return null;
+    return resultado;
+  }
+
+  // 429 vira bloqueio da operação (se houver Retry-After); 4xx de dados, recusa;
+  // o resto não tem resposta confiável: pode ter sido aplicado.
+  #falhaDeEnvio(tipo: Exclude<Envio, "revogacao"> | null, falha: Falha): { tipo: "limite"; ate: number | null } | { tipo: "recusado" } | { tipo: "incerto" } {
+    switch (falha.tipo) {
+      case "limite": {
+        const ate = falha.segundos === null ? null : this.#relogio.agora() + falha.segundos * 1000;
+        if (tipo !== null && ate !== null && this.#idDaConta !== null) {
+          this.#bloqueios = { ...this.#bloqueios, [tipo]: ate };
+          this.#bloqueiosPorConta.set(this.#idDaConta, this.#bloqueios);
+          this.#avisar();
+        }
+        return { tipo: "limite", ate };
+      }
+      case "dados-invalidos":
+      case "grande-demais":
+      case "formato-recusado":
+        return { tipo: "recusado" };
+      default:
         return { tipo: "incerto" };
     }
   }
@@ -550,6 +745,10 @@ export class GerenciadorSessao {
     this.#envioServidor?.abort();
     this.#envioServidor = null;
     this.#servidores = SERVIDORES_VAZIO;
+    for (const pedido of this.#pedidosConvite) pedido.abort();
+    this.#pedidosConvite.clear();
+    this.#enviando.clear();
+    this.#bloqueios = SEM_BLOQUEIO;
     if (this.#temporizador !== null) this.#relogio.cancelar(this.#temporizador);
     this.#temporizador = null;
     this.#token = null;

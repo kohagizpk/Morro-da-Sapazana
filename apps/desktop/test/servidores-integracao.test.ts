@@ -10,6 +10,7 @@ import path from "node:path";
 import { after, before, describe, it } from "node:test";
 import { construirApp } from "../../server/src/app.ts";
 import {
+  aceitarConvite, gerarConvite, listarConvites, revogarConvite,
   alterarPerfil,
   BASE_API,
   cadastrarConta,
@@ -43,10 +44,15 @@ async function abrirServidor(): Promise<void> {
   }) as typeof fetch;
   opcoes = { buscar };
   fecharServidor = () => app.close();
+  assert.deepEqual(await (await fetch(base + "/health")).json(), { status: "ok" });
 }
 
 function novoGerenciador(): GerenciadorSessao {
   return new GerenciadorSessao({
+    gerarConvite: (t, id, o) => gerarConvite(t, id, { ...opcoes, ...o }),
+    aceitarConvite: (t, codigo, o) => aceitarConvite(t, codigo, { ...opcoes, ...o }),
+    listarConvites: (t, id, o) => listarConvites(t, id, { ...opcoes, ...o }),
+    revogarConvite: (t, id, convite, o) => revogarConvite(t, id, convite, { ...opcoes, ...o }),
     consultar: (token, { sinal }) => consultarConta(token, { ...opcoes, sinal }),
     consultarPerfil: (token, { sinal }) => consultarPerfil(token, { ...opcoes, sinal }),
     alterarPerfil: (token, campos, { sinal }) => alterarPerfil(token, campos, { ...opcoes, sinal }),
@@ -127,5 +133,42 @@ describe("servidores: desktop com servidor isolado", () => {
 
     const bia = await entrar("bia_servidor");
     assert.equal((await esperarLista(bia)).servidores.length, 0);
+  });
+
+  it("convites no desktop: dona, entrada repetida, revogação e terceira conta", async () => {
+    for (const username of ["ana_convite", "bia_convite", "caio_convite"]) {
+      assert.ok((await cadastrarConta({ username, password: SENHA }, opcoes)).ok);
+    }
+    const ana = await entrar("ana_convite");
+    const bia = await entrar("bia_convite");
+    const caio = await entrar("caio_convite");
+    const criado = await ana.criarServidor("Comunidade");
+    assert.ok(criado.tipo === "criado");
+    const id = criado.servidor.id;
+    const primeiro = await ana.gerarConvite(id);
+    const outro = await ana.gerarConvite(id);
+    assert.ok(primeiro.tipo === "gerado" && outro.tipo === "gerado");
+    const convite = primeiro.convite;
+    const lista = await ana.listarConvites(id);
+    assert.ok(lista.tipo === "lista" && lista.convites.length === 2);
+    assert.ok(lista.convites.every(c => !("code" in c)));
+    const dona = await ana.entrarComConvite(convite.code);
+    assert.ok(dona.tipo === "entrou" && dona.jaParticipava && dona.servidor.isOwner);
+    for (const repetida of [false, true]) {
+      const r = await bia.entrarComConvite(convite.code);
+      assert.ok(r.tipo === "entrou" && !r.servidor.isOwner && r.jaParticipava === repetida);
+    }
+    assert.equal((await esperarLista(bia)).servidores.length, 1);
+    assert.equal((await bia.listarConvites(id)).tipo, "nao-encontrado");
+    assert.equal((await bia.gerarConvite(id)).tipo, "nao-encontrado");
+    assert.equal((await bia.revogarConvite(id, convite.id)).tipo, "nao-encontrado");
+    assert.equal((await ana.revogarConvite(id, convite.id)).tipo, "revogado");
+    assert.equal((await caio.entrarComConvite(convite.code)).tipo, "invalido");
+    assert.deepEqual(caio.servidores(), { fase: "pronto", servidores: [] });
+    const restantes = await ana.listarConvites(id);
+    assert.ok(restantes.tipo === "lista" && restantes.convites.length === 1 && restantes.convites[0].id === outro.convite.id);
+    bia.sair();
+    const novaSessao = await entrar("bia_convite");
+    assert.deepEqual((await esperarLista(novaSessao)).servidores, [{ ...criado.servidor, isOwner: false }]);
   });
 });

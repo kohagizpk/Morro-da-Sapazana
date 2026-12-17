@@ -38,11 +38,11 @@ O MVP deve permitir conversar com amigos e compartilhar a tela com áudio sem re
 - [x] **1.1d** Perfil básico com imagem padrão.
   - [x] **1.1d.1** Persistir nome de exibição, @ único e bio. Preservar o UUID interno e testar conflitos e login com o novo @.
   - [x] **1.1d.2** [Editar perfil, salvar, cancelar e reabrir a conta](docs/TESTE_1_1D_2.md). Validação no Windows pendente.
-- [ ] **1.2** Criar e entrar em servidores por convite.
+- [x] **1.2** Criar e entrar em servidores por convite.
   - [x] **1.2.1** [Criar e listar servidores da conta pela API](docs/TESTE_1_2_1.md). Registrar o criador como dono e membro.
   - [x] **1.2.2** [Mostrar e criar servidores no desktop](docs/TESTE_1_2_2.md). Interface aprovada com bolinhas e coluna de canais.
   - [x] **1.2.3** [Gerar, listar, revogar e aceitar convites pela API](docs/TESTE_1_2_3.md).
-  - [ ] **1.2.4** Convidar e entrar pelo desktop. Testar com duas contas.
+  - [x] **1.2.4** [Convidar e entrar pelo desktop](docs/TESTE_1_2_4.md). Fluxo aprovado no Linux.
 - [ ] **1.3** Implementar canais de texto e histórico com WebSocket autenticado. Testar permissões e reconexão.
 - [ ] **1.4** Mensagens diretas, amigos e presença.
 - [ ] **1.5** Publicar o servidor e validar uma conversa entre dois PCs pela internet.

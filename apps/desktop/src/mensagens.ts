@@ -60,6 +60,8 @@ export function mensagemDeFalha(operacao: Operacao, falha: Falha): string {
         : "Não foi possível falar com o servidor local. Confira se ele está ligado e tente de novo.";
     case "cancelado":
       return "O envio foi cancelado.";
+    case "nao-encontrado":
+      return "Não encontrado.";
   }
 }
 

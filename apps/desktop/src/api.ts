@@ -1,5 +1,5 @@
-// Cliente da API local. Fala só com POST /auth/register, POST /auth/login,
-// GET /auth/me e GET/PATCH /auth/me/profile do servidor deste computador.
+// Cliente da API local. Fala só com as rotas de conta (/auth/...), de
+// servidores (/servers) e de convites (1.2.4) do servidor deste computador.
 //
 // Proteções:
 // - credenciais só no corpo JSON e o token só no cabeçalho Authorization
@@ -49,6 +49,7 @@ export type Falha =
   | { tipo: "grande-demais" } // 413
   | { tipo: "formato-recusado" } // 415
   | { tipo: "limite"; segundos: number | null } // 429 (+ Retry-After, se válido)
+  | { tipo: "nao-encontrado" } // 404 nas rotas de convite
   | { tipo: "erro-servidor" } // 5xx
   | { tipo: "resposta-inesperada" }
   | { tipo: "tempo-esgotado" }
@@ -62,6 +63,20 @@ export type ResultadoPerfil = { ok: true; perfil: Perfil } | { ok: false; falha:
 export type ResultadoServidores = { ok: true; servidores: Servidor[] } | { ok: false; falha: Falha };
 export type ResultadoServidor = { ok: true; servidor: Servidor } | { ok: false; falha: Falha };
 
+// Convite ativo, como a lista devolve: nunca traz o código.
+export interface Convite {
+  id: string;
+  createdAt: string;
+  expiresAt: string;
+}
+// Só a criação devolve o código, e só uma vez.
+export interface ConviteCriado extends Convite {
+  code: string;
+}
+export type ResultadoConvites = { ok: true; convites: Convite[] } | { ok: false; falha: Falha };
+export type ResultadoConviteCriado = { ok: true; convite: ConviteCriado } | { ok: false; falha: Falha };
+export type ResultadoRevogacao = { ok: true } | { ok: false; falha: Falha };
+
 // Só os campos que mudaram. Nunca vai vazio nem com o id da conta.
 export type AlteracaoPerfil = Partial<Perfil>;
 
@@ -73,6 +88,9 @@ export interface Opcoes {
   prazoMs?: number;
   agora?: () => number;
 }
+
+// randomBytes(24) em base64url, como o servidor gera.
+export const FORMATO_CODIGO_CONVITE = /^[A-Za-z0-9_-]{32}$/;
 
 const FORMATO_JWT = /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/;
 // Data em ISO 8601 com fuso UTC, como o servidor grava (toISOString).
@@ -160,6 +178,67 @@ export function criarServidor(token: string, nome: string, opcoes: Opcoes = {}):
   });
 }
 
+// ── Convites (1.2.4) ─────────────────────────────────────────────────────
+// IDs só entram na URL se forem UUIDs; o código vai só no corpo, nunca na URL.
+const ID_INVALIDO = { ok: false, falha: { tipo: "dados-invalidos" } } as const;
+const NAO_ENCONTRADO = { ok: false, falha: { tipo: "nao-encontrado" } } as const;
+const SESSAO_INVALIDA = { ok: false, falha: { tipo: "sessao-invalida" } } as const;
+
+// GET /servers/:id/invites: só o dono recebe. 404 também para quem não é dono.
+export function listarConvites(token: string, serverId: string, opcoes: Opcoes = {}): Promise<ResultadoConvites> {
+  if (!FORMATO_UUID.test(serverId)) return Promise.resolve(ID_INVALIDO);
+  return requisitar({ metodo: "GET", caminho: `/servers/${serverId}/invites`, token }, opcoes, (status, corpo) => {
+    if (status === 200) {
+      const lista = ehObjeto(corpo) && Array.isArray(corpo.invites) ? corpo.invites.map(conviteValido) : null;
+      if (lista === null || lista.some((convite) => convite === null)) return INESPERADA;
+      return { ok: true, convites: lista as Convite[] };
+    }
+    if (status === 401) return SESSAO_INVALIDA;
+    if (status === 404) return NAO_ENCONTRADO;
+    return null;
+  });
+}
+
+// POST /servers/:id/invites com corpo {}. Não repete sozinho: se a resposta se
+// perder, o código não pode ser recuperado.
+export function gerarConvite(token: string, serverId: string, opcoes: Opcoes = {}): Promise<ResultadoConviteCriado> {
+  if (!FORMATO_UUID.test(serverId)) return Promise.resolve(ID_INVALIDO);
+  return requisitar({ metodo: "POST", caminho: `/servers/${serverId}/invites`, token, corpo: {} }, opcoes, (status, corpo) => {
+    if (status === 201) {
+      const convite = ehObjeto(corpo) ? conviteCriadoValido(corpo.invite) : null;
+      return convite === null ? INESPERADA : { ok: true, convite };
+    }
+    if (status === 401) return SESSAO_INVALIDA;
+    if (status === 404) return NAO_ENCONTRADO;
+    return null;
+  });
+}
+
+// POST /servers/:id/invites/:inviteId/revoke com corpo {}: 204 sem corpo.
+export function revogarConvite(token: string, serverId: string, inviteId: string, opcoes: Opcoes = {}): Promise<ResultadoRevogacao> {
+  if (!FORMATO_UUID.test(serverId) || !FORMATO_UUID.test(inviteId)) return Promise.resolve(ID_INVALIDO);
+  const caminho = `/servers/${serverId}/invites/${inviteId}/revoke` as const;
+  return requisitar({ metodo: "POST", caminho, token, corpo: {} }, opcoes, (status) => {
+    if (status === 204) return { ok: true };
+    if (status === 401) return SESSAO_INVALIDA;
+    if (status === 404) return NAO_ENCONTRADO;
+    return null;
+  });
+}
+
+// POST /invites/accept com somente { code }. A conta é a do token.
+export function aceitarConvite(token: string, codigo: string, opcoes: Opcoes = {}): Promise<ResultadoServidor> {
+  return requisitar({ metodo: "POST", caminho: "/invites/accept", token, corpo: { code: codigo } }, opcoes, (status, corpo) => {
+    if (status === 200) {
+      const servidor = ehObjeto(corpo) ? servidorValido(corpo.server) : null;
+      return servidor === null ? INESPERADA : { ok: true, servidor };
+    }
+    if (status === 401) return SESSAO_INVALIDA;
+    if (status === 404) return NAO_ENCONTRADO;
+    return null;
+  });
+}
+
 function tratarPerfil(status: number, corpo: unknown): ResultadoPerfil | null {
   if (status === 200) {
     const perfil = ehObjeto(corpo) ? perfilValido(corpo.profile) : null;
@@ -179,7 +258,8 @@ export function lerRetryAfter(valor: string | null): number | null {
 type Pedido =
   | { metodo: "POST"; caminho: "/auth/register" | "/auth/login"; credenciais: Credenciais }
   | { metodo: "POST"; caminho: "/servers"; token: string; nome: string }
-  | { metodo: "GET"; caminho: "/auth/me" | "/auth/me/profile" | "/servers"; token: string }
+  | { metodo: "POST"; caminho: `/servers/${string}/invites` | `/servers/${string}/invites/${string}/revoke` | "/invites/accept"; token: string; corpo: { code?: string } }
+  | { metodo: "GET"; caminho: "/auth/me" | "/auth/me/profile" | "/servers" | `/servers/${string}/invites`; token: string }
   | { metodo: "PATCH"; caminho: "/auth/me/profile"; token: string; campos: AlteracaoPerfil };
 
 type Falhou = { ok: false; falha: Falha };
@@ -232,6 +312,13 @@ async function requisitar<R extends { ok: boolean }>(
 function montarCorpo(pedido: Pedido): { headers: Record<string, string>; body?: string } {
   switch (pedido.metodo) {
     case "POST":
+      if ("corpo" in pedido) {
+        // Convites: {} para gerar e revogar, { code } para entrar.
+        return {
+          headers: { Authorization: `Bearer ${pedido.token}`, "Content-Type": "application/json" },
+          body: JSON.stringify(pedido.corpo),
+        };
+      }
       if (pedido.caminho === "/servers") {
         // Só o nome, sem espaços externos (a API confere de novo).
         return {
@@ -320,6 +407,23 @@ function servidorValido(valor: unknown): Servidor | null {
   if (!dataValida(createdAt)) return null;
   if (typeof isOwner !== "boolean") return null;
   return { id, name, createdAt, isOwner };
+}
+
+// { id, createdAt, expiresAt }: UUID e datas ISO reais. Campos a mais não são copiados.
+function conviteValido(valor: unknown): Convite | null {
+  if (!ehObjeto(valor)) return null;
+  const { id, createdAt, expiresAt } = valor;
+  if (typeof id !== "string" || !FORMATO_UUID.test(id)) return null;
+  if (!dataValida(createdAt) || !dataValida(expiresAt)) return null;
+  return { id, createdAt, expiresAt };
+}
+
+function conviteCriadoValido(valor: unknown): ConviteCriado | null {
+  const convite = conviteValido(valor);
+  if (convite === null || !ehObjeto(valor)) return null;
+  const { code } = valor;
+  if (typeof code !== "string" || !FORMATO_CODIGO_CONVITE.test(code)) return null;
+  return { ...convite, code };
 }
 
 // Confere o formato completo da resposta do login. O token é guardado só no
