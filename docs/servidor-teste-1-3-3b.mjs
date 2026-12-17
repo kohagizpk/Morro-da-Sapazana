@@ -3,6 +3,7 @@
 // apagado no Ctrl+C. Nunca abre o banco pessoal.
 import { mkdtempSync, rmSync } from "node:fs";
 import { createServer } from "node:net";
+import { createInterface } from "node:readline";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { construirApp } from "../apps/server/src/app.ts";
@@ -25,9 +26,11 @@ const caminhoBanco = join(pasta, "teste.sqlite");
 console.log("Pasta temporária desta execução:", pasta);
 let app;
 let fechando = false;
+let terminal;
 async function fechar() {
   if (fechando) return;
   fechando = true;
+  terminal?.close();
   await app?.close();
   rmSync(pasta, { recursive: true, force: true });
   console.log("Banco de teste apagado.");
@@ -77,6 +80,25 @@ try {
 
   // 2) Mesmo banco, limites normais, e só então a porta é aberta.
   app = await construirApp({ caminhoBanco });
+  // Apenas no roteiro 1.3.5. Nada de rotas extras ou acesso a outros processos.
+  if (process.argv.includes("--quedas")) {
+    const conexoes = new Map();
+    let sequencia = 0;
+    app.websocketServer.on("connection", (socket) => {
+      const numero = ++sequencia;
+      conexoes.set(numero, socket);
+      socket.once("close", () => conexoes.delete(numero));
+      console.log(`Conexão ${numero} aberta. Para interromper só ela, digite cair ${numero} e aperte Enter.`);
+    });
+    terminal = createInterface({ input: process.stdin });
+    terminal.on("line", (linha) => {
+      const numero = /^cair ([1-9][0-9]*)$/.exec(linha.trim())?.[1];
+      const socket = conexoes.get(Number(numero));
+      if (socket) socket.terminate();
+      else console.log("Escolha uma conexão aberta. Exemplo de comando válido: cair 2");
+    });
+    terminal.on("SIGINT", fechar);
+  }
   await app.listen({ host: "127.0.0.1", port: PORTA });
   process.once("SIGINT", fechar);
   process.once("SIGTERM", fechar);

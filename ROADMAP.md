@@ -45,7 +45,7 @@ O MVP deve permitir conversar com amigos e compartilhar a tela com áudio sem re
   - [x] **1.2.4** [Convidar e entrar pelo desktop](docs/TESTE_1_2_4.md). Fluxo aprovado no Linux.
 - [x] **1.2.5** [Manutenção da API local e instruções para rodar o projeto](docs/TESTE_1_2_5.md). Padronizar 404, definir prazos HTTP, enviar nosniff, tratar o encerramento e documentar a versão do Node.
 - [x] **1.2.6** [Automatizar](docs/TESTE_1_2_6.md) verificações no Linux e Windows com GitHub Actions. Introduzir Biome, rustfmt e Clippy sem reformatação em massa.
-- [ ] **1.3** Implementar canais de texto e histórico com WebSocket autenticado. Testar permissões e reconexão.
+- [x] **1.3** Implementar canais de texto e histórico com WebSocket autenticado. Testar permissões e reconexão.
   - [x] **1.3.1** [Criar e listar canais de texto pela API](docs/TESTE_1_3_1.md), com acesso por servidor.
   - [x] **1.3.2** [Mostrar os canais](docs/TESTE_1_3_2.md) na coluna ao lado das bolinhas e permitir que o dono crie canais no desktop.
   - [x] **1.3.3** Enviar mensagens e consultar o histórico paginado por canal.
@@ -54,8 +54,14 @@ O MVP deve permitir conversar com amigos e compartilhar a tela com áudio sem re
   - [x] **1.3.4** Entregar mensagens em tempo real por WebSocket autenticado.
     - [x] **1.3.4a** [Autenticar conexões no servidor e notificar os inscritos no canal após gravar uma mensagem](docs/TESTE_1_3_4A.md).
     - [x] **1.3.4b** [Conectar o desktop e atualizar a conversa aberta automaticamente, preservando a leitura e o rascunho](docs/TESTE_1_3_4B.md).
-  - [ ] **1.3.5** Testar reconexão, recuperação de mensagens, permissões e isolamento entre canais e contas.
+  - [x] **1.3.5** [Testar reconexão, recuperação de mensagens, permissões e isolamento entre canais e contas](docs/TESTE_1_3_5.md).
 - [ ] **1.4** Mensagens diretas, amigos e presença.
+  - [ ] **1.4.1** Criar a API de solicitações de amizade e listar amizades aceitas.
+  - [ ] **1.4.2** Mostrar amigos e gerenciar solicitações no desktop.
+  - [ ] **1.4.3** Enviar e consultar mensagens privadas entre amigos.
+  - [ ] **1.4.4** Atualizar conversas privadas em tempo real.
+  - [ ] **1.4.5** Implementar os estados online, ausente e invisível.
+  - [ ] **1.4.6** Bloquear pessoas e remover amigos.
 - [ ] **1.5** Publicar o servidor e validar uma conversa entre dois PCs pela internet.
   - [ ] **1.5a** Testar Node.js, Argon2id, migrações, SQLite, persistência e WSS na Square Cloud com dados fictícios.
   - [ ] **1.5b** Testar backup e restauração, autenticação do WebSocket na primeira mensagem, proxy da hospedagem, limites e consumo. [Verificações de publicação](docs/PENDENCIAS.md#publicação-e-sessões-longas).

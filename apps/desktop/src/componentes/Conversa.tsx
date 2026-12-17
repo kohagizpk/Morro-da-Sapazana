@@ -249,11 +249,20 @@ export default function Conversa({
       <p role="status" className="sr-only">
         {anuncio}
       </p>
-      {tempoReal.fase === "pausado" && (
+      {(tempoReal.fase === "pausado" || tempoReal.fase === "reconectando") && (
         <div className="conversa__pausa">
           <p role="status">
-            <Unplug aria-hidden="true" focusable="false" size={15} />
-            {PAUSA[tempoReal.motivo]} Use Atualizar para ver mensagens novas.
+            {tempoReal.fase === "reconectando" ? (
+              <>
+                <LoaderCircle className="painel-sessao__girando" aria-hidden="true" focusable="false" size={15} />
+                Atualização automática fora do ar. Tentando reconectar sozinho…
+              </>
+            ) : (
+              <>
+                <Unplug aria-hidden="true" focusable="false" size={15} />
+                {PAUSA[tempoReal.motivo]} Use Atualizar para ver mensagens novas.
+              </>
+            )}
           </p>
           <button type="button" className="botao-conta" onClick={aoReconectar}>
             <RotateCw aria-hidden="true" focusable="false" size={15} />

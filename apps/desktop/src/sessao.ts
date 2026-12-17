@@ -219,6 +219,8 @@ export interface OpcoesSessao {
   abrirSocket?: (url: string) => SocketTempoReal;
   urlTempoReal?: string;
   relogio?: Relogio;
+  // Variação da espera entre reconexões (testes). Padrão: Math.random.
+  aleatorio?: () => number;
   aoEncerrar?: (motivo: MotivoFim) => void;
 }
 
@@ -356,6 +358,7 @@ export class GerenciadorSessao {
             url: opcoes.urlTempoReal ?? "",
             abrirSocket,
             relogio: this.#relogio,
+            aleatorio: opcoes.aleatorio,
             // Uma vez por conexão, só com a sessão confirmada e no prazo.
             autenticar: (enviar) => {
               const token = this.#token;
@@ -380,7 +383,7 @@ export class GerenciadorSessao {
   readonly canais = (): EstadoCanais => this.#canais;
   readonly tempoReal = (): EstadoTempoReal => this.#tempoReal?.estado() ?? DESLIGADO;
 
-  // "Reconectar" depois de uma pausa do tempo real. Sem repetição automática.
+  // "Reconectar": tenta agora, cancelando a espera da tentativa automática.
   reconectarTempoReal(): void {
     if (this.#token !== null && this.#confirmada() && !this.#venceu()) this.#tempoReal?.reconectar();
   }
@@ -908,7 +911,8 @@ export class GerenciadorSessao {
         this.carregarPerfil();
       }
       if (this.#servidores.fase === "vazio" || this.#servidores.fase === "falha") this.carregarServidores();
-      // Uma conexão por sessão; depois de uma pausa, só pelo botão Reconectar.
+      // Uma conexão por sessão. Só liga se estiver desligado: foco e retomada
+      // não criam tentativas além das agendadas pela reconexão.
       this.#tempoReal?.ligar();
       return;
     }

@@ -19,6 +19,9 @@
 //   duas leituras da mesma conversa ao mesmo tempo, nem polling. Leitura
 //   automática que não se encaixa na janela não apaga o trecho em leitura:
 //   marca "lacuna" e a tela oferece ir às novas.
+// - Reconexão (1.3.5): cada inscrição confirmada sincroniza pelo GET, mesmo sem
+//   aviso. Uma lacuna maior que a página se recupera com "Ver mensagens novas"
+//   e "Carregar anteriores", sem buracos nem cópias.
 // - Nada vai para o disco ou para o terminal.
 import { problemaNoTextoDaMensagem, type ProblemaTextoMensagem } from "@sapazana/shared";
 import type { Mensagem, NovaMensagem, PaginaMensagens, ResultadoEnvioMensagem, ResultadoMensagens } from "./api";
@@ -241,9 +244,10 @@ export class GerenciadorConversa {
     void this.#ler("recentes", true);
   }
 
-  // subscribe.error ou subscription.ended: igual ao 404 do HTTP.
+  // subscribe.error ou subscription.ended: igual ao 404 do HTTP. Já sem acesso
+  // (404 antes, recusa repetida ao reconectar), não relê a lista de canais.
   perdeuAcesso(serverId: string, channelId: string): void {
-    if (this.#deste(serverId, channelId)) this.#perderAcesso();
+    if (this.#deste(serverId, channelId) && this.#estado.fase !== "sem-acesso") this.#perderAcesso();
   }
 
   #deste(serverId: string, channelId: string): boolean {

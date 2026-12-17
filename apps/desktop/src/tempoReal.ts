@@ -9,7 +9,11 @@
 //   Trocas rápidas viram uma só, para o último canal pedido. No máximo
 //   LIMITE_COMANDOS a cada JANELA_COMANDOS_MS.
 // - Prazos finitos para conectar, autenticar e confirmar. Falhou ou travou:
-//   a conversa segue pelo HTTP. Sem reconexão automática (fica para a 1.3.5).
+//   a conversa segue pelo HTTP.
+// - Reconexão (1.3.5): queda de rede, prazo, 1001 ou 4002 tentam de novo em
+//   1, 2, 4, 8 e 16 s (±10%), uma espera agendada por vez. Depois, só o botão.
+//   O contador só zera depois de ESTAVEL_MS autenticado e com o canal desejado
+//   confirmado. Protocolo, quadro inválido, 4008, 4029 e 4030 não religam sozinhos.
 // - A "geração" muda a cada conexão e desligamento: eventos, fechamentos e
 //   temporizadores de uma conexão antiga são ignorados.
 import { type EventoWs, FORMATO_UUID, WS_FECHAMENTO, WS_PRAZO_AUTENTICACAO_MS } from "@sapazana/shared";
@@ -27,6 +31,8 @@ export interface PortaTempoReal {
   url: string;
   abrirSocket(url: string): SocketTempoReal;
   relogio: Relogio;
+  // Número em [0, 1) para variar a espera da reconexão (padrão: Math.random).
+  aleatorio?: () => number;
   // O gerenciador da sessão escreve o auth com o token dele. false: não há
   // sessão confirmada agora, nada foi enviado.
   autenticar(enviar: (texto: string) => void): boolean;
@@ -46,6 +52,8 @@ export type EstadoTempoReal =
   | { fase: "desligado" }
   | { fase: "conectando" }
   | { fase: "ligado" }
+  // Caiu e está esperando ou tentando de novo sozinho. O HTTP continua.
+  | { fase: "reconectando"; motivo: MotivoPausa }
   // Interrompido: o HTTP continua; só a atualização automática parou.
   | { fase: "pausado"; motivo: MotivoPausa };
 
@@ -55,6 +63,18 @@ export const PRAZO_TEMPO_REAL_MS = WS_PRAZO_AUTENTICACAO_MS;
 // para diferenças de horário de chegada.
 export const LIMITE_COMANDOS = 20;
 export const JANELA_COMANDOS_MS = 11_000;
+// Esperas antes de cada tentativa automática; esgotadas, fica o botão Reconectar.
+export const ESPERAS_RECONEXAO_MS = [1000, 2000, 4000, 8000, 16_000] as const;
+// Tempo ligado e confirmado para uma queda voltar a contar do começo.
+export const ESTAVEL_MS = 30_000;
+
+// Espera da tentativa n (1 a 5) com variação de ±10%, para várias janelas não
+// voltarem todas no mesmo instante. aleatorio em [0, 1).
+export function esperaReconexao(tentativa: number, aleatorio: number): number {
+  const base = ESPERAS_RECONEXAO_MS[Math.min(tentativa, ESPERAS_RECONEXAO_MS.length) - 1];
+  return Math.round(base * (0.9 + 0.2 * Math.min(Math.max(aleatorio, 0), 1)));
+}
+
 // Os eventos do servidor têm menos de 200 bytes.
 const EVENTO_MAXIMO_BYTES = 512;
 
@@ -119,6 +139,11 @@ export class ClienteTempoReal {
   #prazo: unknown = null;
   #espera: unknown = null;
   #enviados: number[] = [];
+  // Reconexão: a única espera agendada, quedas seguidas e desde quando a
+  // conexão atual está autenticada com o canal desejado confirmado.
+  #religar: unknown = null;
+  #falhas = 0;
+  #estavelDesde: number | null = null;
 
   constructor(porta: PortaTempoReal) {
     this.#porta = porta;
@@ -131,19 +156,22 @@ export class ClienteTempoReal {
     return this.#estado.fase === "conectando" || this.#estado.fase === "ligado";
   }
 
-  // Liga uma vez por sessão. Depois de uma pausa, só reconectar() religa.
+  // Liga uma vez por sessão. Foco, retomada e StrictMode não abrem outra.
   ligar(): void {
     if (this.#estado.fase === "desligado") this.#conectar();
   }
 
-  // Botão "Reconectar": uma tentativa, sem repetição automática.
+  // Botão "Reconectar": cancela a espera e tenta agora. Com uma tentativa já
+  // em andamento, não abre outra.
   reconectar(): void {
-    if (this.#estado.fase === "pausado") this.#conectar();
+    const fase = this.#estado.fase;
+    if ((fase === "pausado" || fase === "reconectando") && this.#socket === null) this.#conectar();
   }
 
   // Fim da sessão: fecha tudo e esquece o canal.
   desligar(): void {
     this.#desejado = null;
+    this.#falhas = 0;
     this.#parar();
     this.#mudar(DESLIGADO);
     this.#porta.indisponivel();
@@ -160,17 +188,22 @@ export class ClienteTempoReal {
   }
 
   #conectar(): void {
+    const antes = this.#estado;
     this.#parar();
     const geracao = this.#geracao;
     let socket: SocketTempoReal;
     try {
       socket = this.#porta.abrirSocket(this.#porta.url);
     } catch {
-      this.#pausar("rede");
+      this.#cair("rede");
       return;
     }
     this.#socket = socket;
-    this.#mudar({ fase: "conectando" });
+    this.#mudar(
+      antes.fase === "reconectando" || antes.fase === "pausado"
+        ? { fase: "reconectando", motivo: antes.motivo }
+        : { fase: "conectando" },
+    );
     this.#armarPrazo(geracao);
     const vale = () => geracao === this.#geracao;
     socket.onopen = () => {
@@ -183,8 +216,8 @@ export class ClienteTempoReal {
     };
     socket.onerror = () => {}; // o close vem logo depois e decide
     socket.onclose = (evento) => {
+      // O socket fica em #socket para #parar soltar os handlers.
       if (!vale()) return;
-      this.#socket = null;
       if (evento.code === WS_FECHAMENTO.AUTENTICACAO_RECUSADA || evento.code === WS_FECHAMENTO.SESSAO_ENCERRADA) {
         this.desligar();
         this.#porta.sessaoRecusada();
@@ -195,16 +228,41 @@ export class ClienteTempoReal {
         WS_FECHAMENTO.MUITAS_CONEXOES,
         WS_FECHAMENTO.CLIENTE_LENTO,
       ];
-      this.#pausar(
-        limite.includes(evento.code)
-          ? "limite"
-          : evento.code === WS_FECHAMENTO.SERVIDOR_SAINDO || evento.code === WS_FECHAMENTO.AUTENTICACAO_DEMOROU
+      // 1002 e 1007 são erros de protocolo e conteúdo inválido do WebSocket.
+      const protocolo: number[] = [1002, 1007, WS_FECHAMENTO.PROTOCOLO, WS_FECHAMENTO.FORMATO, WS_FECHAMENTO.GRANDE_DEMAIS];
+      if (limite.includes(evento.code)) this.#pausar("limite");
+      else if (protocolo.includes(evento.code)) this.#pausar("invalido");
+      else
+        this.#cair(
+          evento.code === WS_FECHAMENTO.SERVIDOR_SAINDO || evento.code === WS_FECHAMENTO.AUTENTICACAO_DEMOROU
             ? "servidor"
-            : evento.code === WS_FECHAMENTO.PROTOCOLO
-              ? "invalido"
-              : "rede",
-      );
+            : "rede",
+        );
     };
+  }
+
+  // Queda passageira: agenda a próxima tentativa ou, esgotadas, pausa.
+  #cair(motivo: MotivoPausa): void {
+    const estavel = this.#estavelDesde;
+    if (estavel !== null && this.#porta.relogio.agora() - estavel >= ESTAVEL_MS) this.#falhas = 0;
+    this.#parar();
+    this.#falhas++;
+    if (this.#falhas > ESPERAS_RECONEXAO_MS.length) {
+      this.#mudar({ fase: "pausado", motivo });
+      this.#porta.indisponivel();
+      return;
+    }
+    const geracao = this.#geracao;
+    this.#religar = this.#porta.relogio.agendar(
+      () => {
+        if (geracao !== this.#geracao) return;
+        this.#religar = null;
+        this.#conectar();
+      },
+      esperaReconexao(this.#falhas, (this.#porta.aleatorio ?? Math.random)()),
+    );
+    this.#mudar({ fase: "reconectando", motivo });
+    this.#porta.indisponivel();
   }
 
   #receber(evento: EventoWs | null): void {
@@ -283,8 +341,15 @@ export class ClienteTempoReal {
   #bombear(): void {
     const socket = this.#socket;
     if (!this.#autenticado || socket === null || this.#emVoo !== null || this.#espera !== null) return;
-    if (mesmo(this.#desejado, this.#atual)) return;
     const agora = this.#porta.relogio.agora();
+    if (mesmo(this.#desejado, this.#atual)) {
+      // Autenticado e com o canal desejado confirmado: conta a estabilidade.
+      this.#estavelDesde ??= agora;
+      return;
+    }
+    // A espera por uma nova confirmação interrompe o período estável.
+    if (this.#estavelDesde !== null && agora - this.#estavelDesde >= ESTAVEL_MS) this.#falhas = 0;
+    this.#estavelDesde = null;
     this.#enviados = this.#enviados.filter((t) => agora - t < JANELA_COMANDOS_MS);
     if (this.#enviados.length >= LIMITE_COMANDOS) {
       const geracao = this.#geracao;
@@ -320,7 +385,7 @@ export class ClienteTempoReal {
     this.#prazo = this.#porta.relogio.agendar(() => {
       if (geracao !== this.#geracao) return;
       this.#prazo = null;
-      this.#pausar("prazo");
+      this.#cair("prazo");
     }, PRAZO_TEMPO_REAL_MS);
   }
 
@@ -329,7 +394,7 @@ export class ClienteTempoReal {
     this.#prazo = null;
   }
 
-  // Interrompe a conexão atual. A conversa passa a depender do HTTP.
+  // Interrompe a conexão atual sem religar sozinho. A conversa passa a depender do HTTP.
   #pausar(motivo: MotivoPausa): void {
     this.#parar();
     this.#mudar({ fase: "pausado", motivo });
@@ -342,6 +407,9 @@ export class ClienteTempoReal {
     this.#desarmarPrazo();
     if (this.#espera !== null) this.#porta.relogio.cancelar(this.#espera);
     this.#espera = null;
+    if (this.#religar !== null) this.#porta.relogio.cancelar(this.#religar);
+    this.#religar = null;
+    this.#estavelDesde = null;
     const socket = this.#socket;
     this.#socket = null;
     if (socket !== null) {
