@@ -1,6 +1,6 @@
 // Estrutura das tabelas do banco. Depois de mudar este arquivo, gere uma
 // migração nova com: npm run db:generate -w @sapazana/server
-import { index, primaryKey, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
+import { index, integer, primaryKey, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
 
 export const users = sqliteTable("users", {
   // Identificador aleatório (UUID) criado pelo servidor.
@@ -89,5 +89,34 @@ export const serverChannels = sqliteTable(
   (tabela) => [
     uniqueIndex("server_channels_server_id_name_unique").on(tabela.serverId, tabela.name),
     index("server_channels_server_id_created_at_id_idx").on(tabela.serverId, tabela.createdAt, tabela.id),
+  ],
+);
+
+// Mensagens de texto (1.3.3a). seq é a ordem de inserção: AUTOINCREMENT nunca
+// reaproveita números, então a ordem e a paginação ficam estáveis mesmo com
+// várias mensagens no mesmo milissegundo. seq não sai da API; o id (UUID) é o
+// identificador público. Apagar o canal (ou o servidor) ou a conta do autor
+// apaga as mensagens. O par conta/canal/clientMessageId é único: um reenvio
+// nunca grava duas vezes.
+export const channelMessages = sqliteTable(
+  "channel_messages",
+  {
+    seq: integer("seq").primaryKey({ autoIncrement: true }),
+    id: text("id").notNull().unique(),
+    channelId: text("channel_id")
+      .notNull()
+      .references(() => serverChannels.id, { onDelete: "cascade" }),
+    authorId: text("author_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    clientMessageId: text("client_message_id").notNull(),
+    text: text("text").notNull(),
+    // UTC em ISO 8601, gerado pelo backend. Base da retenção de 30 dias.
+    createdAt: text("created_at").notNull(),
+  },
+  (tabela) => [
+    uniqueIndex("channel_messages_author_channel_client_unique").on(tabela.authorId, tabela.channelId, tabela.clientMessageId),
+    index("channel_messages_channel_id_seq_idx").on(tabela.channelId, tabela.seq),
+    index("channel_messages_created_at_idx").on(tabela.createdAt),
   ],
 );

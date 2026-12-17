@@ -181,3 +181,55 @@ export interface Canal {
 export const NOME_CANAL_MAXIMO = NOME_SERVIDOR_MAXIMO;
 export const limparNomeDoCanal = limparNomeDoServidor;
 export const problemaNoNomeDoCanal = problemaNoNomeDoServidor;
+
+// ── Mensagens de texto (1.3.3a) ─────────────────────────────────────────────
+
+// Texto simples de 1 a 2.000 pontos de código, guardado exatamente como veio
+// (espaços, quebras de linha e emojis preservados). Nada de HTML ou Markdown.
+export const MENSAGEM_MAXIMO = 2000;
+// GET .../messages: padrão e teto de mensagens por página.
+export const MENSAGENS_POR_PAGINA = 30;
+export const MENSAGENS_POR_PAGINA_MAXIMO = 50;
+
+// Identificação pública atual do autor: muda junto com o perfil. O id é o
+// UUID da conta (a identidade de verdade); o @ pode ser trocado.
+export interface AutorMensagem {
+  id: string;
+  username: string;
+  displayName: string;
+}
+
+export interface Mensagem {
+  id: string;
+  channelId: string;
+  // UTC em ISO 8601, gerado pelo servidor.
+  createdAt: string;
+  text: string;
+  author: AutorMensagem;
+}
+
+// Mensagens em ordem de leitura (da mais antiga para a mais recente).
+// nextCursor: valor de "before" para buscar as anteriores; null no fim.
+export interface PaginaMensagens {
+  messages: Mensagem[];
+  nextCursor: string | null;
+}
+
+// Corpo de POST .../messages. clientMessageId: UUID aleatório do cliente,
+// que torna o reenvio seguro (a mesma mensagem não é gravada duas vezes).
+export interface NovaMensagem {
+  text: string;
+  clientMessageId: string;
+}
+
+export type ProblemaTextoMensagem = "malformado" | "vazio" | "controle" | "tamanho";
+
+// Aceita tabulação e quebras de linha (as mesmas regras da bio); recusa os
+// outros controles, marcas de direção e texto feito só de espaços ou invisíveis.
+export function problemaNoTextoDaMensagem(texto: string): ProblemaTextoMensagem | null {
+  if (!textoBemFormado(texto)) return "malformado";
+  if (texto === "" || /^[\s\p{Default_Ignorable_Code_Point}⠀]+$/u.test(texto)) return "vazio";
+  if (CONTROLE_NA_BIO.test(texto)) return "controle";
+  if ([...texto].length > MENSAGEM_MAXIMO) return "tamanho";
+  return null;
+}

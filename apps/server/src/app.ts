@@ -13,6 +13,7 @@ import { registrarRotasPerfil } from "./auth/perfil.ts";
 import { gerarHashFicticio } from "./auth/senha.ts";
 import { registrarJwt, TAMANHO_MINIMO_CHAVE } from "./auth/token.ts";
 import { registrarRotasConvites } from "./convites.ts";
+import { registrarRotasMensagens } from "./mensagens.ts";
 import { registrarCors } from "./cors.ts";
 import { abrirBanco } from "./db/banco.ts";
 import { registrarRotasServidores } from "./servidores.ts";
@@ -31,7 +32,9 @@ export interface OpcoesApp {
   limiteGeracaoConvites?: LimiteTentativas;
   // Tentativas de entrar por convite, por conta. Padrão: 10 a cada 15 minutos.
   limiteEntradaConvite?: LimiteTentativas;
-  // Relógio em ms usado na validade dos convites. Só os testes informam.
+  // Envios de mensagem por conta. Padrão: 30 por minuto.
+  limiteEnvioMensagens?: LimiteTentativas;
+  // Relógio em ms usado na validade dos convites e na retenção das mensagens. Só os testes informam.
   agora?: () => number;
 }
 
@@ -39,6 +42,7 @@ const LIMITE_CADASTRO_PADRAO: LimiteTentativas = { maximo: 10, janelaMs: 15 * 60
 const LIMITE_LOGIN_PADRAO: LimiteTentativas = { maximo: 10, janelaMs: 15 * 60 * 1000 };
 const LIMITE_GERACAO_CONVITES_PADRAO: LimiteTentativas = { maximo: 20, janelaMs: 60 * 60 * 1000 };
 const LIMITE_ENTRADA_CONVITE_PADRAO: LimiteTentativas = { maximo: 10, janelaMs: 15 * 60 * 1000 };
+const LIMITE_ENVIO_MENSAGENS_PADRAO: LimiteTentativas = { maximo: 30, janelaMs: 60 * 1000 };
 
 // Prazos HTTP (ms) do servidor real. A API local só troca JSON pequeno.
 // requestTimeout: tempo máximo para o cliente enviar a requisição inteira
@@ -159,6 +163,11 @@ export async function construirApp(opcoes: OpcoesApp): Promise<FastifyInstance> 
       agora: opcoes.agora ?? Date.now,
       limiteGeracao: opcoes.limiteGeracaoConvites ?? LIMITE_GERACAO_CONVITES_PADRAO,
       limiteEntrada: opcoes.limiteEntradaConvite ?? LIMITE_ENTRADA_CONVITE_PADRAO,
+    });
+    registrarRotasMensagens(app, {
+      db: conexao.db,
+      agora: opcoes.agora ?? Date.now,
+      limiteEnvio: opcoes.limiteEnvioMensagens ?? LIMITE_ENVIO_MENSAGENS_PADRAO,
     });
 
     await app.ready();

@@ -49,7 +49,7 @@ O MVP deve permitir conversar com amigos e compartilhar a tela com áudio sem re
   - [x] **1.3.1** [Criar e listar canais de texto pela API](docs/TESTE_1_3_1.md), com acesso por servidor.
   - [x] **1.3.2** [Mostrar os canais](docs/TESTE_1_3_2.md) na coluna ao lado das bolinhas e permitir que o dono crie canais no desktop.
   - [ ] **1.3.3** Enviar mensagens e consultar o histórico paginado por canal.
-    - [ ] **1.3.3a** Gravar e consultar mensagens na API.
+    - [x] **1.3.3a** [Gravar e consultar mensagens na API](docs/TESTE_1_3_3A.md).
     - [ ] **1.3.3b** Enviar mensagens e navegar pelo histórico no desktop.
   - [ ] **1.3.4** Entregar mensagens em tempo real por WebSocket autenticado.
   - [ ] **1.3.5** Testar reconexão, recuperação de mensagens, permissões e isolamento entre canais e contas.
