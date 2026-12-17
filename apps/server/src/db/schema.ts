@@ -52,3 +52,23 @@ export const serverMembers = sqliteTable(
     index("server_members_user_id_idx").on(tabela.userId),
   ],
 );
+
+// Convites (1.2.3). O código nunca é gravado: só o SHA-256 dele, único. O id
+// é o identificador administrativo (para listar e revogar), distinto do código.
+// Apagar o servidor apaga os convites dele.
+export const serverInvites = sqliteTable(
+  "server_invites",
+  {
+    id: text("id").primaryKey(),
+    serverId: text("server_id")
+      .notNull()
+      .references(() => servers.id, { onDelete: "cascade" }),
+    codeHash: text("code_hash").notNull().unique(),
+    // UTC em ISO 8601, gerados pelo backend. Vencido a partir de expires_at.
+    createdAt: text("created_at").notNull(),
+    expiresAt: text("expires_at").notNull(),
+    // Preenchido ao revogar; nulo enquanto o convite não foi revogado.
+    revokedAt: text("revoked_at"),
+  },
+  (tabela) => [index("server_invites_server_id_created_at_idx").on(tabela.serverId, tabela.createdAt)],
+);

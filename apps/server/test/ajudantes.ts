@@ -61,6 +61,12 @@ export function lerUsuariosDoBanco(caminhoBanco: string): LinhaUsuario[] {
   }
 }
 
+// Quantas migrações existem no diário do Drizzle (todas devem ser aplicadas).
+export function totalDeMigracoes(): number {
+  const diario = JSON.parse(readFileSync(path.join(PASTA_MIGRACOES, "meta/_journal.json"), "utf8")) as { entries: unknown[] };
+  return diario.entries.length;
+}
+
 export function contarMigracoesAplicadas(caminhoBanco: string): number {
   const banco = new DatabaseSync(caminhoBanco);
   try {

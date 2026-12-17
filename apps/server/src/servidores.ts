@@ -16,7 +16,7 @@ import { idDaSessao } from "./auth/token.ts";
 import type { Banco } from "./db/banco.ts";
 import { serverMembers, servers, users } from "./db/schema.ts";
 
-const ESQUEMA_SERVIDOR = {
+export const ESQUEMA_SERVIDOR = {
   type: "object",
   additionalProperties: false,
   required: ["id", "name", "createdAt", "isOwner"],

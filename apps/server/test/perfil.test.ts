@@ -18,6 +18,7 @@ import {
   entrar,
   lerPayloadDoToken,
   SENHA_FICTICIA,
+  totalDeMigracoes,
   type PastaTemporaria,
 } from "./ajudantes.ts";
 
@@ -137,7 +138,7 @@ describe("perfil: migração e persistência", () => {
     const banco = new DatabaseSync(temporaria.caminhoBanco);
     try {
       const { total } = banco.prepare("SELECT COUNT(*) AS total FROM __drizzle_migrations").get() as { total: number };
-      assert.equal(total, 3); // 0000, 0001 e 0002 (servidores, 1.2.1)
+      assert.equal(total, totalDeMigracoes()); // todas, cada uma uma única vez
     } finally {
       banco.close();
     }

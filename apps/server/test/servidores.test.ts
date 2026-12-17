@@ -21,6 +21,7 @@ import {
   listarServidores,
   montarToken,
   SENHA_FICTICIA,
+  totalDeMigracoes,
   type PastaTemporaria,
 } from "./ajudantes.ts";
 
@@ -118,7 +119,7 @@ describe("servidores: migração e persistência", () => {
 
     const app = await abrir(temporaria.caminhoBanco);
     try {
-      assert.equal(contarMigracoesAplicadas(temporaria.caminhoBanco), 3);
+      assert.equal(contarMigracoesAplicadas(temporaria.caminhoBanco), totalDeMigracoes());
       assert.deepEqual(
         consultar(temporaria.caminhoBanco, "SELECT id, username, password_hash, created_at, display_name, bio FROM users"),
         [{ id: antiga.id, username: "conta_antiga", password_hash: hash, created_at: antiga.createdAt, display_name: "Antiga 🐸", bio: "oi" }],

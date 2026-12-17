@@ -10,6 +10,7 @@ import { registrarRotaLogin } from "./auth/login.ts";
 import { registrarRotasPerfil } from "./auth/perfil.ts";
 import { gerarHashFicticio } from "./auth/senha.ts";
 import { registrarJwt, TAMANHO_MINIMO_CHAVE } from "./auth/token.ts";
+import { registrarRotasConvites } from "./convites.ts";
 import { registrarCors } from "./cors.ts";
 import { abrirBanco } from "./db/banco.ts";
 import { registrarRotasServidores } from "./servidores.ts";
@@ -24,10 +25,18 @@ export interface OpcoesApp {
   // Chave que assina os tokens. Só os testes informam uma. Sem ela, cada
   // instância do servidor sorteia a própria chave ao iniciar.
   chaveJwt?: Uint8Array;
+  // Convites criados por conta. Padrão: 20 por hora.
+  limiteGeracaoConvites?: LimiteTentativas;
+  // Tentativas de entrar por convite, por conta. Padrão: 10 a cada 15 minutos.
+  limiteEntradaConvite?: LimiteTentativas;
+  // Relógio em ms usado na validade dos convites. Só os testes informam.
+  agora?: () => number;
 }
 
 const LIMITE_CADASTRO_PADRAO: LimiteTentativas = { maximo: 10, janelaMs: 15 * 60 * 1000 };
 const LIMITE_LOGIN_PADRAO: LimiteTentativas = { maximo: 10, janelaMs: 15 * 60 * 1000 };
+const LIMITE_GERACAO_CONVITES_PADRAO: LimiteTentativas = { maximo: 20, janelaMs: 60 * 60 * 1000 };
+const LIMITE_ENTRADA_CONVITE_PADRAO: LimiteTentativas = { maximo: 10, janelaMs: 15 * 60 * 1000 };
 
 const ERROS_DE_JSON = new Set([
   "FST_ERR_CTP_INVALID_JSON_BODY",
@@ -91,7 +100,7 @@ export async function construirApp(opcoes: OpcoesApp): Promise<FastifyInstance> 
     await registrarCors(app);
 
     await app.register(rateLimit, {
-      global: false, // só nas rotas que pedirem (cadastro e login, cada uma com seu contador)
+      global: false, // só nas rotas que pedirem (cadastro, login e convites, cada uma com seu contador)
       errorResponseBuilder: erroDeLimite("acesso"), // cada rota troca pela própria mensagem
     });
 
@@ -114,6 +123,12 @@ export async function construirApp(opcoes: OpcoesApp): Promise<FastifyInstance> 
     registrarRotaConta(app, { db: conexao.db });
     registrarRotasPerfil(app, { db: conexao.db });
     registrarRotasServidores(app, { db: conexao.db });
+    registrarRotasConvites(app, {
+      db: conexao.db,
+      agora: opcoes.agora ?? Date.now,
+      limiteGeracao: opcoes.limiteGeracaoConvites ?? LIMITE_GERACAO_CONVITES_PADRAO,
+      limiteEntrada: opcoes.limiteEntradaConvite ?? LIMITE_ENTRADA_CONVITE_PADRAO,
+    });
 
     await app.ready();
     return app;
