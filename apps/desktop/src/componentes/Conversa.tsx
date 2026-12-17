@@ -1,0 +1,441 @@
+// Conversa do canal aberto (1.3.3b): histórico rolável e caixa de envio fixa.
+// O estado vem de conversa.ts (memória). Texto sempre como texto React: nada de
+// HTML, Markdown, links automáticos, imagens ou prévias.
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type FormEvent,
+  type KeyboardEvent,
+  type ReactNode,
+} from "react";
+import { CircleAlert, LoaderCircle, RotateCw, Send, Trash2 } from "lucide-react";
+import {
+  MENSAGEM_MAXIMO,
+  problemaNoTextoDaMensagem,
+  tamanhoDaMensagem,
+  type ProblemaTextoMensagem,
+} from "@sapazana/shared";
+import type { Canal, Mensagem } from "../api";
+import type {
+  Conversa as EstadoAberto,
+  EstadoConversa,
+  GerenciadorConversa,
+  ResultadoEnviarMensagem,
+} from "../conversa";
+import { inicialDoServidor } from "../servidores";
+import { useEspera } from "./Convites";
+
+export type AcoesConversa = Pick<
+  GerenciadorConversa,
+  "atualizar" | "recarregar" | "carregarAnteriores" | "enviar" | "repetir" | "descartar"
+>;
+
+const HORA = new Intl.DateTimeFormat("pt-BR", { hour: "2-digit", minute: "2-digit" });
+const DATA_COMPLETA = new Intl.DateTimeFormat("pt-BR", { dateStyle: "full", timeStyle: "short" });
+// Distância do fim que ainda conta como "lendo as últimas".
+const PERTO_DO_FIM_PX = 48;
+
+export const AVISO_MENSAGENS =
+  "Teste só com dados fictícios. Quem participa do servidor, inclusive quem entrar depois, lê as mensagens dos últimos 30 dias. Quem administra o servidor também pode ler: não há criptografia de ponta a ponta.";
+
+function textoDoProblema(problema: ProblemaTextoMensagem): string {
+  switch (problema) {
+    case "vazio":
+      return "Escreva uma mensagem.";
+    case "tamanho":
+      return `A mensagem passou de ${MENSAGEM_MAXIMO} caracteres.`;
+    case "controle":
+    case "malformado":
+      return "A mensagem tem caracteres que não podem ser enviados.";
+  }
+}
+
+// Alerta do envio para cada resultado (null: nada a dizer ou o estado já mostra).
+function alertaDoEnvio(resultado: ResultadoEnviarMensagem): string | null {
+  switch (resultado.tipo) {
+    case "invalido":
+      return textoDoProblema(resultado.problema);
+    case "limite":
+      return resultado.ate === null ? "Muitas mensagens em pouco tempo. Tente mais tarde." : null;
+    case "recusado":
+      return "O servidor não aceitou esta mensagem. Confira o texto.";
+    case "pendente":
+      return "Há uma mensagem sem confirmação. Tente novamente ou descarte antes de enviar outra.";
+    case "indisponivel":
+      return "Não foi possível enviar agora. Tente de novo em instantes.";
+    default:
+      return null;
+  }
+}
+
+export default function Conversa({
+  canal,
+  estado,
+  bloqueio,
+  idConta,
+  acoes,
+  barra,
+}: {
+  canal: Canal;
+  estado: EstadoConversa;
+  bloqueio: number | null;
+  idConta: string;
+  acoes: AcoesConversa;
+  // Origem, Atualizar e Voltar (de Canais.tsx), ligados ao Atualizar daqui.
+  barra: (atualizar: () => void, lendo: boolean) => ReactNode;
+}) {
+  const deste: EstadoAberto | null = estado.fase !== "vazio" && estado.channelId === canal.id ? estado : null;
+  const [rascunho, setRascunho] = useState("");
+  const [erro, setErro] = useState<string | null>(null);
+  const [anuncio, setAnuncio] = useState("");
+  const [enviando, setEnviando] = useState(false);
+  // Guarda síncrona contra clique duplo e Enter repetido.
+  const ocupado = useRef(false);
+  const historico = useRef<HTMLDivElement>(null);
+  const campo = useRef<HTMLTextAreaElement>(null);
+  // Onde a rolagem deve ficar depois da próxima mudança da lista.
+  const ancora = useRef<{ tipo: "fim" } | { tipo: "topo"; distancia: number } | null>({ tipo: "fim" });
+  // Leitura pedida pela pessoa, para anunciar quando terminar.
+  const pedido = useRef<"anteriores" | "recentes" | null>(null);
+  const espera = useEspera(bloqueio);
+  const contador = tamanhoDaMensagem(rascunho);
+  const lendo = deste?.lendo ?? null;
+
+  // Rolagem: começa no fim; ao inserir anteriores, a primeira linha visível fica no lugar.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a rolagem precisa reagir quando a lista muda de conteúdo.
+  useLayoutEffect(() => {
+    const caixa = historico.current;
+    const alvo = ancora.current;
+    if (caixa === null || alvo === null || lendo !== null || deste?.fase !== "pronta") return;
+    caixa.scrollTop = alvo.tipo === "fim" ? caixa.scrollHeight : caixa.scrollHeight - alvo.distancia;
+    ancora.current = null;
+  }, [deste?.mensagens, deste?.confirmadas, deste?.envio, deste?.fase, lendo]);
+
+  // Anuncia só o resultado da leitura pedida, sem reler o histórico inteiro.
+  useEffect(() => {
+    if (lendo !== null || pedido.current === null || deste === null) return;
+    const tipo = pedido.current;
+    pedido.current = null;
+    if (deste.falhaLeitura === null)
+      setAnuncio(tipo === "anteriores" ? "Mensagens anteriores carregadas." : "Conversa atualizada.");
+  }, [lendo, deste]);
+
+  function pertoDoFim(): boolean {
+    const caixa = historico.current;
+    return caixa === null || caixa.scrollHeight - caixa.scrollTop - caixa.clientHeight < PERTO_DO_FIM_PX;
+  }
+
+  function atualizar() {
+    if (pertoDoFim()) ancora.current = { tipo: "fim" };
+    pedido.current = "recentes";
+    setAnuncio("");
+    acoes.atualizar();
+  }
+
+  function recarregar() {
+    ancora.current = { tipo: "fim" };
+    pedido.current = "recentes";
+    setAnuncio("");
+    acoes.recarregar();
+  }
+
+  function carregarAnteriores() {
+    const caixa = historico.current;
+    if (caixa !== null) ancora.current = { tipo: "topo", distancia: caixa.scrollHeight - caixa.scrollTop };
+    pedido.current = "anteriores";
+    setAnuncio("");
+    acoes.carregarAnteriores();
+  }
+
+  async function chamar(envio: () => Promise<ResultadoEnviarMensagem>, texto: string | null) {
+    if (ocupado.current) return;
+    ocupado.current = true;
+    setEnviando(texto !== null);
+    setErro(null);
+    setAnuncio("");
+    ancora.current = { tipo: "fim" };
+    const resultado = await envio();
+    ocupado.current = false;
+    setEnviando(false);
+    // Só apaga o que foi enviado: o que for digitado depois do início fica.
+    if (texto !== null && (resultado.tipo === "enviada" || resultado.tipo === "incerto")) {
+      setRascunho((atual) => (atual === texto ? "" : atual));
+    }
+    // A confirmada e a releitura chegam depois: a rolagem acompanha até o fim.
+    ancora.current = { tipo: "fim" };
+    if (resultado.tipo === "enviada") setAnuncio("Mensagem enviada.");
+    setErro(alertaDoEnvio(resultado));
+  }
+
+  function enviar(evento: FormEvent<HTMLFormElement>) {
+    evento.preventDefault();
+    if (ocupado.current) return;
+    const texto = rascunho;
+    const problema = problemaNoTextoDaMensagem(texto);
+    if (problema !== null) {
+      setErro(textoDoProblema(problema));
+      campo.current?.focus();
+      return;
+    }
+    void chamar(() => acoes.enviar(texto), texto);
+  }
+
+  function aoTecla(evento: KeyboardEvent<HTMLTextAreaElement>) {
+    // Enter envia; Shift+Enter quebra a linha; nada durante a composição (IME).
+    if (evento.key !== "Enter" || evento.shiftKey || evento.nativeEvent.isComposing || evento.keyCode === 229) return;
+    evento.preventDefault();
+    evento.currentTarget.form?.requestSubmit();
+  }
+
+  const envio = deste?.envio ?? null;
+  const pendente = envio !== null && !(envio.fase === "enviando" && enviando);
+  const semAcesso = deste?.fase === "sem-acesso";
+
+  return (
+    <div className="conversa">
+      {barra(atualizar, lendo !== null)}
+      {/* Só para leitores de tela: um texto visível aqui deslocaria o histórico. */}
+      <p role="status" className="sr-only">
+        {anuncio}
+      </p>
+      <div className="conversa__historico" ref={historico}>
+        <Historico
+          deste={deste}
+          idConta={idConta}
+          canal={canal}
+          aoAnteriores={carregarAnteriores}
+          aoAtualizar={atualizar}
+          aoRecarregar={recarregar}
+        />
+        {pendente && envio !== null && (
+          <div className="conversa__pendente">
+            <p className="mensagem__texto">{envio.texto}</p>
+            {envio.fase === "enviando" ? (
+              <p role="status" className="conversa__estado">
+                <LoaderCircle className="painel-sessao__girando" aria-hidden="true" focusable="false" size={14} />
+                Enviando…
+              </p>
+            ) : (
+              <>
+                <p role="alert" className="painel-sessao__alerta">
+                  <CircleAlert aria-hidden="true" focusable="false" size={16} />
+                  {envio.fase === "incerto"
+                    ? "Não foi possível confirmar o envio. A mensagem pode ter sido gravada. Tentar novamente não cria uma cópia."
+                    : "O servidor recusou a repetição. Descarte e escreva de novo."}
+                </p>
+                <div className="conversa__acoes">
+                  {envio.fase === "incerto" && (
+                    <button
+                      type="button"
+                      className="botao-conta"
+                      disabled={espera !== null}
+                      onClick={() => void chamar(() => acoes.repetir(), null)}
+                    >
+                      <RotateCw aria-hidden="true" focusable="false" size={15} />
+                      {espera ?? "Tentar novamente"}
+                    </button>
+                  )}
+                  <button type="button" className="botao-conta" onClick={() => acoes.descartar()}>
+                    <Trash2 aria-hidden="true" focusable="false" size={15} />
+                    Descartar
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+        )}
+      </div>
+
+      <form className="conversa__envio" onSubmit={enviar} noValidate>
+        <label className="sr-only" htmlFor="campo-mensagem">
+          Mensagem para {canal.name}
+        </label>
+        <textarea
+          ref={campo}
+          id="campo-mensagem"
+          className="conversa__campo"
+          rows={2}
+          value={rascunho}
+          disabled={semAcesso}
+          placeholder={`Mensagem para ${canal.name}`}
+          aria-invalid={erro !== null && contador > MENSAGEM_MAXIMO}
+          aria-describedby="contador-mensagem aviso-mensagens"
+          onKeyDown={aoTecla}
+          onChange={(evento) => {
+            setRascunho(evento.target.value);
+            if (erro !== null) setErro(null);
+          }}
+        />
+        <div className="conversa__linha-envio">
+          <p
+            id="contador-mensagem"
+            className={
+              contador > MENSAGEM_MAXIMO ? "servidores__contador servidores__contador--excesso" : "servidores__contador"
+            }
+          >
+            {contador} de {MENSAGEM_MAXIMO}
+          </p>
+          <button
+            type="submit"
+            className="botao-conta botao-conta--principal"
+            disabled={enviando || espera !== null || semAcesso}
+          >
+            <Send aria-hidden="true" focusable="false" size={15} />
+            {espera ?? (enviando ? "Enviando…" : "Enviar")}
+          </button>
+        </div>
+        <p role="alert" className="painel-sessao__alerta conversa__erro">
+          {erro !== null && (
+            <>
+              <CircleAlert aria-hidden="true" focusable="false" size={16} />
+              {erro}
+            </>
+          )}
+        </p>
+        {espera !== null && (
+          <p role="status" className="conversa__aviso">
+            Muitas mensagens em pouco tempo. O envio volta a funcionar quando a contagem terminar, em qualquer canal.
+          </p>
+        )}
+        <p id="aviso-mensagens" className="conversa__aviso">
+          {AVISO_MENSAGENS}
+        </p>
+      </form>
+    </div>
+  );
+}
+
+function Historico({
+  deste,
+  idConta,
+  canal,
+  aoAnteriores,
+  aoAtualizar,
+  aoRecarregar,
+}: {
+  deste: EstadoAberto | null;
+  idConta: string;
+  canal: Canal;
+  aoAnteriores: () => void;
+  aoAtualizar: () => void;
+  aoRecarregar: () => void;
+}) {
+  if (deste === null || deste.fase === "carregando") {
+    return (
+      <p role="status" className="conversa__estado">
+        <LoaderCircle className="painel-sessao__girando" aria-hidden="true" focusable="false" size={16} />
+        Carregando mensagens…
+      </p>
+    );
+  }
+  if (deste.fase === "sem-acesso") {
+    return (
+      <p role="alert" className="painel-sessao__alerta">
+        <CircleAlert aria-hidden="true" focusable="false" size={16} />
+        Canal indisponível ou sem permissão. A lista de canais foi atualizada.
+      </p>
+    );
+  }
+  if (deste.fase === "falha") {
+    return (
+      <div className="conversa__acoes">
+        <p role="alert" className="painel-sessao__alerta">
+          <CircleAlert aria-hidden="true" focusable="false" size={16} />
+          Não foi possível carregar as mensagens.
+        </p>
+        <button type="button" className="botao-conta" onClick={aoAtualizar}>
+          <RotateCw aria-hidden="true" focusable="false" size={15} />
+          Tentar novamente
+        </button>
+      </div>
+    );
+  }
+  const { mensagens, confirmadas, cursor, lendo, falhaLeitura } = deste;
+  return (
+    <>
+      {cursor !== null ? (
+        <button
+          type="button"
+          className="botao-conta conversa__anteriores"
+          disabled={lendo !== null}
+          onClick={aoAnteriores}
+        >
+          {lendo === "anteriores" ? "Carregando anteriores…" : "Carregar anteriores"}
+        </button>
+      ) : (
+        mensagens.length > 0 && <p className="conversa__inicio">Início do histórico guardado.</p>
+      )}
+      {falhaLeitura !== null && (
+        <div className="conversa__acoes">
+          <p role="alert" className="painel-sessao__alerta">
+            <CircleAlert aria-hidden="true" focusable="false" size={16} />
+            {falhaLeitura === "cursor"
+              ? "O histórico mudou e as mensagens anteriores não puderam ser carregadas."
+              : falhaLeitura === "anteriores"
+                ? "Não foi possível carregar as mensagens anteriores."
+                : "Não foi possível atualizar a conversa."}
+          </p>
+          <button
+            type="button"
+            className="botao-conta"
+            onClick={
+              falhaLeitura === "cursor" ? aoRecarregar : falhaLeitura === "anteriores" ? aoAnteriores : aoAtualizar
+            }
+          >
+            <RotateCw aria-hidden="true" focusable="false" size={15} />
+            {falhaLeitura === "cursor" ? "Recarregar recentes" : "Tentar novamente"}
+          </button>
+        </div>
+      )}
+      {mensagens.length === 0 && confirmadas.length === 0 ? (
+        <p className="conversa__vazia">Nenhuma mensagem nos últimos 30 dias. Escreva a primeira.</p>
+      ) : (
+        <ol className="conversa__lista" aria-label={`Mensagens de ${canal.name}`}>
+          {mensagens.map((m) => (
+            <ItemMensagem key={m.id} mensagem={m} propria={m.author.id === idConta} />
+          ))}
+        </ol>
+      )}
+      {confirmadas.length > 0 && (
+        <>
+          <p className="conversa__inicio">
+            {lendo === "recentes"
+              ? "Enviadas agora. Atualizando a conversa…"
+              : "Enviadas agora. Atualize para ver a ordem completa."}
+          </p>
+          <ol className="conversa__lista" aria-label="Enviadas agora">
+            {confirmadas.map((m) => (
+              <ItemMensagem key={m.id} mensagem={m} propria />
+            ))}
+          </ol>
+        </>
+      )}
+    </>
+  );
+}
+
+function ItemMensagem({ mensagem, propria }: { mensagem: Mensagem; propria: boolean }) {
+  const data = new Date(mensagem.createdAt);
+  const { displayName, username } = mensagem.author;
+  return (
+    <li className={propria ? "mensagem mensagem--propria" : "mensagem"}>
+      <span className="mensagem__avatar" aria-hidden="true">
+        {inicialDoServidor(displayName)}
+      </span>
+      <div className="mensagem__corpo">
+        <p className="mensagem__cabeca">
+          <strong className="mensagem__nome">{displayName}</strong>
+          <span className="mensagem__arroba">@{username}</span>
+          {propria && <span className="mensagem__voce">você</span>}
+          <time className="mensagem__hora" dateTime={mensagem.createdAt} title={DATA_COMPLETA.format(data)}>
+            <span aria-hidden="true">{HORA.format(data)}</span>
+            <span className="sr-only">{DATA_COMPLETA.format(data)}</span>
+          </time>
+        </p>
+        <p className="mensagem__texto">{mensagem.text}</p>
+      </div>
+    </li>
+  );
+}

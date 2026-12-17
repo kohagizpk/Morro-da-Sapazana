@@ -48,10 +48,12 @@ O MVP deve permitir conversar com amigos e compartilhar a tela com áudio sem re
 - [ ] **1.3** Implementar canais de texto e histórico com WebSocket autenticado. Testar permissões e reconexão.
   - [x] **1.3.1** [Criar e listar canais de texto pela API](docs/TESTE_1_3_1.md), com acesso por servidor.
   - [x] **1.3.2** [Mostrar os canais](docs/TESTE_1_3_2.md) na coluna ao lado das bolinhas e permitir que o dono crie canais no desktop.
-  - [ ] **1.3.3** Enviar mensagens e consultar o histórico paginado por canal.
+  - [x] **1.3.3** Enviar mensagens e consultar o histórico paginado por canal.
     - [x] **1.3.3a** [Gravar e consultar mensagens na API](docs/TESTE_1_3_3A.md).
-    - [ ] **1.3.3b** Enviar mensagens e navegar pelo histórico no desktop.
+    - [x] **1.3.3b** [Enviar mensagens e navegar pelo histórico no desktop](docs/TESTE_1_3_3B.md).
   - [ ] **1.3.4** Entregar mensagens em tempo real por WebSocket autenticado.
+    - [ ] **1.3.4a** Autenticar conexões no servidor e notificar os inscritos no canal após gravar uma mensagem.
+    - [ ] **1.3.4b** Conectar o desktop e atualizar a conversa aberta automaticamente, preservando a leitura e o rascunho.
   - [ ] **1.3.5** Testar reconexão, recuperação de mensagens, permissões e isolamento entre canais e contas.
 - [ ] **1.4** Mensagens diretas, amigos e presença.
 - [ ] **1.5** Publicar o servidor e validar uma conversa entre dois PCs pela internet.

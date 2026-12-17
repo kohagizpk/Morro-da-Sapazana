@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useState, useSyncExternalStore } from "react";
-import { excluirConta, aceitarConvite, gerarConvite, listarConvites, revogarConvite, alterarPerfil, criarCanal, listarCanais, consultarConta, consultarPerfil, criarServidor, listarServidores } from "./api";
+import { enviarMensagem, listarMensagens, excluirConta, aceitarConvite, gerarConvite, listarConvites, revogarConvite, alterarPerfil, criarCanal, listarCanais, consultarConta, consultarPerfil, criarServidor, listarServidores } from "./api";
 import FormularioCredenciais, { TELAS, type Aviso, type Modo } from "./componentes/FormularioCredenciais";
 import TelaServidores from "./componentes/TelaServidores";
 import TelaEntrada from "./componentes/TelaEntrada";
@@ -46,6 +46,7 @@ export default function App() {
         criarServidor: (token, nome, { sinal }) => criarServidor(token, nome, { sinal }),
         listarConvites, gerarConvite, revogarConvite, aceitarConvite,
         listarCanais, criarCanal,
+        listarMensagens, enviarMensagem,
         aoEncerrar: (motivo) =>
           setEntrada((atual) => ({
             modo: "login",
@@ -59,6 +60,8 @@ export default function App() {
   const perfil = useSyncExternalStore(gerenciador.assinar, gerenciador.perfil);
   const servidores = useSyncExternalStore(gerenciador.assinar, gerenciador.servidores);
   const canais = useSyncExternalStore(gerenciador.assinar, gerenciador.canais);
+  const conversa = useSyncExternalStore(gerenciador.assinar, gerenciador.conversas.estado);
+  const bloqueioEnvio = useSyncExternalStore(gerenciador.assinar, gerenciador.conversas.bloqueio);
   // Diagnóstico de mídia aberto? A cada retorno, o foco volta ao atalho.
   const [diagnostico, setDiagnostico] = useState({ aberto: false, retornos: 0 });
   const { modo } = entrada;
@@ -116,6 +119,9 @@ export default function App() {
         convites={gerenciador}
         acoesCanais={gerenciador}
         canais={canais}
+        acoesConversa={gerenciador.conversas}
+        conversa={conversa}
+        bloqueioEnvio={bloqueioEnvio}
         sessao={sessao}
         perfil={perfil}
         servidores={servidores}

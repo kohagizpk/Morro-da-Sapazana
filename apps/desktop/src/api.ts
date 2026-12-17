@@ -1,6 +1,6 @@
 // Cliente da API local. Fala só com as rotas de conta (/auth/...), de
-// servidores (/servers), de convites (1.2.4) e de canais de texto (1.3.2) do
-// servidor deste computador.
+// servidores (/servers), de convites (1.2.4), de canais de texto (1.3.2) e de
+// mensagens (1.3.3b) do servidor deste computador.
 //
 // Proteções:
 // - credenciais só no corpo JSON e o token só no cabeçalho Authorization
@@ -23,7 +23,11 @@ import {
   problemaNoNomeDeExibicao,
   problemaNoNomeDoCanal,
   problemaNoNomeDoServidor,
+  problemaNoTextoDaMensagem,
   type Canal,
+  type Mensagem,
+  type NovaMensagem,
+  type PaginaMensagens,
   type Credenciais,
   type Perfil,
   type Servidor,
@@ -32,7 +36,7 @@ import {
 
 // Credenciais, dados da conta (o id é interno: nunca vai para a tela) e
 // perfil têm o mesmo formato no servidor e no app.
-export type { Canal, Credenciais, Perfil, Servidor, Usuario };
+export type { Canal, Credenciais, Mensagem, NovaMensagem, PaginaMensagens, Perfil, Servidor, Usuario };
 
 export const BASE_API = "http://127.0.0.1:3000";
 export const PRAZO_MS = 10_000;
@@ -51,6 +55,7 @@ export type Falha =
   | { tipo: "credenciais" } // 401 no login
   | { tipo: "sessao-invalida" } // 401 no /auth/me
   | { tipo: "nome-indisponivel" } // 409 no cadastro, na troca do @ ou no nome do canal
+  | { tipo: "conflito" } // 409 no envio de mensagem: clientMessageId já usado com outro texto
   | { tipo: "dados-invalidos" } // 400
   | { tipo: "grande-demais" } // 413
   | { tipo: "formato-recusado" } // 415
@@ -84,6 +89,9 @@ export type ResultadoConviteCriado = { ok: true; convite: ConviteCriado } | { ok
 export type ResultadoRevogacao = { ok: true } | { ok: false; falha: Falha };
 export type ResultadoCanais = { ok: true; canais: Canal[] } | { ok: false; falha: Falha };
 export type ResultadoCanal = { ok: true; canal: Canal } | { ok: false; falha: Falha };
+export type ResultadoMensagens = { ok: true; pagina: PaginaMensagens } | { ok: false; falha: Falha };
+// criada: 201 (primeira gravação) ou 200 (repetição do mesmo clientMessageId).
+export type ResultadoEnvioMensagem = { ok: true; mensagem: Mensagem; criada: boolean } | { ok: false; falha: Falha };
 
 // Só os campos que mudaram. Nunca vai vazio nem com o id da conta.
 export type AlteracaoPerfil = Partial<Perfil>;
@@ -285,6 +293,59 @@ export function criarCanal(token: string, serverId: string, nome: string, opcoes
   });
 }
 
+// ── Mensagens (1.3.3b) ───────────────────────────────────────────────────
+// GET .../messages: a página na ordem recebida (da mais antiga à mais recente).
+// "antes": nextCursor de uma página anterior; só entra na URL se for UUID.
+// 400 (cursor vencido ou de fora) chega como "dados-invalidos".
+export function listarMensagens(
+  token: string,
+  serverId: string,
+  channelId: string,
+  antes: string | null,
+  opcoes: Opcoes = {},
+): Promise<ResultadoMensagens> {
+  if (!FORMATO_UUID.test(serverId) || !FORMATO_UUID.test(channelId)) return Promise.resolve(ID_INVALIDO);
+  if (antes !== null && !FORMATO_UUID.test(antes)) return Promise.resolve(ID_INVALIDO);
+  const consulta = antes === null ? "" : `?before=${antes}`;
+  const caminho = `/servers/${serverId}/channels/${channelId}/messages${consulta}` as const;
+  return requisitar({ metodo: "GET", caminho, token }, opcoes, (status, corpo) => {
+    if (status === 200) {
+      const pagina = paginaValida(corpo, channelId);
+      return pagina === null ? INESPERADA : { ok: true, pagina };
+    }
+    if (status === 401) return SESSAO_INVALIDA;
+    if (status === 404) return NAO_ENCONTRADO;
+    return null;
+  });
+}
+
+// POST .../messages com exatamente { text, clientMessageId }. A resposta só é
+// aceita se for deste canal e trouxer o mesmo texto. Não repete sozinho.
+export function enviarMensagem(
+  token: string,
+  serverId: string,
+  channelId: string,
+  nova: NovaMensagem,
+  opcoes: Opcoes = {},
+): Promise<ResultadoEnvioMensagem> {
+  if (!FORMATO_UUID.test(serverId) || !FORMATO_UUID.test(channelId) || !FORMATO_UUID.test(nova.clientMessageId)) {
+    return Promise.resolve(ID_INVALIDO);
+  }
+  const corpo = { text: nova.text, clientMessageId: nova.clientMessageId };
+  const caminho = `/servers/${serverId}/channels/${channelId}/messages` as const;
+  return requisitar({ metodo: "POST", caminho, token, corpo }, opcoes, (status, resposta) => {
+    if (status === 201 || status === 200) {
+      const mensagem = ehObjeto(resposta) ? mensagemValida(resposta.message, channelId) : null;
+      if (mensagem === null || mensagem.text !== nova.text) return INESPERADA;
+      return { ok: true, mensagem, criada: status === 201 };
+    }
+    if (status === 401) return SESSAO_INVALIDA;
+    if (status === 404) return NAO_ENCONTRADO;
+    if (status === 409) return { ok: false, falha: { tipo: "conflito" } };
+    return null;
+  });
+}
+
 function tratarPerfil(status: number, corpo: unknown): ResultadoPerfil | null {
   if (status === 200) {
     const perfil = ehObjeto(corpo) ? perfilValido(corpo.profile) : null;
@@ -319,11 +380,26 @@ type Pedido =
   | { metodo: "POST"; caminho: "/servers"; token: string; nome: string }
   | {
       metodo: "POST";
-      caminho: `/servers/${string}/invites` | `/servers/${string}/invites/${string}/revoke` | "/invites/accept" | `/servers/${string}/channels`;
+      caminho:
+        | `/servers/${string}/invites`
+        | `/servers/${string}/invites/${string}/revoke`
+        | "/invites/accept"
+        | `/servers/${string}/channels`
+        | `/servers/${string}/channels/${string}/messages`;
       token: string;
-      corpo: { code?: string; name?: string };
+      corpo: { code?: string; name?: string } | NovaMensagem;
     }
-  | { metodo: "GET"; caminho: "/auth/me" | "/auth/me/profile" | "/servers" | `/servers/${string}/invites` | `/servers/${string}/channels`; token: string }
+  | {
+      metodo: "GET";
+      caminho:
+        | "/auth/me"
+        | "/auth/me/profile"
+        | "/servers"
+        | `/servers/${string}/invites`
+        | `/servers/${string}/channels`
+        | `/servers/${string}/channels/${string}/messages${string}`;
+      token: string;
+    }
   | { metodo: "PATCH"; caminho: "/auth/me/profile"; token: string; campos: AlteracaoPerfil };
 
 type Falhou = { ok: false; falha: Falha };
@@ -377,7 +453,8 @@ function montarCorpo(pedido: Pedido): { headers: Record<string, string>; body?: 
   switch (pedido.metodo) {
     case "POST":
       if ("corpo" in pedido) {
-        // Convites: {} para gerar e revogar, { code } para entrar; canais: { name }.
+        // Convites: {} para gerar e revogar, { code } para entrar; canais: { name };
+        // mensagens: { text, clientMessageId }.
         return {
           headers: { Authorization: `Bearer ${pedido.token}`, "Content-Type": "application/json" },
           body: JSON.stringify(pedido.corpo),
@@ -485,6 +562,38 @@ function canalValido(valor: unknown, serverIdPedido: string): Canal | null {
   if (limparNomeDoCanal(name) !== name) return null;
   if (!dataValida(createdAt)) return null;
   return { id, serverId: serverIdPedido, name, createdAt };
+}
+
+// { id, channelId, createdAt, text, author: { id, username, displayName } }:
+// UUIDs, o canal pedido, data ISO real, texto nas regras de @sapazana/shared
+// (sem aparar nada) e o autor público. Campos a mais não são copiados.
+function mensagemValida(valor: unknown, channelIdPedido: string): Mensagem | null {
+  if (!ehObjeto(valor)) return null;
+  const { id, channelId, createdAt, text, author } = valor;
+  if (typeof id !== "string" || !FORMATO_UUID.test(id)) return null;
+  if (channelId !== channelIdPedido) return null;
+  if (!dataValida(createdAt)) return null;
+  if (typeof text !== "string" || problemaNoTextoDaMensagem(text) !== null) return null;
+  if (!ehObjeto(author)) return null;
+  const { id: autorId, username, displayName } = author;
+  if (typeof autorId !== "string" || !FORMATO_UUID.test(autorId)) return null;
+  if (typeof username !== "string" || !FORMATO_USERNAME_CANONICO.test(username)) return null;
+  if (typeof displayName !== "string" || problemaNoNomeDeExibicao(displayName) !== null) return null;
+  if (limparNomeDeExibicao(displayName) !== displayName) return null;
+  return { id, channelId: channelIdPedido, createdAt, text, author: { id: autorId, username, displayName } };
+}
+
+// { messages, nextCursor }: todas válidas, IDs únicos e o cursor igual ao id
+// da mais antiga (ou null no fim). Qualquer desvio recusa a página inteira.
+function paginaValida(corpo: unknown, channelId: string): PaginaMensagens | null {
+  if (!ehObjeto(corpo) || !Array.isArray(corpo.messages)) return null;
+  const mensagens = corpo.messages.map((m) => mensagemValida(m, channelId));
+  if (mensagens.some((m) => m === null)) return null;
+  const lista = mensagens as Mensagem[];
+  if (new Set(lista.map((m) => m.id)).size !== lista.length) return null;
+  const { nextCursor } = corpo;
+  if (nextCursor !== null && (lista.length === 0 || nextCursor !== lista[0].id)) return null;
+  return { messages: lista, nextCursor };
 }
 
 // { id, createdAt, expiresAt }: UUID e datas ISO reais. Campos a mais não são copiados.

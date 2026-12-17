@@ -1589,3 +1589,204 @@ body {
     padding-bottom: 12px;
   }
 }
+
+/* ── Conversa do canal (1.3.3b) ──────────────────────────────────────────
+   Histórico rolável e caixa de envio fixa embaixo, sem rolagem lateral. */
+.servidores__conteudo--conversa {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding-top: 12px;
+  padding-bottom: 16px;
+}
+
+.conversa {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  min-width: 0;
+}
+
+.conversa__barra {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.conversa__barra .canais__origem {
+  flex: 1 1 200px;
+  min-width: 0;
+  margin: 0;
+}
+
+/* relative: os textos só para leitores de tela (sr-only) ficam dentro da rolagem. */
+.conversa__historico {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  padding: 4px 2px;
+  border-top: 1px solid var(--linha);
+}
+
+.conversa__lista {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.mensagem {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr);
+  gap: 10px;
+  padding: 6px 8px;
+  border-radius: 8px;
+}
+
+.mensagem--propria {
+  background: rgba(115, 55, 225, 0.1);
+}
+
+.mensagem__avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: var(--avatar);
+  color: var(--avatar-texto);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.mensagem__corpo {
+  min-width: 0;
+}
+
+.mensagem__cabeca {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  margin: 0;
+  font-size: 13px;
+}
+
+.mensagem__nome {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+}
+
+.mensagem__arroba,
+.mensagem__hora {
+  color: var(--texto-suave);
+}
+
+.mensagem__voce {
+  padding: 0 6px;
+  border-radius: 999px;
+  background: rgba(115, 55, 225, 0.2);
+  color: var(--texto);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+/* Quebras e espaços preservados; palavras longas quebram sem rolagem lateral. */
+.mensagem__texto {
+  margin: 2px 0 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  font-size: 15px;
+  line-height: 1.45;
+}
+
+.conversa__estado,
+.conversa__vazia,
+.conversa__inicio {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 0;
+  color: var(--texto-suave);
+  font-size: 13px;
+}
+
+.conversa__anteriores {
+  margin: 4px 0 8px;
+}
+
+.conversa__acoes {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  margin: 8px 0;
+}
+
+.conversa__pendente {
+  margin: 8px 0;
+  padding: 8px 10px;
+  border: 1px dashed var(--campo-borda);
+  border-radius: 8px;
+}
+
+.conversa__envio {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.conversa__campo {
+  width: 100%;
+  min-height: 44px;
+  max-height: 160px;
+  padding: 10px 12px;
+  border: 1px solid var(--campo-borda);
+  border-radius: 8px;
+  background: var(--campo-fundo);
+  color: var(--texto);
+  font: inherit;
+  font-size: 15px;
+  resize: vertical;
+}
+
+.conversa__campo:focus-visible {
+  outline: 2px solid var(--destaque);
+  outline-offset: 2px;
+}
+
+.conversa__campo[aria-invalid="true"] {
+  border-color: var(--erro-campo);
+}
+
+.conversa__linha-envio {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.conversa__erro:empty {
+  display: none;
+}
+
+.conversa__aviso {
+  margin: 0;
+  color: var(--texto-suave);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.conversa .botao-conta {
+  height: 34px;
+  gap: 6px;
+  padding: 0 12px;
+}

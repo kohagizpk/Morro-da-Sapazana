@@ -37,6 +37,8 @@ export function mensagemDeFalha(operacao: Operacao, falha: Falha): string {
       return MENSAGEM_SESSAO_RECUSADA;
     case "nome-indisponivel":
       return NOME_INDISPONIVEL;
+    case "conflito":
+      return "O servidor recusou a repetição do envio.";
     case "dados-invalidos":
       return "O servidor recusou os dados. Confira o nome e a senha.";
     case "grande-demais":

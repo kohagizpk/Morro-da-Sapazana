@@ -1,11 +1,13 @@
 // Canais de texto do servidor aberto (1.3.2): lista, criação (só o dono) e a
-// área do canal escolhido. Tudo vem do gerenciador da sessão (memória); sem
-// mensagens, campo de envio ou consultas periódicas.
+// área do canal escolhido, com a conversa (1.3.3b). Tudo vem do gerenciador da
+// sessão (memória); sem consultas periódicas.
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import { ArrowLeft, CircleAlert, Hash, LoaderCircle, Plus, RefreshCw, RotateCw, Volume2 } from "lucide-react";
 import { NOME_CANAL_MAXIMO } from "@sapazana/shared";
 import type { Canal, Servidor } from "../api";
+import type { EstadoConversa } from "../conversa";
 import type { EstadoCanais, ResultadoCriarCanal } from "../sessao";
+import Conversa, { type AcoesConversa } from "./Conversa";
 import { contarCaracteres, problemaDoNomeDoCanal } from "../servidores";
 
 // O estado só vale para o servidor pedido; o de outro servidor é ignorado.
@@ -123,22 +125,43 @@ export function ListaCanais({
   );
 }
 
-// Área principal com o canal escolhido. Só o nome: as mensagens são etapas seguintes.
-export function VisaoCanal({ servidor, aoVoltar }: { servidor: Servidor; aoVoltar: () => void }) {
-  return (
-    <div className="servidores__vazio">
+// Área principal com o canal escolhido: origem, Atualizar, Voltar e a conversa.
+export function VisaoCanal({
+  servidor,
+  canal,
+  conversa,
+  bloqueio,
+  idConta,
+  acoes,
+  aoVoltar,
+}: {
+  servidor: Servidor;
+  canal: Canal;
+  conversa: EstadoConversa;
+  bloqueio: number | null;
+  idConta: string;
+  acoes: AcoesConversa;
+  aoVoltar: () => void;
+}) {
+  const barra = (atualizar: () => void, lendo: boolean) => (
+    <div className="conversa__barra">
       <p className="canais__origem">
         <Hash aria-hidden="true" focusable="false" size={16} />
         <span>
           Canal de texto de <strong>{servidor.name}</strong>
         </span>
       </p>
+      <button type="button" className="botao-conta" aria-label={lendo ? "Atualizando conversa" : "Atualizar conversa"} disabled={lendo} onClick={atualizar}>
+        <RefreshCw aria-hidden="true" focusable="false" size={15} />
+        Atualizar
+      </button>
       <button type="button" className="botao-conta" onClick={aoVoltar}>
         <ArrowLeft aria-hidden="true" focusable="false" size={16} />
         Voltar aos detalhes
       </button>
     </div>
   );
+  return <Conversa key={canal.id} canal={canal} estado={conversa} bloqueio={bloqueio} idConta={idConta} acoes={acoes} barra={barra} />;
 }
 
 // Enter envia, Escape cancela antes do envio. Um envio sem resposta libera o

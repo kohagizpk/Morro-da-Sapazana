@@ -18,7 +18,7 @@ interface Props {
 const data = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short" });
 const principal = "botao-conta botao-conta--principal";
 
-function useEspera(ate: number | null) {
+export function useEspera(ate: number | null) {
   const [agora, marcar] = useState(Date.now);
   useEffect(() => {
     if (!ate || ate <= agora) return;
@@ -99,6 +99,7 @@ function Entrada({ acoes, aoEntrar, consultarServidores, espera, ocupar }: Props
         autoCapitalize="none" autoCorrect="off" placeholder="Cole o código aqui" readOnly={enviando || incerto}
         aria-describedby="erro-entrada" onChange={() => setErro("")} />
       <p id="erro-entrada" role="alert">{erro}</p>
+      <p>Ao entrar, você lê as mensagens dos últimos 30 dias, e quem participa lê o que você enviar, inclusive quem entrar depois. Quem administra o servidor pode ler as mensagens: não há criptografia de ponta a ponta. Use só dados fictícios neste teste.</p>
       {incerto ? <button className={principal} type="button" onClick={consultarServidores}>Atualizar servidores</button>
         : <button className={principal} type="submit" disabled={enviando || !!espera}>
           {espera ?? (enviando ? "Entrando…" : "Entrar no servidor")} <ArrowRight size={17} />

@@ -3,6 +3,8 @@ import { CircleAlert, Crown, Ticket, UserPlus, LoaderCircle, LogOut, Plus, Rotat
 import { NOME_SERVIDOR_MAXIMO } from "@sapazana/shared";
 import type { AlteracaoPerfil, Canal, Servidor } from "../api";
 import { formatarDataDaConta, inicialDoNome } from "../mensagens";
+import type { EstadoConversa } from "../conversa";
+import type { AcoesConversa } from "./Conversa";
 import type { EstadoCanais, EstadoPerfil, EstadoServidores, EstadoSessao, GerenciadorSessao, ResultadoCriarServidor, ResultadoSalvar } from "../sessao";
 import {
   contarCaracteres,
@@ -35,6 +37,9 @@ interface Props {
   convites: AcoesConvites;
   acoesCanais: AcoesCanais;
   canais: EstadoCanais;
+  acoesConversa: AcoesConversa & Pick<GerenciadorSessao["conversas"], "abrir" | "fechar">;
+  conversa: EstadoConversa;
+  bloqueioEnvio: number | null;
   // Qualquer estado com sessão (nunca "fora": aí o App mostra o login).
   sessao: Exclude<EstadoSessao, { fase: "fora" }>;
   perfil: EstadoPerfil;
@@ -59,6 +64,9 @@ export default function TelaServidores({
   convites,
   acoesCanais,
   canais,
+  acoesConversa,
+  conversa,
+  bloqueioEnvio,
   sessao,
   perfil,
   servidores,
@@ -109,6 +117,13 @@ export default function TelaServidores({
     if (idAtivo) acoesCanais.abrirCanais(idAtivo);
     else acoesCanais.fecharCanais();
   }, [acoesCanais, idAtivo]);
+
+  // Uma conversa só, a do canal escolhido. Trocar de canal, servidor ou conta lê de novo.
+  const idCanal = canalAtivo?.id ?? null;
+  useEffect(() => {
+    if (idAtivo && idCanal) acoesConversa.abrir(idAtivo, idCanal);
+    else acoesConversa.fechar();
+  }, [acoesConversa, idAtivo, idCanal]);
 
   // Quando chega uma resposta nova da lista depois de um envio incerto, libera
   // o envio. Só reage à troca do estado (não ao clique), por isso não depende de "atualizando".
@@ -191,6 +206,8 @@ export default function TelaServidores({
   }
 
   function escolherCanal(canal: Canal) {
+    // Vindo de Minha conta, o canal escolhido substitui a tela da conta.
+    setVisao("servidores");
     setCriandoCanal(false);
     setCanalId(canal.id);
     setAnuncio("");
@@ -381,9 +398,17 @@ export default function TelaServidores({
               aoAtualizar={() => acoesCanais.carregarCanais(ativo.id)}
             />
           </div>
-        ) : canalAtivo && ativo ? (
-          <div className="servidores__conteudo">
-            <VisaoCanal servidor={ativo} aoVoltar={voltarAosDetalhes} />
+        ) : canalAtivo && ativo && usuario ? (
+          <div className="servidores__conteudo servidores__conteudo--conversa">
+            <VisaoCanal
+              servidor={ativo}
+              canal={canalAtivo}
+              conversa={conversa}
+              bloqueio={bloqueioEnvio}
+              idConta={usuario.id}
+              acoes={acoesConversa}
+              aoVoltar={voltarAosDetalhes}
+            />
           </div>
         ) : (
           <div className="servidores__conteudo">

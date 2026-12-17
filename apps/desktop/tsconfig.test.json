@@ -10,6 +10,7 @@
     "src/validacao.ts",
     "src/mensagens.ts",
     "src/sessao.ts",
+    "src/conversa.ts",
     "src/servidores.ts",
     "src/diagnostico/midia.ts",
     "src/diagnostico/textos.ts",

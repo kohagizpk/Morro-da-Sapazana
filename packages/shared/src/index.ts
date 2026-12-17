@@ -224,12 +224,15 @@ export interface NovaMensagem {
 
 export type ProblemaTextoMensagem = "malformado" | "vazio" | "controle" | "tamanho";
 
+// Pontos de código, como o servidor conta: um emoji vale 1.
+export const tamanhoDaMensagem = tamanhoDaSenha;
+
 // Aceita tabulação e quebras de linha (as mesmas regras da bio); recusa os
 // outros controles, marcas de direção e texto feito só de espaços ou invisíveis.
 export function problemaNoTextoDaMensagem(texto: string): ProblemaTextoMensagem | null {
   if (!textoBemFormado(texto)) return "malformado";
   if (texto === "" || /^[\s\p{Default_Ignorable_Code_Point}⠀]+$/u.test(texto)) return "vazio";
   if (CONTROLE_NA_BIO.test(texto)) return "controle";
-  if ([...texto].length > MENSAGEM_MAXIMO) return "tamanho";
+  if (tamanhoDaMensagem(texto) > MENSAGEM_MAXIMO) return "tamanho";
   return null;
 }

@@ -30,6 +30,9 @@ import type {
   ResultadoConta,
   ResultadoConviteCriado,
   ResultadoConvites,
+  ResultadoEnvioMensagem,
+  ResultadoMensagens,
+  NovaMensagem,
   ResultadoPerfil,
   ResultadoRevogacao,
   ResultadoServidor,
@@ -38,6 +41,7 @@ import type {
   SessaoDoLogin,
   Usuario,
 } from "./api";
+import { GerenciadorConversa } from "./conversa.ts";
 
 // Falhas que não dizem nada sobre o token: dá para tentar de novo.
 export type FalhaTemporaria = "sem-conexao" | "tempo-esgotado" | "erro-servidor";
@@ -194,6 +198,21 @@ export interface OpcoesSessao {
   // Canais (no app: listarCanais e criarCanal). Sem elas, nada é lido e a criação é recusada.
   listarCanais?: (token: string, serverId: string, opcoes: { sinal: AbortSignal }) => Promise<ResultadoCanais>;
   criarCanal?: (token: string, serverId: string, nome: string, opcoes: { sinal: AbortSignal }) => Promise<ResultadoCanal>;
+  // Mensagens (no app: listarMensagens e enviarMensagem). Sem elas, nada é lido nem enviado.
+  listarMensagens?: (
+    token: string,
+    serverId: string,
+    channelId: string,
+    antes: string | null,
+    opcoes: { sinal: AbortSignal },
+  ) => Promise<ResultadoMensagens>;
+  enviarMensagem?: (
+    token: string,
+    serverId: string,
+    channelId: string,
+    nova: NovaMensagem,
+    opcoes: { sinal: AbortSignal },
+  ) => Promise<ResultadoEnvioMensagem>;
   relogio?: Relogio;
   aoEncerrar?: (motivo: MotivoFim) => void;
 }
@@ -279,6 +298,9 @@ export class GerenciadorSessao {
   #versaoCanais = 0;
   // Servidores com criação de canal sem resposta, até uma leitura bem-sucedida.
   readonly #canaisIncertos = new Set<string>();
+  // Conversa do canal aberto (1.3.3b). Não guarda o token: pede cada chamada
+  // a este gerenciador, que confere sessão, prazo, geração e 401.
+  readonly conversas: GerenciadorConversa;
 
   constructor(opcoes: OpcoesSessao) {
     this.#consultar = opcoes.consultar;
@@ -295,6 +317,22 @@ export class GerenciadorSessao {
     this.#criarCanal = opcoes.criarCanal ?? null;
     this.#relogio = opcoes.relogio ?? RELOGIO_DO_SISTEMA;
     this.#aoEncerrar = opcoes.aoEncerrar ?? (() => {});
+    const listarMensagens = opcoes.listarMensagens ?? null;
+    const enviarMensagem = opcoes.enviarMensagem ?? null;
+    this.conversas = new GerenciadorConversa({
+      listar: (serverId, channelId, antes, sinal) =>
+        listarMensagens === null
+          ? Promise.resolve(null)
+          : this.#comToken((token, s) => listarMensagens(token, serverId, channelId, antes, { sinal: s }), sinal),
+      enviar: (serverId, channelId, nova) =>
+        enviarMensagem === null
+          ? Promise.resolve(null)
+          : this.#comToken((token, s) => enviarMensagem(token, serverId, channelId, nova, { sinal: s })),
+      conta: () => this.#idDaConta,
+      agora: () => this.#relogio.agora(),
+      semAcesso: (serverId) => this.carregarCanais(serverId),
+      avisar: () => this.#avisar(),
+    });
   }
 
   // Para o React (useSyncExternalStore): funções fixas, sem "this" solto.
@@ -668,8 +706,12 @@ export class GerenciadorSessao {
     }
   }
 
-  // Chama a API com o token atual. null: a sessão acabou, mudou ou foi recusada no caminho.
-  async #comToken<R extends RespostaApi>(chamar: (token: string, sinal: AbortSignal) => Promise<R>): Promise<R | null> {
+  // Chama a API com o token atual. null: a sessão acabou, mudou ou foi recusada
+  // no caminho, ou "externo" cancelou o pedido (leitura obsoleta).
+  async #comToken<R extends RespostaApi>(
+    chamar: (token: string, sinal: AbortSignal) => Promise<R>,
+    externo?: AbortSignal,
+  ): Promise<R | null> {
     const token = this.#token;
     if (token === null || !this.#confirmada()) return null;
     if (this.#venceu()) {
@@ -678,9 +720,12 @@ export class GerenciadorSessao {
     }
     const geracao = this.#geracao;
     const controlador = new AbortController();
+    const cancelar = () => controlador.abort();
+    externo?.addEventListener("abort", cancelar, { once: true });
     this.#pedidosConvite.add(controlador);
     const resultado = await chamar(token, controlador.signal).catch((): R => SEM_CONEXAO as unknown as R);
     this.#pedidosConvite.delete(controlador);
+    externo?.removeEventListener("abort", cancelar);
     if (geracao !== this.#geracao) return null;
     if (this.#venceu()) {
       this.#encerrar("expirou");
@@ -910,6 +955,7 @@ export class GerenciadorSessao {
     this.#versaoCanais++;
     this.#canais = CANAIS_VAZIO;
     this.#canaisIncertos.clear();
+    this.conversas.limpar();
     if (this.#temporizador !== null) this.#relogio.cancelar(this.#temporizador);
     this.#temporizador = null;
     this.#token = null;
