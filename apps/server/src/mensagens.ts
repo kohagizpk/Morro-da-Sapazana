@@ -77,6 +77,8 @@ export interface OpcoesMensagens {
   agora: () => number;
   // Envios por conta (padrão: 30 por minuto).
   limiteEnvio: LimiteTentativas;
+  // Chamado só depois de uma gravação nova (201), para os avisos em tempo real.
+  aoGravar?: (aviso: { serverId: string; channelId: string; messageId: string }) => void;
 }
 
 // Corpo de POST: exatamente { text, clientMessageId }.
@@ -238,7 +240,15 @@ export function registrarRotasMensagens(app: FastifyInstance, opcoes: OpcoesMens
         AND ${autorizado(serverId, channelId, idConta)}`)) as Linha | undefined;
       if (linha === undefined) return resposta.code(404).send(ERRO_NAO_ENCONTRADO);
       const mensagem = paraMensagem(linha);
-      if (gravada !== undefined) return resposta.code(201).send({ message: mensagem });
+      if (gravada !== undefined) {
+        // Um aviso que falhe nunca transforma a gravação em erro de envio.
+        try {
+          opcoes.aoGravar?.({ serverId, channelId, messageId: mensagem.id });
+        } catch {
+          console.error("Falha ao avisar a mensagem nova.");
+        }
+        return resposta.code(201).send({ message: mensagem });
+      }
       // Repetição: só devolve se for o mesmo texto e ainda estiver dentro da retenção.
       if (mensagem.text !== text || mensagem.createdAt <= corte()) return resposta.code(409).send(ERRO_REPETIDO);
       return resposta.code(200).send({ message: mensagem });

@@ -1,0 +1,586 @@
+// 1.3.4a · Avisos de mensagens por WebSocket. Servidor real em 127.0.0.1,
+// porta 0 sorteada pelo sistema (nunca a 3000), banco temporário, dados
+// fictícios e prazos curtos só aqui. Tudo é fechado em finally.
+import assert from "node:assert/strict";
+import type { AddressInfo } from "node:net";
+import { DatabaseSync } from "node:sqlite";
+import { describe, it, mock } from "node:test";
+import { WS_FECHAMENTO } from "@sapazana/shared";
+import type { FastifyInstance } from "fastify";
+import { construirApp } from "../src/app.ts";
+import { emitirToken } from "../src/auth/token.ts";
+import type { OpcoesTempoReal } from "../src/tempoReal.ts";
+import { cadastrar, criarPastaTemporaria, SENHA_FICTICIA } from "./ajudantes.ts";
+
+const ORIGEM = "tauri://localhost";
+const espera = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+// Cliente de teste com o WebSocket nativo do Node. Guarda eventos em fila.
+class Cliente {
+  readonly ws: WebSocket;
+  readonly eventos: Record<string, unknown>[] = [];
+  readonly #esperas: ((evento: Record<string, unknown>) => void)[] = [];
+  readonly aberto: Promise<boolean>;
+  readonly fechamento: Promise<{ code: number; reason: string }>;
+
+  constructor(url: string, origem: string | null = ORIGEM, extras: Record<string, unknown> = {}) {
+    this.ws = new WebSocket(url, { headers: origem === null ? {} : { Origin: origem }, ...extras } as never);
+    this.aberto = new Promise((r) => {
+      this.ws.addEventListener("open", () => r(true));
+      this.ws.addEventListener("error", () => r(false));
+    });
+    this.fechamento = new Promise((r) =>
+      this.ws.addEventListener("close", (e) => r({ code: e.code, reason: e.reason })),
+    );
+    this.ws.addEventListener("message", (m) => {
+      const evento = JSON.parse(String(m.data)) as Record<string, unknown>;
+      const esperando = this.#esperas.shift();
+      if (esperando) esperando(evento);
+      else this.eventos.push(evento);
+    });
+  }
+
+  enviar(comando: unknown): void {
+    this.ws.send(typeof comando === "string" ? comando : JSON.stringify(comando));
+  }
+
+  proximo(ms = 2000): Promise<Record<string, unknown>> {
+    const pronto = this.eventos.shift();
+    if (pronto) return Promise.resolve(pronto);
+    return new Promise((resolver, recusar) => {
+      const receber = (evento: Record<string, unknown>) => {
+        clearTimeout(prazo);
+        resolver(evento);
+      };
+      const prazo = setTimeout(() => {
+        this.#esperas.splice(this.#esperas.indexOf(receber), 1);
+        recusar(new Error("nenhum evento chegou"));
+      }, ms);
+      this.#esperas.push(receber);
+    });
+  }
+
+  async nada(ms = 200): Promise<void> {
+    await espera(ms);
+    assert.deepEqual(this.eventos, []);
+  }
+
+  async fechou(ms = 3000): Promise<{ code: number; reason: string }> {
+    let prazo: ReturnType<typeof setTimeout> | undefined;
+    try {
+      return await Promise.race([
+        this.fechamento,
+        new Promise<never>((_r, recusar) => {
+          prazo = setTimeout(() => recusar(new Error("a conexão não fechou")), ms);
+        }),
+      ]);
+    } finally {
+      clearTimeout(prazo);
+    }
+  }
+
+  async autenticar(token: string): Promise<void> {
+    assert.ok(await this.aberto, "a conexão abriu");
+    this.enviar({ type: "auth", token });
+    assert.deepEqual(await this.proximo(), { type: "auth.ok" });
+  }
+
+  async inscrever(serverId: string, channelId: string): Promise<void> {
+    this.enviar({ type: "subscribe", serverId, channelId });
+    assert.deepEqual(await this.proximo(), { type: "subscribe.ok", serverId, channelId });
+  }
+
+  sair(): void {
+    if (this.ws.readyState <= 1) this.ws.close();
+  }
+}
+
+interface Ambiente {
+  app: FastifyInstance;
+  url: string;
+  caminhoBanco: string;
+  clientes: Cliente[];
+  cliente(origem?: string | null, extras?: Record<string, unknown>, caminho?: string): Cliente;
+  conta(username: string): Promise<{ id: string; token: string }>;
+  pedir(
+    metodo: "GET" | "POST",
+    url: string,
+    token: string,
+    payload?: unknown,
+  ): Promise<{ status: number; corpo: Record<string, unknown> }>;
+}
+
+// Monta uma instância isolada, roda o teste e fecha tudo, mesmo com falha.
+async function comServidor(tempoReal: Partial<OpcoesTempoReal>, teste: (a: Ambiente) => Promise<void>): Promise<void> {
+  const pasta = await criarPastaTemporaria();
+  const app = await construirApp({
+    caminhoBanco: pasta.caminhoBanco,
+    limiteCadastro: { maximo: 100, janelaMs: 60_000 },
+    limiteEnvioMensagens: { maximo: 500, janelaMs: 60_000 },
+    tempoReal,
+  });
+  const clientes: Cliente[] = [];
+  try {
+    const endereco = await app.listen({ host: "127.0.0.1", port: 0 });
+    const { port } = app.server.address() as AddressInfo;
+    assert.notEqual(port, 3000);
+    assert.equal(endereco, `http://127.0.0.1:${port}`, "o endereço é o desta instância");
+    const url = `ws://127.0.0.1:${port}/ws`;
+    const ambiente: Ambiente = {
+      app,
+      url,
+      caminhoBanco: pasta.caminhoBanco,
+      clientes,
+      cliente(origem = ORIGEM, extras = {}, caminho = url) {
+        const c = new Cliente(caminho, origem, extras);
+        clientes.push(c);
+        return c;
+      },
+      async conta(username) {
+        const r = await cadastrar(app, { username, password: SENHA_FICTICIA });
+        assert.equal(r.statusCode, 201);
+        const id = (r.json() as { user: { id: string } }).user.id;
+        return { id, token: emitirToken(app, id) };
+      },
+      async pedir(metodo, caminho, token, payload) {
+        const r = await app.inject({
+          method: metodo,
+          url: caminho,
+          payload: payload as never,
+          headers: { authorization: `Bearer ${token}` },
+        });
+        return { status: r.statusCode, corpo: r.json() };
+      },
+    };
+    await teste(ambiente);
+  } finally {
+    for (const c of clientes) c.sair();
+    await app.close();
+    await pasta.remover();
+  }
+}
+
+// Ana dona de um servidor com dois canais; Bia membro; Caio de fora.
+async function comunidade(a: Ambiente) {
+  const ana = await a.conta("ana_ws");
+  const bia = await a.conta("bia_ws");
+  const caio = await a.conta("caio_ws");
+  const servidor = (await a.pedir("POST", "/servers", ana.token, { name: "Morro" })).corpo.server as { id: string };
+  const canal = async (name: string) =>
+    ((await a.pedir("POST", `/servers/${servidor.id}/channels`, ana.token, { name })).corpo.channel as { id: string })
+      .id;
+  const geral = await canal("geral");
+  const outro = await canal("outro");
+  const convite = (await a.pedir("POST", `/servers/${servidor.id}/invites`, ana.token, {})).corpo.invite as {
+    code: string;
+  };
+  assert.equal((await a.pedir("POST", "/invites/accept", bia.token, { code: convite.code })).status, 200);
+  const enviar = (conta: { token: string }, channelId: string, text: string, clientMessageId = crypto.randomUUID()) =>
+    a.pedir("POST", `/servers/${servidor.id}/channels/${channelId}/messages`, conta.token, { text, clientMessageId });
+  return { ana, bia, caio, S: servidor.id, geral, outro, enviar };
+}
+
+describe("tempo real: entrada na conexão", () => {
+  it("aceita só as três origens do app, sem consulta e sem subprotocolo", async () => {
+    await comServidor({}, async (a) => {
+      for (const origem of ["http://127.0.0.1:1420", "tauri://localhost", "http://tauri.localhost"]) {
+        assert.equal(await a.cliente(origem).aberto, true, origem);
+      }
+      const recusadas: [string | null, Record<string, unknown>, string][] = [
+        [null, {}, a.url],
+        ["null", {}, a.url],
+        ["http://localhost:1420", {}, a.url],
+        ["http://127.0.0.1:1420.exemplo.invalid", {}, a.url],
+        ["https://tauri.localhost", {}, a.url],
+        [ORIGEM, {}, `${a.url}?token=abc`],
+        [ORIGEM, {}, `${a.url}?`],
+        [ORIGEM, { protocols: ["bearer.abc"] }, a.url],
+      ];
+      for (const [origem, extras, caminho] of recusadas) {
+        assert.equal(await a.cliente(origem, extras, caminho).aberto, false, `${origem} ${caminho}`);
+      }
+      // A API HTTP continua igual.
+      const saude = await fetch(`${a.url.replace("ws:", "http:").replace("/ws", "/health")}`);
+      assert.equal(saude.status, 200);
+    });
+  });
+
+  it("autenticação: ausente, inválida, vencida, repetida, conta apagada e comandos antes dela", async () => {
+    const erros = mock.method(console, "error", () => {});
+    try {
+      await comServidor({ prazoAutenticacaoMs: 200 }, async (a) => {
+        const ana = await a.conta("ana_auth");
+        const vencido = a.app.jwt.sign({ sub: ana.id, iat: Math.floor(Date.now() / 1000) - 2000 });
+
+        assert.equal((await a.cliente().fechou()).code, WS_FECHAMENTO.AUTENTICACAO_DEMOROU);
+        const casos: [unknown, number][] = [
+          [{ type: "auth", token: "a.b.c" }, WS_FECHAMENTO.AUTENTICACAO_RECUSADA],
+          [{ type: "auth", token: vencido }, WS_FECHAMENTO.AUTENTICACAO_RECUSADA],
+          [{ type: "subscribe", serverId: ana.id, channelId: ana.id }, WS_FECHAMENTO.PROTOCOLO],
+          [{ type: "unsubscribe" }, WS_FECHAMENTO.PROTOCOLO],
+          [{ type: "auth", token: ana.token, extra: 1 }, WS_FECHAMENTO.PROTOCOLO],
+          [`{"type":"auth","token":`, WS_FECHAMENTO.PROTOCOLO],
+          [{ type: "message", text: "oi" }, WS_FECHAMENTO.PROTOCOLO],
+          [`{"type":"auth","token":"${"a".repeat(3000)}"}`, WS_FECHAMENTO.GRANDE_DEMAIS],
+        ];
+        for (const [comando, codigo] of casos) {
+          const c = a.cliente();
+          assert.ok(await c.aberto);
+          c.enviar(comando);
+          const fim = await c.fechou();
+          assert.equal(fim.code, codigo, JSON.stringify(comando).slice(0, 60));
+          assert.ok(!fim.reason.includes(ana.token) && !fim.reason.includes(vencido));
+          assert.deepEqual(c.eventos, [], "nada antes de autenticar");
+        }
+        // Quadro binário.
+        const binario = a.cliente();
+        assert.ok(await binario.aberto);
+        binario.ws.send(new Uint8Array([1, 2, 3]));
+        assert.equal((await binario.fechou()).code, WS_FECHAMENTO.FORMATO);
+
+        // Auth repetido depois de aceito.
+        const duas = a.cliente();
+        await duas.autenticar(ana.token);
+        duas.enviar({ type: "auth", token: ana.token });
+        assert.equal((await duas.fechou()).code, WS_FECHAMENTO.PROTOCOLO);
+
+        // Conta apagada: o token assinado continua bem formado, mas é recusado.
+        const banco = new DatabaseSync(a.caminhoBanco);
+        try {
+          banco.prepare("DELETE FROM users WHERE id = ?").run(ana.id);
+        } finally {
+          banco.close();
+        }
+        const apagada = a.cliente();
+        assert.ok(await apagada.aberto);
+        apagada.enviar({ type: "auth", token: ana.token });
+        assert.equal((await apagada.fechou()).code, WS_FECHAMENTO.AUTENTICACAO_RECUSADA);
+
+        const registros = erros.mock.calls.map((c) => String(c.arguments[0])).join("\n");
+        assert.ok(!registros.includes(ana.token) && !registros.includes(vencido), "nenhum token no terminal");
+      });
+    } finally {
+      erros.mock.restore();
+    }
+  });
+
+  it("limites de comandos, de conexões por conta e no total", async () => {
+    await comServidor(
+      { comandos: { maximo: 4, janelaMs: 10_000 }, conexoesPorConta: 2, conexoesTotais: 4 },
+      async (a) => {
+        const { ana, S, geral } = await comunidade(a);
+        const rapido = a.cliente();
+        await rapido.autenticar(ana.token);
+        for (let i = 0; i < 4; i++) rapido.enviar({ type: "subscribe", serverId: S, channelId: geral });
+        assert.equal((await rapido.fechou()).code, WS_FECHAMENTO.MUITOS_COMANDOS);
+
+        const um = a.cliente();
+        const dois = a.cliente();
+        await um.autenticar(ana.token);
+        await dois.autenticar(ana.token);
+        const tres = a.cliente();
+        assert.ok(await tres.aberto);
+        tres.enviar({ type: "auth", token: ana.token });
+        assert.equal((await tres.fechou()).code, WS_FECHAMENTO.MUITAS_CONEXOES);
+
+        // No total: duas abertas + duas sem auth enchem o limite de 4.
+        const x = a.cliente();
+        const y = a.cliente();
+        assert.ok((await x.aberto) && (await y.aberto));
+        assert.equal(await a.cliente().aberto, false, "a quinta é recusada no upgrade");
+      },
+    );
+  });
+});
+
+describe("tempo real: avisos", () => {
+  it("Ana envia, Bia e a outra janela da Ana recebem o aviso, Caio nada; o GET traz o conteúdo", async () => {
+    await comServidor({}, async (a) => {
+      const { ana, bia, caio, S, geral, enviar } = await comunidade(a);
+      const daBia = a.cliente();
+      await daBia.autenticar(bia.token);
+      await daBia.inscrever(S, geral);
+      const outraJanelaDaAna = a.cliente("http://127.0.0.1:1420");
+      await outraJanelaDaAna.autenticar(ana.token);
+      await outraJanelaDaAna.inscrever(S, geral);
+      const doCaio = a.cliente();
+      await doCaio.autenticar(caio.token);
+      doCaio.enviar({ type: "subscribe", serverId: S, channelId: geral });
+      assert.deepEqual(await doCaio.proximo(), {
+        type: "subscribe.error",
+        serverId: S,
+        channelId: geral,
+        error: "not-found",
+      });
+
+      const clientMessageId = crypto.randomUUID();
+      const envio = await enviar(ana, geral, "Oi, Bia! segredo fictício", clientMessageId);
+      assert.equal(envio.status, 201);
+      const messageId = (envio.corpo.message as { id: string }).id;
+      const aviso = { type: "message.created", serverId: S, channelId: geral, messageId };
+      assert.deepEqual(await daBia.proximo(), aviso);
+      assert.deepEqual(await outraJanelaDaAna.proximo(), aviso);
+      const lido = await a.pedir("GET", `/servers/${S}/channels/${geral}/messages`, bia.token);
+      assert.deepEqual(
+        (lido.corpo.messages as { id: string; text: string }[]).map((m) => [m.id, m.text]),
+        [[messageId, "Oi, Bia! segredo fictício"]],
+      );
+
+      // Repetição idempotente (200), conflito (409) e recusa (400): nenhum aviso.
+      assert.equal((await enviar(ana, geral, "Oi, Bia! segredo fictício", clientMessageId)).status, 200);
+      assert.equal((await enviar(ana, geral, "outro texto", clientMessageId)).status, 409);
+      assert.equal((await enviar(ana, geral, "   ")).status, 400);
+      assert.equal((await enviar(caio, geral, "intruso")).status, 404);
+      await daBia.nada();
+      await outraJanelaDaAna.nada();
+      await doCaio.nada();
+    });
+  });
+
+  it("dois canais: troca, A-B-A sem esperar, falha que remove a anterior e cancelamento", async () => {
+    await comServidor({}, async (a) => {
+      const { ana, bia, S, geral, outro, enviar } = await comunidade(a);
+      const c = a.cliente();
+      await c.autenticar(bia.token);
+      await c.inscrever(S, geral);
+      await c.inscrever(S, outro);
+      await enviar(ana, geral, "no geral");
+      await c.nada();
+      const noOutro = await enviar(ana, outro, "no outro");
+      assert.equal((await c.proximo()).messageId, (noOutro.corpo.message as { id: string }).id);
+
+      // A, B, A em sequência: as respostas vêm em ordem e só a última vale.
+      c.enviar({ type: "subscribe", serverId: S, channelId: geral });
+      c.enviar({ type: "subscribe", serverId: S, channelId: outro });
+      c.enviar({ type: "subscribe", serverId: S, channelId: geral });
+      assert.deepEqual(
+        [(await c.proximo()).channelId, (await c.proximo()).channelId, (await c.proximo()).channelId],
+        [geral, outro, geral],
+      );
+      await enviar(ana, outro, "ignorado");
+      const noGeral = await enviar(ana, geral, "vale");
+      assert.deepEqual(await c.proximo(), {
+        type: "message.created",
+        serverId: S,
+        channelId: geral,
+        messageId: (noGeral.corpo.message as { id: string }).id,
+      });
+      await c.nada();
+
+      // Uma inscrição que falha também tira a anterior. Não revela se o canal existe.
+      const inexistente = crypto.randomUUID();
+      c.enviar({ type: "subscribe", serverId: S, channelId: inexistente });
+      assert.deepEqual(await c.proximo(), {
+        type: "subscribe.error",
+        serverId: S,
+        channelId: inexistente,
+        error: "not-found",
+      });
+      c.enviar({ type: "subscribe", serverId: crypto.randomUUID(), channelId: geral });
+      assert.equal((await c.proximo()).type, "subscribe.error");
+      await enviar(ana, geral, "sem inscrição");
+      await c.nada();
+
+      await c.inscrever(S, geral);
+      c.enviar({ type: "unsubscribe" });
+      assert.deepEqual(await c.proximo(), { type: "unsubscribe.ok" });
+      await enviar(ana, geral, "depois de cancelar");
+      await c.nada();
+
+      // UUID inválido depois do auth: comando fora do formato fecha a conexão.
+      c.enviar({ type: "subscribe", serverId: "x", channelId: geral });
+      assert.equal((await c.fechou()).code, WS_FECHAMENTO.PROTOCOLO);
+
+      // Fechar com a consulta da inscrição ainda em andamento não deixa resto.
+      const apressado = a.cliente();
+      await apressado.autenticar(bia.token);
+      apressado.enviar({ type: "subscribe", serverId: S, channelId: geral });
+      apressado.ws.close();
+      await apressado.fechou();
+      await espera(100);
+      assert.equal(a.app.websocketServer.clients.size, 0);
+      await enviar(ana, geral, "ninguém inscrito");
+    });
+  });
+
+  it("comandos no mesmo ciclo respeitam a ordem e não deixam inscrição antiga", async () => {
+    await comServidor({}, async (a) => {
+      const { ana, bia, S, geral, enviar } = await comunidade(a);
+      const c = a.cliente();
+      await c.autenticar(bia.token);
+      const [socket] = a.app.websocketServer.clients;
+      // Simula dois quadros já disponíveis na mesma leitura do socket.
+      const receber = (comando: object) => socket.emit("message", Buffer.from(JSON.stringify(comando)), false);
+      const valido = { type: "subscribe", serverId: S, channelId: geral };
+      receber(valido);
+      receber({ type: "unsubscribe" });
+      assert.equal((await c.proximo()).type, "subscribe.ok");
+      assert.equal((await c.proximo()).type, "unsubscribe.ok");
+      assert.equal((await enviar(ana, geral, "após sair")).status, 201);
+      await c.nada();
+
+      receber(valido);
+      receber({ ...valido, channelId: crypto.randomUUID() });
+      assert.equal((await c.proximo()).type, "subscribe.ok");
+      assert.equal((await c.proximo()).type, "subscribe.error");
+      assert.equal((await enviar(ana, geral, "após recusa")).status, 201);
+      await c.nada();
+    });
+  });
+
+  it("o batimento encerra a inscrição sem vínculo mesmo em canal silencioso", async () => {
+    await comServidor({ intervaloPingMs: 150 }, async (a) => {
+      const { bia, S, geral } = await comunidade(a);
+      const c = a.cliente();
+      await c.autenticar(bia.token);
+      await c.inscrever(S, geral);
+      const banco = new DatabaseSync(a.caminhoBanco);
+      try {
+        banco.prepare("DELETE FROM server_members WHERE user_id = ?").run(bia.id);
+      } finally {
+        banco.close();
+      }
+      assert.deepEqual(await c.proximo(), { type: "subscription.ended", serverId: S, channelId: geral });
+      await c.nada();
+    });
+  });
+
+  it("perda de vínculo e conta apagada com a conexão aberta", async () => {
+    await comServidor({}, async (a) => {
+      const { ana, bia, S, geral, enviar } = await comunidade(a);
+      const c = a.cliente();
+      await c.autenticar(bia.token);
+      await c.inscrever(S, geral);
+      const banco = new DatabaseSync(a.caminhoBanco);
+      try {
+        banco.prepare("DELETE FROM server_members WHERE user_id = ?").run(bia.id);
+        await enviar(ana, geral, "a Bia não pode ver");
+        assert.deepEqual(await c.proximo(), { type: "subscription.ended", serverId: S, channelId: geral });
+        await enviar(ana, geral, "nem esta");
+        await c.nada();
+
+        // Outra conta, inscrita, apagada direto no banco: a próxima entrega fecha.
+        const dani = await a.conta("dani_ws");
+        banco.prepare("INSERT INTO server_members (server_id, user_id) VALUES (?, ?)").run(S, dani.id);
+        const d = a.cliente();
+        await d.autenticar(dani.token);
+        await d.inscrever(S, geral);
+        banco.prepare("DELETE FROM users WHERE id = ?").run(dani.id);
+        await enviar(ana, geral, "para ninguém");
+        assert.equal((await d.fechou()).code, WS_FECHAMENTO.SESSAO_ENCERRADA);
+        assert.deepEqual(d.eventos, []);
+      } finally {
+        banco.close();
+      }
+    });
+  });
+
+  it("o prazo do token fecha uma conexão ociosa, sem renovar", async () => {
+    await comServidor({}, async (a) => {
+      const ana = await a.conta("ana_prazo");
+      // Emitido há 898 s: faltam cerca de 2 s dos 900.
+      const curto = a.app.jwt.sign({ sub: ana.id, iat: Math.floor(Date.now() / 1000) - 898 });
+      const c = a.cliente();
+      await c.autenticar(curto);
+      const inicio = Date.now();
+      assert.equal((await c.fechou(5000)).code, WS_FECHAMENTO.SESSAO_ENCERRADA);
+      assert.ok(Date.now() - inicio < 4000);
+    });
+  });
+});
+
+describe("tempo real: falhas e encerramento", () => {
+  it("erro de banco na inscrição derruba só a conexão; o HTTP continua", async () => {
+    const erros = mock.method(console, "error", () => {});
+    try {
+      await comServidor({}, async (a) => {
+        const { bia, S, geral, enviar, ana } = await comunidade(a);
+        const c = a.cliente();
+        await c.autenticar(bia.token);
+        const banco = new DatabaseSync(a.caminhoBanco);
+        try {
+          banco.exec("ALTER TABLE server_members RENAME TO membros_fora");
+          c.enviar({ type: "subscribe", serverId: S, channelId: geral });
+          assert.equal((await c.fechou()).code, 1006);
+          banco.exec("ALTER TABLE membros_fora RENAME TO server_members");
+        } finally {
+          banco.close();
+        }
+        assert.equal((await enviar(ana, geral, "segue funcionando")).status, 201);
+        const registros = erros.mock.calls.map((x) => String(x.arguments[0])).join("\n");
+        assert.match(registros, /Erro na conexão de tempo real/);
+        assert.ok(!registros.includes(bia.token) && !registros.includes("server_members"));
+      });
+    } finally {
+      erros.mock.restore();
+    }
+  });
+
+  it("cliente lento e falha de entrega não viram erro no POST", async () => {
+    await comServidor({ filaMaximaBytes: 1024 }, async (a) => {
+      const { ana, bia, S, geral, enviar } = await comunidade(a);
+      const lento = a.cliente();
+      await lento.autenticar(bia.token);
+      await lento.inscrever(S, geral);
+      const quebrado = a.cliente();
+      await quebrado.autenticar(ana.token);
+      await quebrado.inscrever(S, geral);
+      const normal = a.cliente();
+      await normal.autenticar(bia.token);
+      await normal.inscrever(S, geral);
+      const [doLento, doQuebrado] = [...a.app.websocketServer.clients];
+      Object.defineProperty(doLento, "bufferedAmount", { value: 5000 });
+      doQuebrado.send = () => {
+        throw new Error("falha simulada");
+      };
+      const envio = await enviar(ana, geral, "para todos");
+      assert.equal(envio.status, 201);
+      assert.equal((await normal.proximo()).type, "message.created");
+      assert.equal((await lento.fechou()).code, WS_FECHAMENTO.CLIENTE_LENTO);
+      assert.equal((await quebrado.fechou()).code, 1006);
+      // O servidor solta o socket ao concluir o fechamento, logo depois do cliente.
+      await espera(100);
+      assert.equal(a.app.websocketServer.clients.size, 1);
+    });
+  });
+
+  it("ping sem pong derruba a conexão; quem responde continua", async () => {
+    await comServidor({ intervaloPingMs: 100 }, async (a) => {
+      const ana = await a.conta("ana_ping");
+      const mudo = a.cliente();
+      await mudo.autenticar(ana.token);
+      const vivo = a.cliente();
+      await vivo.autenticar(ana.token);
+      const [doMudo] = [...a.app.websocketServer.clients];
+      // Sem ping de verdade, o cliente nunca responde: simula a rede caída.
+      doMudo.ping = () => {};
+      assert.equal((await mudo.fechou(2000)).code, 1006);
+      await espera(350);
+      assert.equal(vivo.ws.readyState, WebSocket.OPEN);
+    });
+  });
+
+  it("app.close() fecha as conexões abertas com 1001 e não deixa nada pendurado", async () => {
+    const pasta = await criarPastaTemporaria();
+    const app = await construirApp({ caminhoBanco: pasta.caminhoBanco, tempoReal: { prazoAutenticacaoMs: 60_000 } });
+    try {
+      await app.listen({ host: "127.0.0.1", port: 0 });
+      const { port } = app.server.address() as AddressInfo;
+      const r = await cadastrar(app, { username: "ana_fim", password: SENHA_FICTICIA });
+      const token = emitirToken(app, (r.json() as { user: { id: string } }).user.id);
+      const autenticado = new Cliente(`ws://127.0.0.1:${port}/ws`);
+      await autenticado.autenticar(token);
+      const semAuth = new Cliente(`ws://127.0.0.1:${port}/ws`);
+      assert.ok(await semAuth.aberto);
+      const inicio = Date.now();
+      await app.close();
+      assert.ok(Date.now() - inicio < 2000, "fecha rápido mesmo com sockets abertos");
+      assert.equal((await autenticado.fechou()).code, WS_FECHAMENTO.SERVIDOR_SAINDO);
+      assert.equal((await semAuth.fechou()).code, WS_FECHAMENTO.SERVIDOR_SAINDO);
+      assert.equal(app.websocketServer.clients.size, 0);
+    } finally {
+      await app.close();
+      await pasta.remover();
+    }
+  });
+});

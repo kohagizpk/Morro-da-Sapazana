@@ -1,0 +1,363 @@
+// Avisos em tempo real (1.3.4a): WebSocket em /ws, na mesma porta da API.
+//
+// - Só avisa que uma mensagem nova foi gravada ({ type: "message.created",
+//   serverId, channelId, messageId }). Texto, autor e ordem vêm do GET.
+// - Upgrade só das origens exatas do app, sem consulta na URL e sem
+//   subprotocolo. Token só no primeiro quadro (auth), uma vez, em até 5 s.
+//   Depois da verificação fica só o id da conta e o fim do prazo: o token bruto
+//   é descartado. A conexão fecha quando o prazo acaba, mesmo ociosa.
+// - Uma inscrição por conexão, com vínculo conferido no SQLite. Antes de cada
+//   entrega o acesso é conferido de novo.
+// - Comandos de cada conexão são tratados em ordem (uma fila de promessas).
+// - Limites: tamanho do quadro, conexões no total e por conta, comandos por
+//   janela e fila de envio. Ping a cada 25 s; sem pong, a conexão cai.
+// - Nada de texto, token ou corpo no terminal.
+//
+// Limitação: um único processo. As inscrições ficam na memória; com mais de
+// uma instância seria preciso um canal entre elas. Sem garantia de entrega
+// durante desconexões: o cliente relê o histórico ao reconectar.
+import websocket from "@fastify/websocket";
+import {
+  type EventoWs,
+  lerComandoWs,
+  WS_CAMINHO,
+  WS_FECHAMENTO,
+  WS_INTERVALO_PING_MS,
+  WS_PRAZO_AUTENTICACAO_MS,
+  WS_QUADRO_MAXIMO_BYTES,
+} from "@sapazana/shared";
+import { sql } from "drizzle-orm";
+import type { FastifyInstance } from "fastify";
+import type { WebSocket } from "ws";
+import { sessaoDoToken } from "./auth/token.ts";
+import { ORIGENS_DO_APP } from "./cors.ts";
+import type { Banco } from "./db/banco.ts";
+
+export interface OpcoesTempoReal {
+  prazoAutenticacaoMs: number;
+  intervaloPingMs: number;
+  // Bytes ainda não enviados ao cliente. Acima disso, a conexão é encerrada.
+  filaMaximaBytes: number;
+  comandos: { maximo: number; janelaMs: number };
+  conexoesPorConta: number;
+  conexoesTotais: number;
+}
+
+export const TEMPO_REAL_PADRAO: OpcoesTempoReal = {
+  prazoAutenticacaoMs: WS_PRAZO_AUTENTICACAO_MS,
+  intervaloPingMs: WS_INTERVALO_PING_MS,
+  filaMaximaBytes: 64 * 1024,
+  comandos: { maximo: 20, janelaMs: 10_000 },
+  conexoesPorConta: 5,
+  conexoesTotais: 200,
+};
+
+export interface AvisoMensagem {
+  serverId: string;
+  channelId: string;
+  messageId: string;
+}
+
+interface Conexao {
+  socket: WebSocket;
+  conta: string | null;
+  // Fim do prazo do token, em ms.
+  expiraEm: number;
+  inscricao: { serverId: string; channelId: string } | null;
+  // Comandos e entregas em ordem.
+  fila: Promise<void>;
+  comandos: number[];
+  vivo: boolean;
+  fechada: boolean;
+  temporizador: ReturnType<typeof setTimeout> | null;
+}
+
+const chave = (serverId: string, channelId: string) => `${serverId}/${channelId}`;
+
+// Registra o plugin e /ws. Devolve avisar(), chamado depois de uma gravação nova.
+export async function registrarTempoReal(
+  app: FastifyInstance,
+  db: Banco,
+  opcoes: OpcoesTempoReal,
+): Promise<(aviso: AvisoMensagem) => void> {
+  const conexoes = new Set<Conexao>();
+  const porCanal = new Map<string, Set<Conexao>>();
+
+  await app.register(websocket, {
+    options: { maxPayload: WS_QUADRO_MAXIMO_BYTES },
+    // Encerramento: avisa os clientes com 1001 e fecha o servidor WebSocket.
+    preClose: async () => {
+      for (const conexao of conexoes) fechar(conexao, WS_FECHAMENTO.SERVIDOR_SAINDO, "Servidor encerrando.");
+      await new Promise<void>((resolver) => app.websocketServer.close(() => resolver()));
+    },
+    // Erro depois do upgrade: só o tipo, sem mensagem.
+    errorHandler: (erro, socket) => {
+      console.error(`Erro na conexão de tempo real (${erro.name}).`);
+      socket.terminate();
+    },
+  });
+
+  // Um temporizador só para todas as conexões: ping, pong, conta e acesso ao canal.
+  const batimento = setInterval(() => {
+    for (const conexao of conexoes) {
+      if (!conexao.vivo) {
+        encerrar(conexao);
+        continue;
+      }
+      conexao.vivo = false;
+      try {
+        conexao.socket.ping();
+      } catch {
+        encerrar(conexao);
+      }
+      const conta = conexao.conta;
+      if (conta) {
+        enfileirar(conexao, async () => {
+          if (!(await contaExiste(conta))) {
+            fechar(conexao, WS_FECHAMENTO.SESSAO_ENCERRADA, "Sessão encerrada.");
+            return;
+          }
+          const atual = conexao.inscricao;
+          if (atual && !(await participa(conta, atual.serverId, atual.channelId)) && conexao.inscricao === atual) {
+            desinscrever(conexao);
+            enviar(conexao, { type: "subscription.ended", ...atual });
+          }
+        });
+      }
+    }
+  }, opcoes.intervaloPingMs);
+  batimento.unref();
+  app.addHook("onClose", async () => {
+    clearInterval(batimento);
+    for (const conexao of conexoes) encerrar(conexao);
+  });
+
+  async function contaExiste(conta: string): Promise<boolean> {
+    const [existe] = (await db.get(sql`SELECT EXISTS (SELECT 1 FROM users WHERE id = ${conta})`)) as [number];
+    return existe === 1;
+  }
+
+  async function participa(conta: string, serverId: string, channelId: string): Promise<boolean> {
+    const [ok] = (await db.get(sql`SELECT EXISTS (
+      SELECT 1 FROM server_channels c JOIN server_members sm ON sm.server_id = c.server_id
+      WHERE c.id = ${channelId} AND c.server_id = ${serverId} AND sm.user_id = ${conta})`)) as [number];
+    return ok === 1;
+  }
+
+  // Origem exata, caminho sem consulta e nenhum subprotocolo, antes do upgrade.
+  app.get(
+    WS_CAMINHO,
+    {
+      websocket: true,
+      onRequest: async (requisicao, resposta) => {
+        const origem = requisicao.headers.origin;
+        if (origem === undefined || !(ORIGENS_DO_APP as readonly string[]).includes(origem)) {
+          return resposta.code(403).send({ erro: "Origem não permitida." });
+        }
+        if (requisicao.raw.url !== WS_CAMINHO || requisicao.headers["sec-websocket-protocol"] !== undefined) {
+          return resposta.code(400).send({ erro: "Requisição inválida." });
+        }
+        if (conexoes.size >= opcoes.conexoesTotais) {
+          return resposta.code(503).send({ erro: "Muitas conexões. Tente mais tarde." });
+        }
+      },
+    },
+    (socket) => {
+      const conexao: Conexao = {
+        socket,
+        conta: null,
+        expiraEm: 0,
+        inscricao: null,
+        fila: Promise.resolve(),
+        comandos: [],
+        vivo: true,
+        fechada: false,
+        temporizador: null,
+      };
+      conexoes.add(conexao);
+      conexao.temporizador = setTimeout(() => {
+        if (!conexao.conta) fechar(conexao, WS_FECHAMENTO.AUTENTICACAO_DEMOROU, "Autenticação demorou.");
+      }, opcoes.prazoAutenticacaoMs);
+
+      socket.on("pong", () => {
+        conexao.vivo = true;
+      });
+      socket.on("close", () => limpar(conexao));
+      socket.on("error", () => encerrar(conexao));
+      socket.on("message", (dados, binario) => {
+        if (conexao.fechada) return;
+        if (binario) {
+          fechar(conexao, WS_FECHAMENTO.FORMATO, "Envie texto JSON.");
+          return;
+        }
+        const agora = Date.now();
+        conexao.comandos = conexao.comandos.filter((t) => agora - t < opcoes.comandos.janelaMs);
+        conexao.comandos.push(agora);
+        if (conexao.comandos.length > opcoes.comandos.maximo) {
+          fechar(conexao, WS_FECHAMENTO.MUITOS_COMANDOS, "Comandos demais.");
+          return;
+        }
+        const comando = lerComandoWs(dados.toString());
+        if (comando === null || (conexao.conta === null) !== (comando.type === "auth")) {
+          // Formato errado, comando antes do auth ou auth repetido.
+          fechar(conexao, WS_FECHAMENTO.PROTOCOLO, "Comando inválido.");
+          return;
+        }
+        if (comando.type === "auth") {
+          autenticar(conexao, comando.token);
+          return;
+        }
+        // Cancela já a entrega antiga. A fila também remove inscrições ainda pendentes.
+        desinscrever(conexao);
+        enfileirar(conexao, async () => {
+          desinscrever(conexao);
+          if (comando.type === "unsubscribe") {
+            enviar(conexao, { type: "unsubscribe.ok" });
+            return;
+          }
+          const { serverId, channelId } = comando;
+          const conta = conexao.conta as string;
+          const permitido = await participa(conta, serverId, channelId);
+          if (conexao.fechada) return;
+          if (!permitido) {
+            enviar(conexao, { type: "subscribe.error", serverId, channelId, error: "not-found" });
+            return;
+          }
+          conexao.inscricao = { serverId, channelId };
+          const id = chave(serverId, channelId);
+          if (!porCanal.has(id)) porCanal.set(id, new Set());
+          porCanal.get(id)?.add(conexao);
+          enviar(conexao, { type: "subscribe.ok", serverId, channelId });
+        });
+      });
+    },
+  );
+
+  function autenticar(conexao: Conexao, token: string): void {
+    // Marca já: um segundo auth, mesmo antes da consulta, é recusado.
+    conexao.conta = "";
+    const sessao = sessaoDoToken(app, token);
+    enfileirar(conexao, async () => {
+      if (sessao === null || !(await contaExiste(sessao.id))) {
+        fechar(conexao, WS_FECHAMENTO.AUTENTICACAO_RECUSADA, "Sessão inválida ou expirada.");
+        return;
+      }
+      if (conexao.fechada) return;
+      const daConta = [...conexoes].filter((c) => c.conta === sessao.id).length;
+      if (daConta >= opcoes.conexoesPorConta) {
+        fechar(conexao, WS_FECHAMENTO.MUITAS_CONEXOES, "Conexões demais nesta conta.");
+        return;
+      }
+      conexao.conta = sessao.id;
+      conexao.expiraEm = sessao.exp * 1000;
+      if (conexao.temporizador !== null) clearTimeout(conexao.temporizador);
+      // Fecha no fim do prazo do token, mesmo sem tráfego. Não renova.
+      conexao.temporizador = setTimeout(
+        () => fechar(conexao, WS_FECHAMENTO.SESSAO_ENCERRADA, "Sessão encerrada."),
+        Math.max(0, conexao.expiraEm - Date.now()),
+      );
+      enviar(conexao, { type: "auth.ok" });
+    });
+  }
+
+  function desinscrever(conexao: Conexao): void {
+    const atual = conexao.inscricao;
+    if (atual === null) return;
+    const id = chave(atual.serverId, atual.channelId);
+    const lista = porCanal.get(id);
+    lista?.delete(conexao);
+    if (lista?.size === 0) porCanal.delete(id);
+    conexao.inscricao = null;
+  }
+
+  function enfileirar(conexao: Conexao, tarefa: () => Promise<void>): void {
+    conexao.fila = conexao.fila
+      .then(() => (conexao.fechada ? undefined : tarefa()))
+      .catch((erro: unknown) => {
+        // Falha de banco ou de envio: a conexão cai, sem detalhes no terminal.
+        console.error(`Erro na conexão de tempo real (${erro instanceof Error ? erro.name : "desconhecido"}).`);
+        encerrar(conexao);
+      });
+  }
+
+  function enviar(conexao: Conexao, evento: EventoWs): void {
+    if (conexao.fechada || conexao.socket.readyState !== conexao.socket.OPEN) return;
+    if (Date.now() >= conexao.expiraEm) {
+      fechar(conexao, WS_FECHAMENTO.SESSAO_ENCERRADA, "Sessão encerrada.");
+      return;
+    }
+    const texto = JSON.stringify(evento);
+    if (conexao.socket.bufferedAmount + Buffer.byteLength(texto) > opcoes.filaMaximaBytes) {
+      fechar(conexao, WS_FECHAMENTO.CLIENTE_LENTO, "Cliente lento.");
+      return;
+    }
+    try {
+      conexao.socket.send(texto, (erro) => {
+        if (erro) encerrar(conexao);
+      });
+    } catch {
+      encerrar(conexao);
+    }
+  }
+
+  // Fecha com código e motivo (o cliente recebe o quadro de fechamento).
+  function fechar(conexao: Conexao, codigo: number, motivo: string): void {
+    if (conexao.fechada) return;
+    limpar(conexao);
+    try {
+      conexao.socket.close(codigo, motivo);
+    } catch {
+      conexao.socket.terminate();
+    }
+    // Sem resposta ao fechamento em 1 s: corta.
+    setTimeout(() => conexao.socket.terminate(), 1000).unref();
+  }
+
+  // Corta sem quadro de fechamento (sem pong, erro de socket ou de entrega).
+  function encerrar(conexao: Conexao): void {
+    limpar(conexao);
+    conexao.socket.terminate();
+  }
+
+  function limpar(conexao: Conexao): void {
+    if (conexao.fechada) return;
+    conexao.fechada = true;
+    desinscrever(conexao);
+    conexoes.delete(conexao);
+    if (conexao.temporizador !== null) clearTimeout(conexao.temporizador);
+    conexao.temporizador = null;
+  }
+
+  // Depois de uma gravação nova. Nunca lança: o POST já foi confirmado.
+  return (aviso) => {
+    try {
+      const inscritos = porCanal.get(chave(aviso.serverId, aviso.channelId));
+      if (inscritos === undefined) return;
+      for (const conexao of inscritos) {
+        enfileirar(conexao, async () => {
+          const conta = conexao.conta as string;
+          if (Date.now() >= conexao.expiraEm) {
+            fechar(conexao, WS_FECHAMENTO.SESSAO_ENCERRADA, "Sessão encerrada.");
+            return;
+          }
+          const permitido = await participa(conta, aviso.serverId, aviso.channelId);
+          if (conexao.fechada) return;
+          const atual = conexao.inscricao;
+          if (atual === null || atual.serverId !== aviso.serverId || atual.channelId !== aviso.channelId) return;
+          if (!permitido) {
+            desinscrever(conexao);
+            if (!(await contaExiste(conta))) {
+              fechar(conexao, WS_FECHAMENTO.SESSAO_ENCERRADA, "Sessão encerrada.");
+              return;
+            }
+            enviar(conexao, { type: "subscription.ended", serverId: aviso.serverId, channelId: aviso.channelId });
+            return;
+          }
+          enviar(conexao, { type: "message.created", ...aviso });
+        });
+      }
+    } catch {
+      console.error("Falha ao preparar avisos de tempo real.");
+    }
+  };
+}

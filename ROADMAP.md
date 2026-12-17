@@ -52,7 +52,7 @@ O MVP deve permitir conversar com amigos e compartilhar a tela com áudio sem re
     - [x] **1.3.3a** [Gravar e consultar mensagens na API](docs/TESTE_1_3_3A.md).
     - [x] **1.3.3b** [Enviar mensagens e navegar pelo histórico no desktop](docs/TESTE_1_3_3B.md).
   - [ ] **1.3.4** Entregar mensagens em tempo real por WebSocket autenticado.
-    - [ ] **1.3.4a** Autenticar conexões no servidor e notificar os inscritos no canal após gravar uma mensagem.
+    - [x] **1.3.4a** [Autenticar conexões no servidor e notificar os inscritos no canal após gravar uma mensagem](docs/TESTE_1_3_4A.md).
     - [ ] **1.3.4b** Conectar o desktop e atualizar a conversa aberta automaticamente, preservando a leitura e o rascunho.
   - [ ] **1.3.5** Testar reconexão, recuperação de mensagens, permissões e isolamento entre canais e contas.
 - [ ] **1.4** Mensagens diretas, amigos e presença.

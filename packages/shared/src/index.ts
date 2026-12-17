@@ -236,3 +236,91 @@ export function problemaNoTextoDaMensagem(texto: string): ProblemaTextoMensagem 
   if (tamanhoDaMensagem(texto) > MENSAGEM_MAXIMO) return "tamanho";
   return null;
 }
+
+// ── Avisos em tempo real (1.3.4a) ───────────────────────────────────────────
+// WebSocket em /ws, na mesma porta da API. Só avisa que algo mudou: o conteúdo,
+// a ordem e as permissões continuam vindo do GET .../messages.
+//
+// Fluxo: conectar → { type: "auth", token } (uma vez, em até 5 s) → "auth.ok"
+// → { type: "subscribe", serverId, channelId } → "subscribe.ok" → avisos
+// "message.created" daquele canal. Uma inscrição por conexão; trocar remove a
+// anterior, mesmo se a nova falhar. Nada de chat pelo socket.
+
+export const WS_CAMINHO = "/ws";
+// Maior quadro aceito do cliente. Um JWT tem cerca de 300 bytes.
+export const WS_QUADRO_MAXIMO_BYTES = 2048;
+export const WS_PRAZO_AUTENTICACAO_MS = 5_000;
+export const WS_INTERVALO_PING_MS = 25_000;
+
+export type ComandoWs =
+  | { type: "auth"; token: string }
+  | { type: "subscribe"; serverId: string; channelId: string }
+  | { type: "unsubscribe" };
+
+export type EventoWs =
+  | { type: "auth.ok" }
+  | { type: "subscribe.ok"; serverId: string; channelId: string }
+  // Mesmo erro para canal inexistente, de outro servidor ou sem acesso.
+  | { type: "subscribe.error"; serverId: string; channelId: string; error: "not-found" }
+  | { type: "unsubscribe.ok" }
+  // A conta perdeu o acesso ao canal inscrito: nada mais será enviado dele.
+  | { type: "subscription.ended"; serverId: string; channelId: string }
+  // Só o identificador: leia o conteúdo pelo GET .../messages.
+  | { type: "message.created"; serverId: string; channelId: string; messageId: string };
+
+// Códigos de fechamento. 1xxx são do protocolo; 4xxx são deste app.
+export const WS_FECHAMENTO = {
+  // Servidor encerrando (Ctrl+C, SIGTERM, atualização).
+  SERVIDOR_SAINDO: 1001,
+  // Quadro binário.
+  FORMATO: 1003,
+  // Comando inválido, antes da autenticação ou autenticação repetida.
+  PROTOCOLO: 1008,
+  // Quadro maior que WS_QUADRO_MAXIMO_BYTES.
+  GRANDE_DEMAIS: 1009,
+  // Token inválido, vencido ou de conta inexistente. Entre de novo.
+  AUTENTICACAO_RECUSADA: 4001,
+  // Nenhum auth em WS_PRAZO_AUTENTICACAO_MS.
+  AUTENTICACAO_DEMOROU: 4002,
+  // O prazo do token acabou ou a conta foi apagada com a conexão aberta.
+  SESSAO_ENCERRADA: 4003,
+  // A fila de envio do cliente cresceu demais (cliente lento) ou a entrega falhou.
+  CLIENTE_LENTO: 4008,
+  // Comandos demais em pouco tempo.
+  MUITOS_COMANDOS: 4029,
+  // Conexões abertas demais para a mesma conta.
+  MUITAS_CONEXOES: 4030,
+} as const;
+
+const SO_CHAVES = (valor: Record<string, unknown>, chaves: string[]) =>
+  Object.keys(valor).length === chaves.length && chaves.every((chave) => Object.hasOwn(valor, chave));
+
+// Lê um quadro de texto do cliente. null: qualquer desvio do formato exato.
+export function lerComandoWs(texto: string): ComandoWs | null {
+  let valor: unknown;
+  try {
+    valor = JSON.parse(texto);
+  } catch {
+    return null;
+  }
+  if (typeof valor !== "object" || valor === null || Array.isArray(valor)) return null;
+  const objeto = valor as Record<string, unknown>;
+  switch (objeto.type) {
+    case "auth":
+      // Tamanho e caracteres de um JWT: o servidor confere a assinatura depois.
+      if (!SO_CHAVES(objeto, ["type", "token"]) || typeof objeto.token !== "string") return null;
+      if (!/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(objeto.token) || objeto.token.length > 1024) return null;
+      return { type: "auth", token: objeto.token };
+    case "subscribe": {
+      const { serverId, channelId } = objeto;
+      if (!SO_CHAVES(objeto, ["type", "serverId", "channelId"])) return null;
+      if (typeof serverId !== "string" || !FORMATO_UUID.test(serverId)) return null;
+      if (typeof channelId !== "string" || !FORMATO_UUID.test(channelId)) return null;
+      return { type: "subscribe", serverId, channelId };
+    }
+    case "unsubscribe":
+      return SO_CHAVES(objeto, ["type"]) ? { type: "unsubscribe" } : null;
+    default:
+      return null;
+  }
+}

@@ -50,7 +50,12 @@ export function idDaSessao(app: FastifyInstance, autorizacao: string | undefined
   if (token === undefined) {
     return null;
   }
+  return sessaoDoToken(app, token)?.id ?? null;
+}
 
+// Mesmas conferências, com o token puro (WebSocket). Devolve também o fim do
+// prazo (exp, em segundos), que a conexão respeita sem renovar.
+export function sessaoDoToken(app: FastifyInstance, token: string): { id: string; exp: number } | null {
   let claims: Record<string, unknown>;
   try {
     // Confere assinatura, algoritmo, iss, aud, exp, nbf e claims obrigatórias.
@@ -74,5 +79,5 @@ export function idDaSessao(app: FastifyInstance, autorizacao: string | undefined
   if ((exp as number) - (iat as number) !== DURACAO_TOKEN_SEGUNDOS) {
     return null; // validade diferente da que este servidor emite
   }
-  return sub;
+  return { id: sub, exp: exp as number };
 }

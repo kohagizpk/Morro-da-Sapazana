@@ -15,6 +15,7 @@ import { registrarJwt, TAMANHO_MINIMO_CHAVE } from "./auth/token.ts";
 import { registrarRotasConvites } from "./convites.ts";
 import { registrarRotasMensagens } from "./mensagens.ts";
 import { registrarCors } from "./cors.ts";
+import { type OpcoesTempoReal, registrarTempoReal, TEMPO_REAL_PADRAO } from "./tempoReal.ts";
 import { abrirBanco } from "./db/banco.ts";
 import { registrarRotasServidores } from "./servidores.ts";
 
@@ -36,6 +37,8 @@ export interface OpcoesApp {
   limiteEnvioMensagens?: LimiteTentativas;
   // Relógio em ms usado na validade dos convites e na retenção das mensagens. Só os testes informam.
   agora?: () => number;
+  // Prazos e limites do WebSocket (/ws). Só os testes informam.
+  tempoReal?: Partial<OpcoesTempoReal>;
 }
 
 const LIMITE_CADASTRO_PADRAO: LimiteTentativas = { maximo: 10, janelaMs: 15 * 60 * 1000 };
@@ -50,7 +53,8 @@ const LIMITE_ENVIO_MENSAGENS_PADRAO: LimiteTentativas = { maximo: 30, janelaMs: 
 export const PRAZO_REQUISICAO_MS = 30_000;
 // connectionTimeout: tempo máximo de inatividade do socket durante uma
 // requisição. Entre requisições, quem manda é o keepAliveTimeout (72 s do Fastify).
-// Proxy e conexões persistentes (WebSocket) serão reavaliados na 1.3 e na 1.5.
+// Proxy e conexões persistentes serão reavaliados na 1.5. O WebSocket (1.3.4a)
+// tem ping próprio a cada 25 s, abaixo deste prazo.
 export const PRAZO_CONEXAO_MS = 60_000;
 
 const ERROS_DE_JSON = new Set([
@@ -139,6 +143,9 @@ export async function construirApp(opcoes: OpcoesApp): Promise<FastifyInstance> 
 
     await registrarJwt(app, chaveJwt);
 
+    // Antes das rotas, como pede o @fastify/websocket.
+    const avisar = await registrarTempoReal(app, conexao.db, { ...TEMPO_REAL_PADRAO, ...opcoes.tempoReal });
+
     // Gerado uma vez por instância, para o login de nomes inexistentes.
     const hashFicticio = await gerarHashFicticio();
 
@@ -168,6 +175,7 @@ export async function construirApp(opcoes: OpcoesApp): Promise<FastifyInstance> 
       db: conexao.db,
       agora: opcoes.agora ?? Date.now,
       limiteEnvio: opcoes.limiteEnvioMensagens ?? LIMITE_ENVIO_MENSAGENS_PADRAO,
+      aoGravar: avisar,
     });
 
     await app.ready();
