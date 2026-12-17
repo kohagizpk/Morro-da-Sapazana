@@ -1,0 +1,103 @@
+# Verificações automáticas (1.2.6). Só lê o repositório: sem segredos, sem
+# publicação de builds e sem permissão de escrita.
+name: Verificações
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# Um novo push no mesmo ramo cancela a execução anterior, que ficou obsoleta.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verificar:
+    name: ${{ matrix.sistema }}
+    strategy:
+      # Linux e Windows terminam de forma independente: a falha de um não cancela o outro.
+      fail-fast: false
+      matrix:
+        sistema: [ubuntu-24.04, windows-2025]
+    runs-on: ${{ matrix.sistema }}
+    timeout-minutes: 60
+    env:
+      CARGO_TERM_COLOR: always
+    steps:
+      - name: Baixar o código
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Node da versão do .nvmrc
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+
+      - name: Rust estável com rustfmt e Clippy
+        run: |
+          rustup toolchain install stable --profile minimal --component rustfmt,clippy
+          rustup default stable
+
+      # Só o que o Tauri deste projeto compila no Linux (conferido no Cargo.lock):
+      # WebKitGTK 4.1 (com GTK 3, libsoup 3 e JavaScriptCore) e D-Bus.
+      - name: Bibliotecas do Tauri (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential pkg-config libwebkit2gtk-4.1-dev libdbus-1-dev
+
+      - name: Versões
+        run: |
+          node --version
+          npm --version
+          rustc --version
+          cargo clippy --version
+
+      # --ignore-scripts: o mesmo efeito do npm 12 usado no desenvolvimento, que
+      # bloqueia scripts de instalação não aprovados. Nenhum script é liberado.
+      - name: npm ci
+        id: instalar
+        run: npm ci --ignore-scripts
+
+      - name: Tipos (npm run typecheck)
+        if: ${{ !cancelled() && steps.instalar.outcome == 'success' }}
+        run: npm run typecheck
+
+      - name: Clippy (npm run rust:clippy)
+        if: ${{ !cancelled() && steps.instalar.outcome == 'success' }}
+        run: npm run rust:clippy
+
+      - name: Testes do servidor (npm run test:server)
+        if: ${{ !cancelled() && steps.instalar.outcome == 'success' }}
+        run: npm run test:server
+
+      - name: Testes do desktop (npm run test:desktop)
+        if: ${{ !cancelled() && steps.instalar.outcome == 'success' }}
+        run: npm run test:desktop
+
+      - name: Compilação (npm run build)
+        if: ${{ !cancelled() && steps.instalar.outcome == 'success' }}
+        run: npm run build
+
+      # Relatório da dívida antiga de estilo: mostra os problemas sem bloquear.
+      # Roda só no Linux para não contar finais de linha do Windows como diferença.
+      - name: Relatório · Biome lint (não bloqueia)
+        if: ${{ !cancelled() && steps.instalar.outcome == 'success' && runner.os == 'Linux' }}
+        continue-on-error: true
+        run: npm run lint
+
+      - name: Relatório · Biome formatação (não bloqueia)
+        if: ${{ !cancelled() && steps.instalar.outcome == 'success' && runner.os == 'Linux' }}
+        continue-on-error: true
+        run: npm run format:check
+
+      - name: Relatório · rustfmt (não bloqueia)
+        if: ${{ !cancelled() && runner.os == 'Linux' }}
+        continue-on-error: true
+        run: npm run rust:fmt

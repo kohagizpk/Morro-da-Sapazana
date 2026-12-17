@@ -15,6 +15,13 @@
     "build": "npm run build -w @sapazana/desktop -w @sapazana/server",
     "dev:server": "npm run dev -w @sapazana/server",
     "test:server": "npm run test -w @sapazana/server",
-    "test:desktop": "npm run test -w @sapazana/desktop"
+    "test:desktop": "npm run test -w @sapazana/desktop",
+    "lint": "biome lint",
+    "format:check": "biome format",
+    "rust:fmt": "cargo fmt --manifest-path apps/desktop/src-tauri/Cargo.toml --check",
+    "rust:clippy": "cargo clippy --manifest-path apps/desktop/src-tauri/Cargo.toml --locked --all-targets"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.11"
   }
 }

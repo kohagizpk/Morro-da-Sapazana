@@ -1,0 +1,30 @@
+{
+  "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
+  "files": {
+    "includes": [
+      "apps/server/src/**",
+      "apps/server/test/**",
+      "apps/server/drizzle.config.ts",
+      "apps/desktop/src/**",
+      "apps/desktop/test/**",
+      "apps/desktop/vite.config.ts",
+      "packages/shared/src/**",
+      "docs/**/*.mjs",
+      "!**/*.css",
+      "!**/*.json"
+    ]
+  },
+  "formatter": {
+    "indentStyle": "space",
+    "indentWidth": 2,
+    "lineWidth": 120
+  },
+  "linter": {
+    "rules": {
+      "preset": "recommended"
+    }
+  },
+  "assist": {
+    "enabled": false
+  }
+}

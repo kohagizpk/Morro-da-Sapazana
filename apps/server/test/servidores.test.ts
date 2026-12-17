@@ -258,9 +258,13 @@ describe("POST e GET /servers", () => {
       criados.push(servidor);
     }
     assert.equal(new Set(criados.map((s) => s.id)).size, casos.length);
+    // Mesma regra da API: createdAt e, no empate (mesmo milissegundo), o id.
+    const esperados = [...criados].sort((a, b) =>
+      a.createdAt === b.createdAt ? (a.id < b.id ? -1 : 1) : a.createdAt < b.createdAt ? -1 : 1,
+    );
     assert.deepEqual(
-      (await lista(app, dona.bearer)).map((s) => s.name),
-      casos.map(([, gravado]) => gravado),
+      (await lista(app, dona.bearer)).map((s) => [s.id, s.name]),
+      esperados.map((s) => [s.id, s.name]),
     );
   });
 

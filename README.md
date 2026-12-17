@@ -34,7 +34,7 @@ Na pasta raiz do projeto (onde fica este README):
 npm ci
 ```
 
-Use `npm ci`, que instala exatamente as versões do `package-lock.json`. Não copie `node_modules` ou `target` de um sistema para outro: instale de novo em cada sistema.
+Use `npm ci`, que instala exatamente as versões do `package-lock.json`. Se o npm avisar que bloqueou scripts de instalação (argon2, esbuild), isso é esperado: o projeto funciona sem eles e não é preciso aprová-los. Não copie `node_modules` ou `target` de um sistema para outro: instale de novo em cada sistema.
 
 ## Rodar em desenvolvimento (dois terminais)
 
@@ -89,6 +89,33 @@ npm run test:desktop
 ```
 
 Os testes usam dados fictícios e bancos temporários; não tocam no banco local. Resultado esperado: `fail 0` no final de cada teste e nenhum erro na verificação de tipos.
+
+### Verificações automáticas (GitHub Actions)
+
+A cada push na `main` e a cada pull request para ela, o GitHub roda o workflow [Verificações](.github/workflows/verificacoes.yml) no Ubuntu 24.04 e no Windows Server 2025. Os dois sistemas terminam de forma independente. O resultado fica na aba **Actions** do repositório. O [roteiro da 1.2.6](docs/TESTE_1_2_6.md) mostra como ler o resultado.
+
+**Bloqueiam** (um X vermelho indica problema real):
+
+| Verificação | Comando local |
+|---|---|
+| Instalação limpa | `npm ci` |
+| Tipos (TypeScript e `cargo check`) | `npm run typecheck` |
+| Clippy, só erros | `npm run rust:clippy` |
+| Testes do servidor | `npm run test:server` |
+| Testes do desktop | `npm run test:desktop` |
+| Compilação | `npm run build` |
+
+**Relatório, não bloqueiam** (dívida antiga de estilo, medida na 1.2.6):
+
+| Verificação | Comando local | Situação inicial |
+|---|---|---|
+| Biome lint | `npm run lint` | 24 erros e 99 avisos |
+| Biome formatação | `npm run format:check` | 51 de 73 arquivos com diferenças |
+| rustfmt | `npm run rust:fmt` | 179 trechos com diferenças |
+
+Esses comandos só conferem e não alteram nada. Os avisos do Clippy (7 na medição inicial) aparecem no registro, mas não bloqueiam. O projeto não foi reformatado de uma vez. A correção da dívida antiga fica para tarefas próprias.
+
+O CI não roda os testes Rust (`cargo test`), porque eles misturam testes de unidade com provas de mídia que precisam de PipeWire real, Chromium e redes virtuais. Também ficam de fora os testes com hardware (microfone, câmera e tela). Compilar a interface não significa que ela foi aprovada: os testes de tela continuam manuais. O código Windows do diagnóstico de áudio (feature `diagnostico-teste`) não é compilado no CI.
 
 ## Compilação
 
