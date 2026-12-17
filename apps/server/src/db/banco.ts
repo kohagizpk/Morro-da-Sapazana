@@ -30,20 +30,37 @@ export async function abrirBanco(caminhoBanco: string): Promise<ConexaoBanco> {
     sqlite.exec("PRAGMA journal_mode = WAL");
     sqlite.exec("PRAGMA busy_timeout = 5000");
 
+    function executar(comandoSql: string, parametros: unknown[], metodo: string): { rows: unknown[] } {
+      const comando = sqlite.prepare(comandoSql);
+      const valores = parametros as SQLInputValue[];
+      if (metodo === "run") {
+        comando.run(...valores);
+        return { rows: [] };
+      }
+      // O Drizzle espera cada linha como lista de valores, na ordem das colunas.
+      comando.setReturnArrays(true);
+      if (metodo === "get") {
+        return { rows: comando.get(...valores) as unknown as unknown[] };
+      }
+      return { rows: comando.all(...valores) };
+    }
+
     const db = drizzle(
-      async (comandoSql, parametros, metodo) => {
-        const comando = sqlite.prepare(comandoSql);
-        const valores = parametros as SQLInputValue[];
-        if (metodo === "run") {
-          comando.run(...valores);
-          return { rows: [] };
+      async (comandoSql, parametros, metodo) => executar(comandoSql, parametros, metodo),
+      // db.batch([...]) é uma transação de verdade: todos os comandos rodam
+      // aqui de uma vez, sem await no meio, então nenhuma outra requisição
+      // entra entre eles. Se um falhar, nada fica gravado. (O db.transaction
+      // do sqlite-proxy não serve: ele espera entre os comandos.)
+      async (lote) => {
+        sqlite.exec("BEGIN IMMEDIATE");
+        try {
+          const resultados = lote.map((comando) => executar(comando.sql, comando.params, comando.method));
+          sqlite.exec("COMMIT");
+          return resultados;
+        } catch (erro) {
+          sqlite.exec("ROLLBACK");
+          throw erro;
         }
-        // O Drizzle espera cada linha como lista de valores, na ordem das colunas.
-        comando.setReturnArrays(true);
-        if (metodo === "get") {
-          return { rows: comando.get(...valores) as unknown as unknown[] };
-        }
-        return { rows: comando.all(...valores) };
       },
       { schema },
     );

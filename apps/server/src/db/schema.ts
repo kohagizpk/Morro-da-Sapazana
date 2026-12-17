@@ -1,6 +1,6 @@
 // Estrutura das tabelas do banco. Depois de mudar este arquivo, gere uma
 // migração nova com: npm run db:generate -w @sapazana/server
-import { sqliteTable, text } from "drizzle-orm/sqlite-core";
+import { index, primaryKey, sqliteTable, text } from "drizzle-orm/sqlite-core";
 
 export const users = sqliteTable("users", {
   // Identificador aleatório (UUID) criado pelo servidor.
@@ -17,3 +17,38 @@ export const users = sqliteTable("users", {
   // Texto simples, pode ficar vazio.
   bio: text("bio").notNull().default(""),
 });
+
+// Servidores (1.2.1): o espaço de uma comunidade. owner_id é a única fonte
+// de verdade sobre quem é dono. Sem ON DELETE: apagar a conta de um dono
+// fica bloqueado até existir uma regra para transferir ou apagar o servidor.
+export const servers = sqliteTable(
+  "servers",
+  {
+    id: text("id").primaryKey(),
+    name: text("name").notNull(),
+    ownerId: text("owner_id")
+      .notNull()
+      .references(() => users.id),
+    // UTC em ISO 8601, gerado pelo backend.
+    createdAt: text("created_at").notNull(),
+  },
+  (tabela) => [index("servers_owner_id_idx").on(tabela.ownerId)],
+);
+
+// Quem participa de cada servidor. O par servidor/conta é a chave primária,
+// então a mesma conta não entra duas vezes no mesmo servidor.
+export const serverMembers = sqliteTable(
+  "server_members",
+  {
+    serverId: text("server_id")
+      .notNull()
+      .references(() => servers.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+  },
+  (tabela) => [
+    primaryKey({ columns: [tabela.serverId, tabela.userId] }),
+    index("server_members_user_id_idx").on(tabela.userId),
+  ],
+);

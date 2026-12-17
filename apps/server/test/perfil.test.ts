@@ -1,18 +1,15 @@
 // 1.1d.1 · Perfil de texto: GET e PATCH /auth/me/profile, migração das
 // contas antigas e troca do @ (que é o próprio username do login).
 import assert from "node:assert/strict";
-import { createHash, randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
-import path from "node:path";
+import { randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, it } from "node:test";
 import type { FastifyInstance, LightMyRequestResponse } from "fastify";
 import { construirApp } from "../src/app.ts";
-import { gerarHashSenha } from "../src/auth/senha.ts";
-import { PASTA_MIGRACOES } from "../src/caminhos.ts";
 import { ORIGENS_DO_APP } from "../src/cors.ts";
 import {
   alterarPerfil,
+  bancoComMigracoes,
   cadastrar,
   CHAVE_TESTE,
   consultarConta,
@@ -66,31 +63,6 @@ function assertSessaoInvalida(r: LightMyRequestResponse, rotulo: string): void {
   assert.equal(r.headers["cache-control"], "no-store", rotulo);
 }
 
-// Banco como a versão 1.1c deixava: só a primeira migração aplicada, registrada
-// do mesmo jeito que o Drizzle registra.
-async function bancoDaVersaoAnterior(caminhoBanco: string, conta: Conta): Promise<string> {
-  const diario = JSON.parse(readFileSync(path.join(PASTA_MIGRACOES, "meta/_journal.json"), "utf8")) as {
-    entries: { tag: string; when: number }[];
-  };
-  const primeira = diario.entries[0]!;
-  const sql = readFileSync(path.join(PASTA_MIGRACOES, `${primeira.tag}.sql`), "utf8");
-  const hash = await gerarHashSenha(SENHA_FICTICIA);
-  const banco = new DatabaseSync(caminhoBanco);
-  try {
-    for (const comando of sql.split("--> statement-breakpoint")) banco.exec(comando);
-    banco.exec('CREATE TABLE "__drizzle_migrations" (id SERIAL PRIMARY KEY, hash text NOT NULL, created_at numeric)');
-    banco
-      .prepare('INSERT INTO "__drizzle_migrations" ("hash", "created_at") VALUES (?, ?)')
-      .run(createHash("sha256").update(sql).digest("hex"), String(primeira.when));
-    banco
-      .prepare("INSERT INTO users (id, username, password_hash, created_at) VALUES (?, ?, ?, ?)")
-      .run(conta.id, conta.username, hash, conta.createdAt);
-  } finally {
-    banco.close();
-  }
-  return hash;
-}
-
 describe("perfil: migração e persistência", () => {
   let temporaria: PastaTemporaria;
 
@@ -104,7 +76,8 @@ describe("perfil: migração e persistência", () => {
 
   it("conta antiga ganha nome de exibição igual ao @ e bio vazia, sem perder id, data, hash ou login", async () => {
     const antiga: Conta = { id: randomUUID(), username: "conta_antiga", createdAt: "2026-12-01T10:00:00.000Z" };
-    const hashAntes = await bancoDaVersaoAnterior(temporaria.caminhoBanco, antiga);
+    // Banco como a versão 1.1c deixava: só a primeira migração aplicada.
+    const hashAntes = await bancoComMigracoes(temporaria.caminhoBanco, 1, [antiga]);
 
     const app = await abrir(temporaria.caminhoBanco);
     try {
@@ -164,7 +137,7 @@ describe("perfil: migração e persistência", () => {
     const banco = new DatabaseSync(temporaria.caminhoBanco);
     try {
       const { total } = banco.prepare("SELECT COUNT(*) AS total FROM __drizzle_migrations").get() as { total: number };
-      assert.equal(total, 2);
+      assert.equal(total, 3); // 0000, 0001 e 0002 (servidores, 1.2.1)
     } finally {
       banco.close();
     }

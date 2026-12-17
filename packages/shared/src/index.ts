@@ -146,3 +146,20 @@ export function problemaNaBio(bio: string): ProblemaTextoPerfil | null {
   if ([...bio].length > BIO_MAXIMO) return "tamanho";
   return null;
 }
+
+// ── Servidores (1.2.1) ──────────────────────────────────────────────────────
+
+// Um servidor é o espaço de uma comunidade. Formato de POST e GET /servers.
+// isOwner é calculado pelo backend para a conta da sessão.
+export interface Servidor {
+  id: string;
+  name: string;
+  createdAt: string;
+  isOwner: boolean;
+}
+
+// O nome do servidor segue as mesmas regras do nome de exibição: 1 a 64
+// pontos de código depois do trim, uma linha, sem só invisíveis. Pode repetir.
+export const NOME_SERVIDOR_MAXIMO = NOME_EXIBICAO_MAXIMO;
+export const limparNomeDoServidor = limparNomeDeExibicao;
+export const problemaNoNomeDoServidor = problemaNoNomeDeExibicao;

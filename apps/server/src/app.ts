@@ -12,6 +12,7 @@ import { gerarHashFicticio } from "./auth/senha.ts";
 import { registrarJwt, TAMANHO_MINIMO_CHAVE } from "./auth/token.ts";
 import { registrarCors } from "./cors.ts";
 import { abrirBanco } from "./db/banco.ts";
+import { registrarRotasServidores } from "./servidores.ts";
 
 export interface OpcoesApp {
   // Arquivo SQLite a usar. O servidor real usa CAMINHO_BANCO_PADRAO.
@@ -112,6 +113,7 @@ export async function construirApp(opcoes: OpcoesApp): Promise<FastifyInstance> 
     });
     registrarRotaConta(app, { db: conexao.db });
     registrarRotasPerfil(app, { db: conexao.db });
+    registrarRotasServidores(app, { db: conexao.db });
 
     await app.ready();
     return app;

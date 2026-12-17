@@ -1,10 +1,13 @@
 // Funções de apoio usadas pelos testes. Nada aqui roda no servidor de verdade.
-import { createHmac } from "node:crypto";
+import { createHash, createHmac } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { FastifyInstance, LightMyRequestResponse } from "fastify";
+import { gerarHashSenha } from "../src/auth/senha.ts";
+import { PASTA_MIGRACOES } from "../src/caminhos.ts";
 
 // Dados fictícios: nunca use dados reais nos testes.
 export const SENHA_FICTICIA = "Exemplo ficticio 123!";
@@ -141,5 +144,60 @@ export function alterarPerfil(
     url: "/auth/me/profile",
     headers,
     payload: typeof corpo === "string" ? corpo : JSON.stringify(corpo),
+  });
+}
+
+// Banco como uma versão anterior deixava: só as primeiras `quantas` migrações
+// aplicadas, registradas do mesmo jeito que o Drizzle registra, e as contas
+// informadas com a senha fictícia. Devolve o hash gravado.
+export async function bancoComMigracoes(
+  caminhoBanco: string,
+  quantas: number,
+  contas: { id: string; username: string; createdAt: string }[],
+): Promise<string> {
+  const diario = JSON.parse(readFileSync(path.join(PASTA_MIGRACOES, "meta/_journal.json"), "utf8")) as {
+    entries: { tag: string; when: number }[];
+  };
+  const hash = await gerarHashSenha(SENHA_FICTICIA);
+  const banco = new DatabaseSync(caminhoBanco);
+  try {
+    banco.exec('CREATE TABLE "__drizzle_migrations" (id SERIAL PRIMARY KEY, hash text NOT NULL, created_at numeric)');
+    for (const entrada of diario.entries.slice(0, quantas)) {
+      const sql = readFileSync(path.join(PASTA_MIGRACOES, `${entrada.tag}.sql`), "utf8");
+      for (const comando of sql.split("--> statement-breakpoint")) banco.exec(comando);
+      banco
+        .prepare('INSERT INTO "__drizzle_migrations" ("hash", "created_at") VALUES (?, ?)')
+        .run(createHash("sha256").update(sql).digest("hex"), String(entrada.when));
+    }
+    const inserir = banco.prepare("INSERT INTO users (id, username, password_hash, created_at) VALUES (?, ?, ?, ?)");
+    for (const conta of contas) inserir.run(conta.id, conta.username, hash, conta.createdAt);
+  } finally {
+    banco.close();
+  }
+  return hash;
+}
+
+// corpo em texto vai como veio (para JSON com Unicode quebrado, por exemplo).
+export function criarServidor(
+  app: FastifyInstance,
+  authorization: string | undefined,
+  corpo: unknown,
+  extras: { origin?: string } = {},
+): Promise<LightMyRequestResponse> {
+  const headers: Record<string, string> = { "content-type": "application/json", ...extras };
+  if (authorization !== undefined) headers.authorization = authorization;
+  return app.inject({
+    method: "POST",
+    url: "/servers",
+    headers,
+    payload: typeof corpo === "string" ? corpo : JSON.stringify(corpo),
+  });
+}
+
+export function listarServidores(app: FastifyInstance, authorization?: string): Promise<LightMyRequestResponse> {
+  return app.inject({
+    method: "GET",
+    url: "/servers",
+    headers: authorization === undefined ? {} : { authorization },
   });
 }

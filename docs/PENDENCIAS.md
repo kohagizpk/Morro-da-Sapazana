@@ -25,6 +25,10 @@ Revisão da versão local 1.1c.5. A [validação da 1.1c.6](TESTE_1_1C_6.md) foi
 
 ## Publicação e sessões longas
 
+- [ ] **Servidores por conta (antes da 1.5).** Definir limite de criações por intervalo e de servidores por dono. Aplicar no backend e testar criações simultâneas. Avaliar paginação da lista de comunidades.
+- [ ] **Propriedade na exclusão de conta.** A chave estrangeira impede apagar a conta de um dono. Antes de liberar a exclusão, definir transferência ou exclusão explícita da comunidade e testar que outros membros não perdem dados por acidente.
+- [ ] **Ferramentas de desenvolvimento.** Na revisão da 1.2.1, o npm apontou quatro alertas moderados na árvore de desenvolvimento (drizzle-kit, @esbuild-kit e esbuild). Reavaliar atualizações compatíveis e testar migrações antes de publicar. A auditoria sem dependências de desenvolvimento retornou zero alertas.
+
 - [ ] **14 · Configurar ambientes na 1.5.** Revisar `HOST`, `PORT` e `JWT_SECRET` no servidor e `VITE_API_URL` no desktop. Manter o segredo só no servidor. Preservar o padrão local. Conferir URL de produção, CORS e `connect-src` da CSP no aplicativo compilado.
 - [ ] **15 · Testar limites atrás do proxy da hospedagem.** Identificar como o provedor encaminha o IP e definir `trustProxy` conforme a infraestrutura. Testar com dois IPs distintos que o bloqueio de um não afeta o outro e que cabeçalhos não confiáveis não mudam a identidade do cliente.
 - [ ] **16 · Planejar renovação antes das chamadas.** Testar sessão acima de 15 minutos, reconexão, revogação e saída. Avaliar renovação silenciosa com rotação e, se houver persistência aprovada, cofre nativo no Linux e Windows. Manter a sessão atual apenas em memória até essa decisão.

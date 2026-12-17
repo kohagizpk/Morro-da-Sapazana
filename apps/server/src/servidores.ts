@@ -1,0 +1,129 @@
+// Rotas POST e GET /servers (1.2.1). Um servidor é o espaço de uma
+// comunidade. A conta é sempre a da sessão (UUID do token): o cliente nunca
+// informa dono, membros ou permissões.
+import { randomUUID } from "node:crypto";
+import {
+  NOME_SERVIDOR_MAXIMO,
+  limparNomeDoServidor,
+  problemaNoNomeDoServidor,
+  type Servidor,
+} from "@sapazana/shared";
+import { asc, eq } from "drizzle-orm";
+import type { FastifyInstance } from "fastify";
+import { sessaoInvalida } from "./auth/conta.ts";
+import { ESQUEMA_ERRO, LIMITE_CORPO_BYTES, invalido, semCache } from "./auth/credenciais.ts";
+import { idDaSessao } from "./auth/token.ts";
+import type { Banco } from "./db/banco.ts";
+import { serverMembers, servers, users } from "./db/schema.ts";
+
+const ESQUEMA_SERVIDOR = {
+  type: "object",
+  additionalProperties: false,
+  required: ["id", "name", "createdAt", "isOwner"],
+  properties: {
+    id: { type: "string" },
+    name: { type: "string" },
+    createdAt: { type: "string" },
+    isOwner: { type: "boolean" },
+  },
+} as const;
+
+// Corpo de POST /servers: só { name }, em texto. Nada é convertido nem
+// ignorado em silêncio.
+export function lerNovoServidor(corpo: unknown): { ok: true; name: string } | { ok: false; mensagem: string } {
+  if (typeof corpo !== "object" || corpo === null || Array.isArray(corpo)) {
+    return invalido("Envie um objeto JSON com o campo name.");
+  }
+  const chaves = Object.keys(corpo);
+  if (chaves.length !== 1 || chaves[0] !== "name") {
+    return invalido("Envie somente o campo name.");
+  }
+  const { name } = corpo as { name: unknown };
+  if (typeof name !== "string") {
+    return invalido("O campo name deve ser um texto.");
+  }
+  if (problemaNoNomeDoServidor(name) !== null) {
+    return invalido(
+      `O nome do servidor deve ter de 1 a ${NOME_SERVIDOR_MAXIMO} caracteres numa linha só, sem caracteres invisíveis de controle.`,
+    );
+  }
+  return { ok: true, name: limparNomeDoServidor(name) };
+}
+
+export function registrarRotasServidores(app: FastifyInstance, opcoes: { db: Banco }): void {
+  const { db } = opcoes;
+
+  // Token conferido antes de qualquer consulta; depois, a conta precisa existir.
+  async function contaDaSessao(autorizacao: string | undefined): Promise<string | null> {
+    const idConta = idDaSessao(app, autorizacao);
+    if (idConta === null) return null;
+    const conta = await db.select({ id: users.id }).from(users).where(eq(users.id, idConta)).get();
+    return conta === undefined ? null : idConta;
+  }
+
+  app.post(
+    "/servers",
+    {
+      bodyLimit: LIMITE_CORPO_BYTES,
+      onRequest: semCache,
+      schema: {
+        response: {
+          201: { type: "object", additionalProperties: false, required: ["server"], properties: { server: ESQUEMA_SERVIDOR } },
+          "4xx": ESQUEMA_ERRO,
+        },
+      },
+    },
+    async (requisicao, resposta) => {
+      const idConta = await contaDaSessao(requisicao.headers.authorization);
+      if (idConta === null) {
+        return sessaoInvalida(resposta);
+      }
+      const leitura = lerNovoServidor(requisicao.body);
+      if (!leitura.ok) {
+        return resposta.code(400).send({ erro: leitura.mensagem });
+      }
+
+      const servidor: Servidor = { id: randomUUID(), name: leitura.name, createdAt: new Date().toISOString(), isOwner: true };
+      // Comunidade e vínculo do dono numa única transação: ou os dois, ou nenhum.
+      // Se a conta sumir entre a conferência e aqui, a chave estrangeira recusa (500).
+      await db.batch([
+        db.insert(servers).values({ id: servidor.id, name: servidor.name, ownerId: idConta, createdAt: servidor.createdAt }),
+        db.insert(serverMembers).values({ serverId: servidor.id, userId: idConta }),
+      ]);
+      return resposta.code(201).send({ server: servidor });
+    },
+  );
+
+  app.get(
+    "/servers",
+    {
+      onRequest: semCache,
+      schema: {
+        response: {
+          200: {
+            type: "object",
+            additionalProperties: false,
+            required: ["servers"],
+            properties: { servers: { type: "array", items: ESQUEMA_SERVIDOR } },
+          },
+          "4xx": ESQUEMA_ERRO,
+        },
+      },
+    },
+    async (requisicao, resposta) => {
+      const idConta = await contaDaSessao(requisicao.headers.authorization);
+      if (idConta === null) {
+        return sessaoInvalida(resposta);
+      }
+      // Só os servidores dos quais a conta participa, do mais antigo ao mais novo.
+      const linhas = await db
+        .select({ id: servers.id, name: servers.name, createdAt: servers.createdAt, ownerId: servers.ownerId })
+        .from(serverMembers)
+        .innerJoin(servers, eq(serverMembers.serverId, servers.id))
+        .where(eq(serverMembers.userId, idConta))
+        .orderBy(asc(servers.createdAt), asc(servers.id));
+      const lista: Servidor[] = linhas.map(({ ownerId, ...servidor }) => ({ ...servidor, isOwner: ownerId === idConta }));
+      return resposta.code(200).send({ servers: lista });
+    },
+  );
+}
