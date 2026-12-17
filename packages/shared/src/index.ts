@@ -163,3 +163,20 @@ export interface Servidor {
 export const NOME_SERVIDOR_MAXIMO = NOME_EXIBICAO_MAXIMO;
 export const limparNomeDoServidor = limparNomeDeExibicao;
 export const problemaNoNomeDoServidor = problemaNoNomeDeExibicao;
+
+// ── Canais de texto (1.3.1) ─────────────────────────────────────────────────
+
+// Formato de POST e GET /servers/:serverId/channels.
+export interface Canal {
+  id: string;
+  serverId: string;
+  name: string;
+  createdAt: string;
+}
+
+// Mesmas regras do nome de servidor, com a grafia preservada (sem "#").
+// Diferente do servidor, não pode repetir dentro do mesmo servidor
+// (comparação exata, maiúsculas contam).
+export const NOME_CANAL_MAXIMO = NOME_SERVIDOR_MAXIMO;
+export const limparNomeDoCanal = limparNomeDoServidor;
+export const problemaNoNomeDoCanal = problemaNoNomeDoServidor;

@@ -4,6 +4,7 @@ import { randomBytes } from "node:crypto";
 import rateLimit from "@fastify/rate-limit";
 import Fastify, { type FastifyError, type FastifyInstance } from "fastify";
 import { registrarRotaCadastro } from "./auth/cadastro.ts";
+import { registrarRotasCanais } from "./canais.ts";
 import { registrarRotaConta } from "./auth/conta.ts";
 import { erroDeLimite, type LimiteTentativas } from "./auth/credenciais.ts";
 import { registrarRotaLogin } from "./auth/login.ts";
@@ -150,6 +151,7 @@ export async function construirApp(opcoes: OpcoesApp): Promise<FastifyInstance> 
     registrarRotaConta(app, { db: conexao.db });
     registrarRotasPerfil(app, { db: conexao.db });
     registrarRotasServidores(app, { db: conexao.db });
+    registrarRotasCanais(app, { db: conexao.db });
     registrarRotasConvites(app, {
       db: conexao.db,
       agora: opcoes.agora ?? Date.now,

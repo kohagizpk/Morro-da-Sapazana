@@ -29,6 +29,13 @@
       "when": 1797479033079,
       "tag": "0003_convites",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1797491073097,
+      "tag": "0004_canais",
+      "breakpoints": true
     }
   ]
 }

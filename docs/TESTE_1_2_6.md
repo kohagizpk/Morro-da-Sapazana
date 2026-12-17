@@ -74,11 +74,11 @@ Nenhum é um defeito confirmado. Nenhuma correção automática foi aplicada.
 Em código do produto: 5 `useExhaustiveDependencies` e 1 `useSemanticElements`. O resto está no diagnóstico de desenvolvimento, nos testes ou é falso positivo.
 
 - YAML conferido com PyYAML: dois gatilhos e 14 passos. SHAs das ações conferidos pela API do GitHub e por `git ls-remote`: `actions/checkout` v7.0.1 e `actions/setup-node` v7.2.0.
-- Não houve execução no GitHub nem no Windows. O actionlint não estava instalado e não foi baixado.
+- Depois da publicação, a [execução 49996129360](https://github.com/kohagizpk/Morro-da-Sapazana/actions/runs/49996129360) do commit `387c043` passou no Ubuntu 24.04 e no Windows Server 2025. Os relatórios de estilo continuam sem bloquear. O actionlint não estava instalado e não foi baixado.
 
 ## Limites conhecidos
 
-- **Windows:** comandos e dependências conferidos só por leitura. A primeira execução real no GitHub é o teste.
+- **Windows:** o CI confirmou a compilação e os testes automatizados no Windows Server 2025. A interface e os dispositivos no Windows 10/11 exigem testes próprios.
 - **Diagnóstico de áudio do Windows.** O CI usa as opções padrão. O módulo nativo `diagnostico_audio_windows.rs` exige Windows e a opção `diagnostico-teste`, ausente neste workflow. Já as regras de `regras.rs` também entram via `cfg(test)` em qualquer sistema. O Clippy analisa essas regras com `--all-targets`. O workflow não executa os testes Rust. Na revisão local no Linux, os 9 testes de regras passaram com `cargo test --offline --locked --manifest-path apps/desktop/src-tauri/Cargo.toml regras_audio_windows`. A captura real continua dependendo de teste no Windows.
 - **Código `cfg(dev)` do Linux:** está coberto. O `tauri-build` considera desenvolvimento quando falta a feature `custom-protocol`, então `typecheck` e `rust:clippy` compilam esse código. O `npm run build` não compila.
 - **Linux:** a lista de pacotes veio do `Cargo.lock` (WebKitGTK 4.1 e D-Bus). Se o Ubuntu exigir outro pacote, o passo **Bibliotecas do Tauri** ou o **typecheck** vai falhar mostrando o nome dele.

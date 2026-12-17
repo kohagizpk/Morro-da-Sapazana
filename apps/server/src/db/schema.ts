@@ -1,6 +1,6 @@
 // Estrutura das tabelas do banco. Depois de mudar este arquivo, gere uma
 // migração nova com: npm run db:generate -w @sapazana/server
-import { index, primaryKey, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import { index, primaryKey, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
 
 export const users = sqliteTable("users", {
   // Identificador aleatório (UUID) criado pelo servidor.
@@ -71,4 +71,23 @@ export const serverInvites = sqliteTable(
     revokedAt: text("revoked_at"),
   },
   (tabela) => [index("server_invites_server_id_created_at_idx").on(tabela.serverId, tabela.createdAt)],
+);
+
+// Canais de texto (1.3.1). O nome não repete dentro do mesmo servidor
+// (comparação exata). Apagar o servidor apaga os canais dele.
+export const serverChannels = sqliteTable(
+  "server_channels",
+  {
+    id: text("id").primaryKey(),
+    serverId: text("server_id")
+      .notNull()
+      .references(() => servers.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    // UTC em ISO 8601, gerado pelo backend.
+    createdAt: text("created_at").notNull(),
+  },
+  (tabela) => [
+    uniqueIndex("server_channels_server_id_name_unique").on(tabela.serverId, tabela.name),
+    index("server_channels_server_id_created_at_id_idx").on(tabela.serverId, tabela.createdAt, tabela.id),
+  ],
 );

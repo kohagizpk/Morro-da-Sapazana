@@ -29,6 +29,7 @@ Revisão da versão local 1.1c.5. A [validação da 1.1c.6](TESTE_1_1C_6.md) foi
 
 - [ ] **Edição do perfil (antes da 1.5).** Limitar PATCH /auth/me/profile por conta autenticada, incluindo tentativas que recebem 409. Testar 429, Retry-After, recuperação e isolamento entre contas. Preservar o rascunho e informar o prazo no desktop.
 - [ ] **Servidores por conta (antes da 1.5).** Definir limite de criações por intervalo e de servidores por dono. Aplicar no backend e testar criações simultâneas. Avaliar paginação da lista de comunidades.
+- [ ] **Canais de texto (antes da 1.5).** Definir limite por servidor e por intervalo de criação. Testar concorrência e listas grandes. Restringir a consulta de canais no próprio SQL ao vínculo de membro. Hoje a API responde 404 a terceiros, mas o lote também carrega a lista antes de descartar o resultado.
 - [ ] **Propriedade na exclusão de conta.** A chave estrangeira impede apagar a conta de um dono. Antes de liberar a exclusão, definir transferência ou exclusão explícita da comunidade e testar que outros membros não perdem dados por acidente.
 - [ ] **Ferramentas de desenvolvimento.** Na revisão da 1.2.1, o npm apontou quatro alertas moderados na árvore de desenvolvimento (drizzle-kit, @esbuild-kit e esbuild). Reavaliar atualizações compatíveis e testar migrações antes de publicar. A auditoria sem dependências de desenvolvimento retornou zero alertas.
 
