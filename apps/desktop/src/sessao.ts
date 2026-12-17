@@ -42,6 +42,7 @@ import type {
   Usuario,
 } from "./api";
 import { GerenciadorConversa } from "./conversa.ts";
+import { ClienteTempoReal, type EstadoTempoReal, type SocketTempoReal } from "./tempoReal.ts";
 
 // Falhas que não dizem nada sobre o token: dá para tentar de novo.
 export type FalhaTemporaria = "sem-conexao" | "tempo-esgotado" | "erro-servidor";
@@ -213,6 +214,10 @@ export interface OpcoesSessao {
     nova: NovaMensagem,
     opcoes: { sinal: AbortSignal },
   ) => Promise<ResultadoEnvioMensagem>;
+  // Tempo real (no app: new WebSocket(url) em URL_TEMPO_REAL). Sem ela, a
+  // conversa segue só pelo HTTP.
+  abrirSocket?: (url: string) => SocketTempoReal;
+  urlTempoReal?: string;
   relogio?: Relogio;
   aoEncerrar?: (motivo: MotivoFim) => void;
 }
@@ -243,6 +248,7 @@ const SERVIDORES_VAZIO: EstadoServidores = { fase: "vazio" };
 const SEM_CONEXAO = { ok: false, falha: { tipo: "sem-conexao" } } as const;
 const SEM_BLOQUEIO: BloqueiosConvite = { geracao: null, entrada: null };
 const CANAIS_VAZIO: EstadoCanais = { fase: "vazio" };
+const DESLIGADO: EstadoTempoReal = { fase: "desligado" };
 
 type Envio = "exclusao" | "geracao" | "revogacao" | "entrada" | "canal";
 type RespostaApi = { ok: true } | { ok: false; falha: Falha };
@@ -301,6 +307,8 @@ export class GerenciadorSessao {
   // Conversa do canal aberto (1.3.3b). Não guarda o token: pede cada chamada
   // a este gerenciador, que confere sessão, prazo, geração e 401.
   readonly conversas: GerenciadorConversa;
+  // Avisos do /ws (1.3.4b). Também não guarda o token: o auth sai daqui.
+  readonly #tempoReal: ClienteTempoReal | null;
 
   constructor(opcoes: OpcoesSessao) {
     this.#consultar = opcoes.consultar;
@@ -332,7 +340,36 @@ export class GerenciadorSessao {
       agora: () => this.#relogio.agora(),
       semAcesso: (serverId) => this.carregarCanais(serverId),
       avisar: () => this.#avisar(),
+      inscrever: (alvo) => {
+        const tempoReal = this.#tempoReal;
+        if (tempoReal === null) return false;
+        return tempoReal.inscrever(alvo);
+      },
+      agendar: (acao, ms) => this.#relogio.agendar(acao, ms),
+      cancelar: (id) => this.#relogio.cancelar(id),
     });
+    const abrirSocket = opcoes.abrirSocket ?? null;
+    this.#tempoReal =
+      abrirSocket === null
+        ? null
+        : new ClienteTempoReal({
+            url: opcoes.urlTempoReal ?? "",
+            abrirSocket,
+            relogio: this.#relogio,
+            // Uma vez por conexão, só com a sessão confirmada e no prazo.
+            autenticar: (enviar) => {
+              const token = this.#token;
+              if (token === null || !this.#confirmada() || this.#venceu()) return false;
+              enviar(JSON.stringify({ type: "auth", token }));
+              return true;
+            },
+            inscrito: ({ serverId, channelId }) => this.conversas.inscrito(serverId, channelId),
+            novidade: ({ serverId, channelId }) => this.conversas.novidade(serverId, channelId),
+            semAcesso: ({ serverId, channelId }) => this.conversas.perdeuAcesso(serverId, channelId),
+            indisponivel: () => this.conversas.indisponivel(),
+            sessaoRecusada: () => this.#encerrar("recusada"),
+            avisar: () => this.#avisar(),
+          });
   }
 
   // Para o React (useSyncExternalStore): funções fixas, sem "this" solto.
@@ -341,6 +378,12 @@ export class GerenciadorSessao {
   readonly servidores = (): EstadoServidores => this.#servidores;
   readonly bloqueiosConvite = (): BloqueiosConvite => this.#bloqueios;
   readonly canais = (): EstadoCanais => this.#canais;
+  readonly tempoReal = (): EstadoTempoReal => this.#tempoReal?.estado() ?? DESLIGADO;
+
+  // "Reconectar" depois de uma pausa do tempo real. Sem repetição automática.
+  reconectarTempoReal(): void {
+    if (this.#token !== null && this.#confirmada() && !this.#venceu()) this.#tempoReal?.reconectar();
+  }
 
   readonly assinar = (ouvinte: () => void): (() => void) => {
     this.#ouvintes.add(ouvinte);
@@ -865,6 +908,8 @@ export class GerenciadorSessao {
         this.carregarPerfil();
       }
       if (this.#servidores.fase === "vazio" || this.#servidores.fase === "falha") this.carregarServidores();
+      // Uma conexão por sessão; depois de uma pausa, só pelo botão Reconectar.
+      this.#tempoReal?.ligar();
       return;
     }
     const temporaria = falhaTemporaria(resultado.falha);
@@ -956,6 +1001,7 @@ export class GerenciadorSessao {
     this.#canais = CANAIS_VAZIO;
     this.#canaisIncertos.clear();
     this.conversas.limpar();
+    this.#tempoReal?.desligar();
     if (this.#temporizador !== null) this.#relogio.cancelar(this.#temporizador);
     this.#temporizador = null;
     this.#token = null;

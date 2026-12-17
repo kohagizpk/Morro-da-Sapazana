@@ -4,6 +4,7 @@ import { NOME_SERVIDOR_MAXIMO } from "@sapazana/shared";
 import type { AlteracaoPerfil, Canal, Servidor } from "../api";
 import { formatarDataDaConta, inicialDoNome } from "../mensagens";
 import type { EstadoConversa } from "../conversa";
+import type { EstadoTempoReal } from "../tempoReal";
 import type { AcoesConversa } from "./Conversa";
 import type { EstadoCanais, EstadoPerfil, EstadoServidores, EstadoSessao, GerenciadorSessao, ResultadoCriarServidor, ResultadoSalvar } from "../sessao";
 import {
@@ -40,6 +41,8 @@ interface Props {
   acoesConversa: AcoesConversa & Pick<GerenciadorSessao["conversas"], "abrir" | "fechar">;
   conversa: EstadoConversa;
   bloqueioEnvio: number | null;
+  tempoReal: EstadoTempoReal;
+  aoReconectar: () => void;
   // Qualquer estado com sessão (nunca "fora": aí o App mostra o login).
   sessao: Exclude<EstadoSessao, { fase: "fora" }>;
   perfil: EstadoPerfil;
@@ -67,6 +70,8 @@ export default function TelaServidores({
   acoesConversa,
   conversa,
   bloqueioEnvio,
+  tempoReal,
+  aoReconectar,
   sessao,
   perfil,
   servidores,
@@ -407,6 +412,8 @@ export default function TelaServidores({
               bloqueio={bloqueioEnvio}
               idConta={usuario.id}
               acoes={acoesConversa}
+              tempoReal={tempoReal}
+              aoReconectar={aoReconectar}
               aoVoltar={voltarAosDetalhes}
             />
           </div>

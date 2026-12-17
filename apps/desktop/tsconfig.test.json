@@ -11,6 +11,7 @@
     "src/mensagens.ts",
     "src/sessao.ts",
     "src/conversa.ts",
+    "src/tempoReal.ts",
     "src/servidores.ts",
     "src/diagnostico/midia.ts",
     "src/diagnostico/textos.ts",

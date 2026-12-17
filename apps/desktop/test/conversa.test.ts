@@ -357,6 +357,7 @@ describe("mensagens: estado da conversa", () => {
         falhaLeitura: null,
         confirmadas: [],
         envio: null,
+        lacuna: false,
       },
     );
     servidor.semear(SERV_A, CANAL_1, 40);

@@ -10,7 +10,7 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from "react";
-import { CircleAlert, LoaderCircle, RotateCw, Send, Trash2 } from "lucide-react";
+import { ArrowDown, CircleAlert, LoaderCircle, RotateCw, Send, Trash2, Unplug } from "lucide-react";
 import {
   MENSAGEM_MAXIMO,
   problemaNoTextoDaMensagem,
@@ -25,6 +25,7 @@ import type {
   ResultadoEnviarMensagem,
 } from "../conversa";
 import { inicialDoServidor } from "../servidores";
+import type { EstadoTempoReal, MotivoPausa } from "../tempoReal";
 import { useEspera } from "./Convites";
 
 export type AcoesConversa = Pick<
@@ -52,6 +53,15 @@ function textoDoProblema(problema: ProblemaTextoMensagem): string {
   }
 }
 
+// Por que a atualização automática parou (a sessão segue; o HTTP também).
+const PAUSA: Record<MotivoPausa, string> = {
+  rede: "Sem conexão para atualizar sozinho.",
+  servidor: "O servidor encerrou a atualização automática.",
+  limite: "O servidor limitou a atualização automática.",
+  invalido: "A atualização automática recebeu dados inesperados e foi interrompida.",
+  prazo: "A atualização automática não respondeu a tempo.",
+};
+
 // Alerta do envio para cada resultado (null: nada a dizer ou o estado já mostra).
 function alertaDoEnvio(resultado: ResultadoEnviarMensagem): string | null {
   switch (resultado.tipo) {
@@ -76,6 +86,8 @@ export default function Conversa({
   bloqueio,
   idConta,
   acoes,
+  tempoReal,
+  aoReconectar,
   barra,
 }: {
   canal: Canal;
@@ -83,6 +95,8 @@ export default function Conversa({
   bloqueio: number | null;
   idConta: string;
   acoes: AcoesConversa;
+  tempoReal: EstadoTempoReal;
+  aoReconectar: () => void;
   // Origem, Atualizar e Voltar (de Canais.tsx), ligados ao Atualizar daqui.
   barra: (atualizar: () => void, lendo: boolean) => ReactNode;
 }) {
@@ -99,19 +113,37 @@ export default function Conversa({
   const ancora = useRef<{ tipo: "fim" } | { tipo: "topo"; distancia: number } | null>({ tipo: "fim" });
   // Leitura pedida pela pessoa, para anunciar quando terminar.
   const pedido = useRef<"anteriores" | "recentes" | null>(null);
+  // Posição de leitura (atualizada ao rolar) e última mensagem já mostrada.
+  const perto = useRef(true);
+  const ultima = useRef<string | null>(null);
+  const [novas, setNovas] = useState(false);
   const espera = useEspera(bloqueio);
   const contador = tamanhoDaMensagem(rascunho);
   const lendo = deste?.lendo ?? null;
 
-  // Rolagem: começa no fim; ao inserir anteriores, a primeira linha visível fica no lugar.
+  // Rolagem: começa no fim; ao inserir anteriores, a primeira linha visível fica
+  // no lugar. Mensagens novas só rolam a tela de quem está perto do fim; acima,
+  // a posição fica e aparece o botão de novas mensagens.
   // biome-ignore lint/correctness/useExhaustiveDependencies: a rolagem precisa reagir quando a lista muda de conteúdo.
   useLayoutEffect(() => {
     const caixa = historico.current;
-    const alvo = ancora.current;
-    if (caixa === null || alvo === null || lendo !== null || deste?.fase !== "pronta") return;
+    if (caixa === null || lendo !== null || deste?.fase !== "pronta") return;
+    const fim = deste.mensagens.at(-1)?.id ?? null;
+    const chegou = ultima.current !== null && fim !== ultima.current;
+    ultima.current = fim;
+    const alvo = ancora.current ?? (perto.current ? { tipo: "fim" as const } : null);
+    if (alvo === null) {
+      if (chegou) setNovas(true);
+      return;
+    }
     caixa.scrollTop = alvo.tipo === "fim" ? caixa.scrollHeight : caixa.scrollHeight - alvo.distancia;
     ancora.current = null;
   }, [deste?.mensagens, deste?.confirmadas, deste?.envio, deste?.fase, lendo]);
+
+  // Avisa leitores de tela uma vez por leva de novas.
+  useEffect(() => {
+    if (novas) setAnuncio("Há mensagens novas abaixo.");
+  }, [novas]);
 
   // Anuncia só o resultado da leitura pedida, sem reler o histórico inteiro.
   useEffect(() => {
@@ -132,6 +164,23 @@ export default function Conversa({
     pedido.current = "recentes";
     setAnuncio("");
     acoes.atualizar();
+  }
+
+  function aoRolar() {
+    perto.current = pertoDoFim();
+    if (perto.current) setNovas(false);
+  }
+
+  // Vai às novas: rola até o fim; com lacuna, troca a janela pela página recente.
+  function irParaNovas() {
+    setNovas(false);
+    if (deste?.lacuna) {
+      recarregar();
+      return;
+    }
+    const caixa = historico.current;
+    if (caixa !== null) caixa.scrollTop = caixa.scrollHeight;
+    perto.current = true;
   }
 
   function recarregar() {
@@ -200,7 +249,19 @@ export default function Conversa({
       <p role="status" className="sr-only">
         {anuncio}
       </p>
-      <div className="conversa__historico" ref={historico}>
+      {tempoReal.fase === "pausado" && (
+        <div className="conversa__pausa">
+          <p role="status">
+            <Unplug aria-hidden="true" focusable="false" size={15} />
+            {PAUSA[tempoReal.motivo]} Use Atualizar para ver mensagens novas.
+          </p>
+          <button type="button" className="botao-conta" onClick={aoReconectar}>
+            <RotateCw aria-hidden="true" focusable="false" size={15} />
+            Reconectar
+          </button>
+        </div>
+      )}
+      <div className="conversa__historico" ref={historico} onScroll={aoRolar}>
         <Historico
           deste={deste}
           idConta={idConta}
@@ -245,6 +306,12 @@ export default function Conversa({
               </>
             )}
           </div>
+        )}
+        {(novas || deste?.lacuna) && (
+          <button type="button" className="botao-conta conversa__novas" onClick={irParaNovas}>
+            <ArrowDown aria-hidden="true" focusable="false" size={15} />
+            {deste?.lacuna ? "Ver mensagens novas" : "Novas mensagens"}
+          </button>
         )}
       </div>
 

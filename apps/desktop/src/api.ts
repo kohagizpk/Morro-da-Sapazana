@@ -24,6 +24,7 @@ import {
   problemaNoNomeDoCanal,
   problemaNoNomeDoServidor,
   problemaNoTextoDaMensagem,
+  WS_CAMINHO,
   type Canal,
   type Mensagem,
   type NovaMensagem,
@@ -40,6 +41,8 @@ export type { Canal, Credenciais, Mensagem, NovaMensagem, PaginaMensagens, Perfi
 
 export const BASE_API = "http://127.0.0.1:3000";
 export const PRAZO_MS = 10_000;
+// Avisos em tempo real (1.3.4b): mesmo endereço, sem nada na URL além do caminho.
+export const URL_TEMPO_REAL = `${BASE_API.replace(/^http/, "ws")}${WS_CAMINHO}`;
 
 // O que o login deixa para a sessão: o token, o prazo ABSOLUTO (em ms do
 // relógio local, contado a partir do momento do envio) e a conta.

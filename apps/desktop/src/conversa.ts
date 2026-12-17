@@ -13,6 +13,12 @@
 // - Mensagens confirmadas ficam à parte até uma leitura iniciada depois delas
 //   trazer a ordem real do servidor. Assim nenhuma leitura antiga as apaga e
 //   nenhuma mensagem de outra pessoa some entre a leitura e o envio.
+// - Tempo real (1.3.4b): com o /ws disponível, a primeira leitura espera a
+//   inscrição confirmada. Avisos viram uma leitura da página recente (agrupados);
+//   aviso durante qualquer leitura agenda outra quando ela acabar. Nunca há
+//   duas leituras da mesma conversa ao mesmo tempo, nem polling. Leitura
+//   automática que não se encaixa na janela não apaga o trecho em leitura:
+//   marca "lacuna" e a tela oferece ir às novas.
 // - Nada vai para o disco ou para o terminal.
 import { problemaNoTextoDaMensagem, type ProblemaTextoMensagem } from "@sapazana/shared";
 import type { Mensagem, NovaMensagem, PaginaMensagens, ResultadoEnvioMensagem, ResultadoMensagens } from "./api";
@@ -39,6 +45,8 @@ export interface Conversa {
   // Enviadas por esta conta, ainda não reconciliadas com a ordem do servidor.
   confirmadas: Mensagem[];
   envio: EnvioPendente | null;
+  // Chegaram mais mensagens do que cabem junto da janela atual (tempo real).
+  lacuna: boolean;
 }
 
 export type EstadoConversa = { fase: "vazio" } | Conversa;
@@ -69,9 +77,17 @@ export interface PortaConversa {
   // 404 na conversa aberta: a lista de canais do servidor deve ser lida de novo.
   semAcesso(serverId: string): void;
   avisar(): void;
+  // Tempo real: pede a inscrição do canal (null: nenhum). true: a confirmação
+  // (inscrito ou indisponivel) virá. Sem ela, tudo segue só pelo HTTP.
+  inscrever?(alvo: { serverId: string; channelId: string } | null): boolean;
+  agendar?(acao: () => void, ms: number): unknown;
+  cancelar?(id: unknown): void;
   // Só para os testes.
   novoId?: () => string;
 }
+
+// Avisos em sequência viram uma leitura só.
+export const AGRUPAR_AVISOS_MS = 150;
 
 const VAZIO: EstadoConversa = { fase: "vazio" };
 
@@ -91,6 +107,12 @@ export function juntarRecentes(
     if (inicio >= 0) return { mensagens: [...janela.slice(0, inicio), ...pagina.messages], cursor };
   }
   return { mensagens: pagina.messages, cursor: pagina.nextCursor };
+}
+
+// A página recente continua a janela (ou é o histórico todo)?
+function encaixa(janela: Mensagem[], pagina: PaginaMensagens): boolean {
+  const primeira = pagina.messages[0];
+  return pagina.nextCursor === null || (primeira !== undefined && janela.some((m) => m.id === primeira.id));
 }
 
 // Página anterior acima da janela, sem repetir IDs.
@@ -114,6 +136,11 @@ export class GerenciadorConversa {
   readonly #pendentes = new Map<string, EnvioPendente>();
   // Fim do 429 de envio por conta (ms do relógio local), valendo em todos os canais.
   readonly #bloqueios = new Map<string, number>();
+  // Tempo real: esperando a inscrição antes do primeiro GET; aviso chegou
+  // durante uma leitura; leitura agrupada agendada.
+  #aguardando = false;
+  #novidade = false;
+  #agrupando: unknown = null;
 
   constructor(porta: PortaConversa) {
     this.#porta = porta;
@@ -142,13 +169,22 @@ export class GerenciadorConversa {
       falhaLeitura: null,
       confirmadas: [],
       envio: null,
+      lacuna: false,
     });
+    this.#novidade = false;
+    if (this.#porta.inscrever?.({ serverId, channelId })) {
+      this.#aguardando = true;
+      return;
+    }
+    this.#aguardando = false;
     void this.#ler("recentes", true);
   }
 
   // Nenhum canal aberto. Ao voltar a ele, tudo é lido de novo.
   fechar(): void {
     this.#cancelarLeitura();
+    this.#pararTempoReal();
+    this.#porta.inscrever?.(null);
     this.#confirmadas = [];
     if (this.#estado.fase !== "vazio") this.#mudar(VAZIO);
   }
@@ -176,9 +212,72 @@ export class GerenciadorConversa {
   limpar(): void {
     this.#geracao++;
     this.#cancelarLeitura();
+    this.#pararTempoReal();
     this.#confirmadas = [];
     this.#pendentes.clear();
     this.#estado = VAZIO;
+  }
+
+  // ── Tempo real (chamado pelo gerenciador da sessão) ──
+
+  // Inscrição confirmada: a primeira leitura, ou sincronizar depois de reconectar.
+  inscrito(serverId: string, channelId: string): void {
+    if (!this.#deste(serverId, channelId)) return;
+    if (this.#aguardando) {
+      this.#aguardando = false;
+      void this.#ler("recentes", true);
+    } else this.#pedirRecentes();
+  }
+
+  // Mensagem nova no canal aberto: o conteúdo vem do GET.
+  novidade(serverId: string, channelId: string): void {
+    if (this.#deste(serverId, channelId) && !this.#aguardando) this.#pedirRecentes();
+  }
+
+  // Tempo real fora do ar: quem esperava a inscrição lê pelo HTTP.
+  indisponivel(): void {
+    if (!this.#aguardando || this.#estado.fase === "vazio") return;
+    this.#aguardando = false;
+    void this.#ler("recentes", true);
+  }
+
+  // subscribe.error ou subscription.ended: igual ao 404 do HTTP.
+  perdeuAcesso(serverId: string, channelId: string): void {
+    if (this.#deste(serverId, channelId)) this.#perderAcesso();
+  }
+
+  #deste(serverId: string, channelId: string): boolean {
+    const atual = this.#estado;
+    return atual.fase !== "vazio" && atual.serverId === serverId && atual.channelId === channelId;
+  }
+
+  // Uma leitura recente agrupada; com leitura em curso, outra depois dela.
+  #pedirRecentes(): void {
+    const atual = this.#estado;
+    if (atual.fase === "vazio" || atual.fase === "sem-acesso") return;
+    if (this.#leitura !== null) {
+      this.#novidade = true;
+      return;
+    }
+    if (this.#agrupando !== null) return;
+    const versao = this.#versao;
+    const agendar = this.#porta.agendar ?? ((acao: () => void, ms: number) => setTimeout(acao, ms));
+    this.#agrupando = agendar(() => {
+      this.#agrupando = null;
+      if (versao !== this.#versao) return;
+      if (this.#leitura !== null) this.#novidade = true;
+      else void this.#ler("recentes", false, true);
+    }, AGRUPAR_AVISOS_MS);
+  }
+
+  #pararTempoReal(): void {
+    this.#aguardando = false;
+    this.#novidade = false;
+    if (this.#agrupando !== null) {
+      const cancelar = this.#porta.cancelar ?? ((id: unknown) => clearTimeout(id as ReturnType<typeof setTimeout>));
+      cancelar(this.#agrupando);
+    }
+    this.#agrupando = null;
   }
 
   // Envio novo com o texto exatamente como digitado.
@@ -287,14 +386,24 @@ export class GerenciadorConversa {
       this.#confirmadas = [...this.#confirmadas, { mensagem, marca: this.#leituras }];
     }
     this.#mudar({ ...atual });
+    // O aviso do /ws pode ter trazido a mensagem antes desta resposta.
+    if (atual.mensagens.some((m) => m.id === mensagem.id)) return;
     // Uma leitura nova traz a posição real e o que outras pessoas enviaram antes.
-    void this.#ler("recentes", atual.fase !== "pronta");
+    // Ela substitui uma leitura recente em curso; "anteriores" termina primeiro.
+    if (atual.lendo === "anteriores") this.#novidade = true;
+    else void this.#ler("recentes", atual.fase !== "pronta", true);
   }
 
-  async #ler(tipo: "recentes" | "anteriores", substituir: boolean): Promise<void> {
+  // automatica: não foi pedida pela pessoa (aviso, envio, reconexão).
+  async #ler(tipo: "recentes" | "anteriores", substituir: boolean, automatica = false): Promise<void> {
     const atual = this.#estado;
     if (atual.fase === "vazio") return;
     this.#cancelarLeitura();
+    this.#aguardando = false;
+    if (tipo === "recentes") {
+      // Esta leitura já cobre os avisos anteriores a ela.
+      this.#pararTempoReal();
+    }
     const controlador = new AbortController();
     this.#leitura = controlador;
     const versao = this.#versao;
@@ -317,6 +426,8 @@ export class GerenciadorConversa {
         this.#perderAcesso();
         return;
       }
+      // Sem repetição automática depois de falha (nem 429): só Atualizar.
+      this.#novidade = false;
       if (agora.fase !== "pronta") {
         this.#mudar({ ...agora, fase: "falha", lendo: null });
         return;
@@ -327,13 +438,22 @@ export class GerenciadorConversa {
     }
 
     const pagina = resultado.pagina;
-    let janela: { mensagens: Mensagem[]; cursor: string | null };
+    let janela: { mensagens: Mensagem[]; cursor: string | null; lacuna: boolean };
     if (tipo === "anteriores")
-      janela = { mensagens: juntarAnteriores(agora.mensagens, pagina), cursor: pagina.nextCursor };
-    else if (substituir || agora.fase !== "pronta") janela = { mensagens: pagina.messages, cursor: pagina.nextCursor };
-    else janela = juntarRecentes(agora.mensagens, agora.cursor, pagina);
-    if (tipo === "recentes") this.#confirmadas = this.#confirmadas.filter((c) => c.marca >= marca);
+      janela = { mensagens: juntarAnteriores(agora.mensagens, pagina), cursor: pagina.nextCursor, lacuna: agora.lacuna };
+    else if (substituir || agora.fase !== "pronta")
+      janela = { mensagens: pagina.messages, cursor: pagina.nextCursor, lacuna: false };
+    else if (automatica && !encaixa(agora.mensagens, pagina))
+      // Mantém o trecho na tela; "Ver mensagens novas" recarrega.
+      janela = { mensagens: agora.mensagens, cursor: agora.cursor, lacuna: true };
+    else janela = { ...juntarRecentes(agora.mensagens, agora.cursor, pagina), lacuna: false };
+    // Confirmadas saem só quando a ordem real delas está na janela.
+    if (tipo === "recentes" && !janela.lacuna) this.#confirmadas = this.#confirmadas.filter((c) => c.marca >= marca);
     this.#mudar({ ...agora, ...janela, fase: "pronta", lendo: null, falhaLeitura: null });
+    if (this.#novidade) {
+      this.#novidade = false;
+      this.#pedirRecentes();
+    }
   }
 
   // 404: a conta perdeu o acesso, ou o canal ou servidor sumiu.
@@ -341,9 +461,18 @@ export class GerenciadorConversa {
     const atual = this.#estado;
     if (atual.fase === "vazio") return;
     this.#cancelarLeitura();
+    this.#pararTempoReal();
     this.#confirmadas = [];
     this.#pendentes.delete(chave(atual.serverId, atual.channelId));
-    this.#mudar({ ...atual, fase: "sem-acesso", mensagens: [], cursor: null, lendo: null, falhaLeitura: null });
+    this.#mudar({
+      ...atual,
+      fase: "sem-acesso",
+      mensagens: [],
+      cursor: null,
+      lendo: null,
+      falhaLeitura: null,
+      lacuna: false,
+    });
     this.#porta.semAcesso(atual.serverId);
   }
 

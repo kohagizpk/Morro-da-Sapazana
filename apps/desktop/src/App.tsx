@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useState, useSyncExternalStore } from "react";
-import { enviarMensagem, listarMensagens, excluirConta, aceitarConvite, gerarConvite, listarConvites, revogarConvite, alterarPerfil, criarCanal, listarCanais, consultarConta, consultarPerfil, criarServidor, listarServidores } from "./api";
+import { URL_TEMPO_REAL, enviarMensagem, listarMensagens, excluirConta, aceitarConvite, gerarConvite, listarConvites, revogarConvite, alterarPerfil, criarCanal, listarCanais, consultarConta, consultarPerfil, criarServidor, listarServidores } from "./api";
 import FormularioCredenciais, { TELAS, type Aviso, type Modo } from "./componentes/FormularioCredenciais";
 import TelaServidores from "./componentes/TelaServidores";
 import TelaEntrada from "./componentes/TelaEntrada";
@@ -47,6 +47,8 @@ export default function App() {
         listarConvites, gerarConvite, revogarConvite, aceitarConvite,
         listarCanais, criarCanal,
         listarMensagens, enviarMensagem,
+        abrirSocket: (url) => new WebSocket(url),
+        urlTempoReal: URL_TEMPO_REAL,
         aoEncerrar: (motivo) =>
           setEntrada((atual) => ({
             modo: "login",
@@ -62,6 +64,7 @@ export default function App() {
   const canais = useSyncExternalStore(gerenciador.assinar, gerenciador.canais);
   const conversa = useSyncExternalStore(gerenciador.assinar, gerenciador.conversas.estado);
   const bloqueioEnvio = useSyncExternalStore(gerenciador.assinar, gerenciador.conversas.bloqueio);
+  const tempoReal = useSyncExternalStore(gerenciador.assinar, gerenciador.tempoReal);
   // Diagnóstico de mídia aberto? A cada retorno, o foco volta ao atalho.
   const [diagnostico, setDiagnostico] = useState({ aberto: false, retornos: 0 });
   const { modo } = entrada;
@@ -122,6 +125,8 @@ export default function App() {
         acoesConversa={gerenciador.conversas}
         conversa={conversa}
         bloqueioEnvio={bloqueioEnvio}
+        tempoReal={tempoReal}
+        aoReconectar={() => gerenciador.reconectarTempoReal()}
         sessao={sessao}
         perfil={perfil}
         servidores={servidores}

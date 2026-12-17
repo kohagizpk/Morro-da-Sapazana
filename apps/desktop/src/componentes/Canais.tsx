@@ -6,6 +6,7 @@ import { ArrowLeft, CircleAlert, Hash, LoaderCircle, Plus, RefreshCw, RotateCw, 
 import { NOME_CANAL_MAXIMO } from "@sapazana/shared";
 import type { Canal, Servidor } from "../api";
 import type { EstadoConversa } from "../conversa";
+import type { EstadoTempoReal } from "../tempoReal";
 import type { EstadoCanais, ResultadoCriarCanal } from "../sessao";
 import Conversa, { type AcoesConversa } from "./Conversa";
 import { contarCaracteres, problemaDoNomeDoCanal } from "../servidores";
@@ -133,6 +134,8 @@ export function VisaoCanal({
   bloqueio,
   idConta,
   acoes,
+  tempoReal,
+  aoReconectar,
   aoVoltar,
 }: {
   servidor: Servidor;
@@ -141,6 +144,8 @@ export function VisaoCanal({
   bloqueio: number | null;
   idConta: string;
   acoes: AcoesConversa;
+  tempoReal: EstadoTempoReal;
+  aoReconectar: () => void;
   aoVoltar: () => void;
 }) {
   const barra = (atualizar: () => void, lendo: boolean) => (
@@ -161,7 +166,19 @@ export function VisaoCanal({
       </button>
     </div>
   );
-  return <Conversa key={canal.id} canal={canal} estado={conversa} bloqueio={bloqueio} idConta={idConta} acoes={acoes} barra={barra} />;
+  return (
+    <Conversa
+      key={canal.id}
+      canal={canal}
+      estado={conversa}
+      bloqueio={bloqueio}
+      idConta={idConta}
+      acoes={acoes}
+      tempoReal={tempoReal}
+      aoReconectar={aoReconectar}
+      barra={barra}
+    />
+  );
 }
 
 // Enter envia, Escape cancela antes do envio. Um envio sem resposta libera o
