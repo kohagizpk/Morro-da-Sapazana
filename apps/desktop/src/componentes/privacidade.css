@@ -1,0 +1,15 @@
+.privacidade { margin-block: 12px; font-size: 14px; text-align: center; }
+.privacidade .convites { text-align: left; }
+.privacidade p, .privacidade details, .privacidade label { margin-block: 12px; }
+.privacidade summary { cursor: pointer; font-weight: 600; }
+.privacidade .apagar { color: var(--erro-campo); }
+.privacidade .convites-acoes { flex-wrap: wrap; }
+.privacidade textarea {
+  width: 100%;
+  min-height: 150px;
+  padding: 10px;
+  color: var(--texto);
+  background: var(--campo-fundo);
+  border: 1px solid var(--campo-borda);
+  border-radius: 8px;
+}

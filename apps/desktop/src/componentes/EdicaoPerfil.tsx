@@ -122,6 +122,9 @@ export default function EdicaoPerfil({ edicao, aoMudar, perfil, aoSalvar, aoCons
         aoMudar((atual) => ({ ...atual, salvando: false, erros: { username: ARROBA_OCUPADO } }));
         refs.username.current?.focus();
         return;
+      case "restricao":
+        aoMudar((atual) => ({ ...atual, salvando: false, alerta: resultado.mensagem }));
+        return;
       case "recusado":
         aoMudar((atual) => ({ ...atual, salvando: false, alerta: PERFIL_RECUSADO }));
         botaoSalvar.current?.focus();

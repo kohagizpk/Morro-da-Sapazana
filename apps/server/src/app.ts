@@ -7,6 +7,7 @@ import { registrarRotaCadastro } from "./auth/cadastro.ts";
 import { registrarRotasCanais } from "./canais.ts";
 import { registrarRotaConta } from "./auth/conta.ts";
 import { erroDeLimite, type LimiteTentativas } from "./auth/credenciais.ts";
+import { registrarExclusao } from "./auth/exclusao.ts";
 import { registrarRotaLogin } from "./auth/login.ts";
 import { registrarRotasPerfil } from "./auth/perfil.ts";
 import { gerarHashFicticio } from "./auth/senha.ts";
@@ -149,6 +150,7 @@ export async function construirApp(opcoes: OpcoesApp): Promise<FastifyInstance> 
       hashFicticio,
     });
     registrarRotaConta(app, { db: conexao.db });
+    registrarExclusao(app, conexao.db);
     registrarRotasPerfil(app, { db: conexao.db });
     registrarRotasServidores(app, { db: conexao.db });
     registrarRotasCanais(app, { db: conexao.db });

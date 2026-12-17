@@ -19,7 +19,7 @@ Roteiro para testar no Windows real, no dual boot. Repete no Windows o teste da 
 
 - Use fones.
 - Tenha um aplicativo com som que não seja privado, como o Spotify com uma música qualquer. Não use chamadas ou áudio pessoal.
-- Leve no pendrive o arquivo `Morro-da-Sapazana-1.1e.3-teste-audio-Windows-x64.zip`. No Linux, ele está em `/home/julia/Downloads`.
+- Leve no pendrive o arquivo `Morro-da-Sapazana-1.1e.3-teste-audio-Windows-x64.zip`. No Linux, ele está em `~/Downloads`.
 - Não é preciso instalar nada nem abrir servidor.
 - Não desligue proteções do Windows. Se o Windows mostrar um aviso de segurança ao abrir o programa, anote o aviso e pare.
 

@@ -61,7 +61,7 @@ function montar(respostas: Partial<Record<string, (args?: Record<string, unknown
     (freq, volume) => {
       const tom = { freq, volume, parado: false };
       tons.push(tom);
-      return { parar: () => void (tom.parado = true) };
+      return { parar: () => { tom.parado = true; } };
     },
     relogio,
     abrirPonte,
@@ -293,7 +293,7 @@ function bloco(seq: number, ms: number, amostras: number[]): ArrayBuffer {
   const v = new DataView(dados);
   v.setBigUint64(0, BigInt(seq), true);
   v.setFloat64(8, ms, true);
-  amostras.forEach((a, i) => v.setFloat32(16 + i * 4, a, true));
+  amostras.forEach((a, i) => { v.setFloat32(16 + i * 4, a, true); });
   return dados;
 }
 

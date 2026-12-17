@@ -51,6 +51,13 @@ export function problemaDoNomeDoServidor(digitado: string): string | null {
   }
 }
 
+// Mesmo texto para o nome do canal (1.3.2): as regras de @sapazana/shared são
+// as mesmas do servidor; só a mensagem de campo vazio muda.
+export function problemaDoNomeDoCanal(digitado: string): string | null {
+  if (digitado.trim() === "") return "Digite um nome para o canal.";
+  return problemaDoNomeDoServidor(digitado);
+}
+
 // Conta pontos de código (um emoji vale 1), como o servidor.
 export function contarCaracteres(texto: string): number {
   return [...limparNomeDoServidor(texto)].length;

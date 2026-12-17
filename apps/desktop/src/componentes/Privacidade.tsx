@@ -1,0 +1,91 @@
+import { useRef, useState } from "react";
+import type { Usuario } from "../api";
+import type { EstadoPerfil, EstadoServidores } from "../sessao";
+import "./privacidade.css";
+
+interface Conta {
+  usuario: Usuario;
+  perfil: EstadoPerfil;
+  servidores: EstadoServidores;
+  aoExcluir: (senha: string) => Promise<string>;
+}
+
+function Dados({ usuario, perfil, servidores, aoExcluir }: Conta) {
+  const [confirmar, mudar] = useState(false);
+  const [enviando, enviar] = useState(false);
+  const [erro, avisar] = useState("");
+  const senha = useRef<HTMLInputElement>(null);
+  const texto = useRef<HTMLInputElement>(null);
+  const copia = perfil.fase === "pronto" && servidores.fase === "pronto" ? JSON.stringify({
+    id: usuario.id, username: perfil.perfil.username, createdAt: usuario.createdAt,
+    displayName: perfil.perfil.displayName, bio: perfil.perfil.bio,
+    servers: servidores.servidores.map(({ id, name, isOwner, createdAt }) => ({ id, name, isOwner, createdAt })),
+  }, null, 2) : null;
+
+  async function excluir() {
+    if (!senha.current || enviando) return;
+    if (!senha.current.value || texto.current?.value !== "EXCLUIR") {
+      avisar("Informe a senha e digite EXCLUIR.");
+      return;
+    }
+    enviar(true);
+    avisar("");
+    const pedido = aoExcluir(senha.current.value);
+    senha.current.value = "";
+    texto.current.value = "";
+    const resultado = await pedido;
+    if (senha.current) {
+      enviar(false);
+      avisar(resultado);
+    }
+  }
+
+  return <>
+    <details>
+      <summary>Consultar e copiar meus dados</summary>
+      {copia ? <>
+        <p>Última leitura da conta, perfil e comunidades. Selecione e copie para um arquivo privado. A área de transferência pode guardar uma cópia.</p>
+        <textarea aria-label="Meus dados em JSON" readOnly value={copia} onFocus={e => e.currentTarget.select()} />
+      </> : <p>Carregue o perfil e a lista de servidores para consultar os dados.</p>}
+    </details>
+    {confirmar ? <section>
+      <h3>Excluir minha conta</h3>
+      <p>Esta ação é permanente. Apaga seu perfil, seus vínculos e seus servidores sem outros membros, incluindo canais e convites. Se você for dono de algum servidor com outros membros, nada será apagado. Fale com Julia para resolver a propriedade.</p>
+      <label>Senha atual<input ref={senha} disabled={enviando} type="password" autoComplete="current-password" /></label>
+      <label>Digite EXCLUIR<input ref={texto} disabled={enviando} autoComplete="off" /></label>
+      <p role="alert">{erro}</p>
+      <div className="convites-acoes">
+        <button type="button" className="botao-conta" disabled={enviando} onClick={() => { mudar(false); avisar(""); }}>Cancelar</button>
+        <button type="button" className="botao-conta apagar" disabled={enviando} onClick={excluir}>{enviando ? "Excluindo…" : "Excluir definitivamente"}</button>
+      </div>
+    </section> : <button type="button" className="botao-conta apagar" onClick={() => mudar(true)}>Excluir minha conta</button>}
+  </>;
+}
+
+export default function Privacidade({ conta }: { conta?: Conta }) {
+  const caixa = useRef<HTMLDialogElement>(null);
+  const [aberta, abrir] = useState(false);
+  const [ocupada, bloquear] = useState(false);
+  return <div className="privacidade">
+    <button type="button" className="troca__botao" onClick={() => {
+      abrir(true);
+      caixa.current?.showModal();
+    }}>{conta ? "Privacidade e meus dados" : "Como usamos seus dados"}</button>
+    <dialog ref={caixa} className="convites" aria-label="Privacidade" onClose={() => abrir(false)}
+      onCancel={e => { if (ocupada) e.preventDefault(); }}>
+      <header><h2>Privacidade</h2>
+        <button type="button" className="convites-fechar" disabled={ocupada} onClick={() => caixa.current?.close()}>Fechar</button>
+      </header>
+      <p>Responsável pelo projeto: Julia. Para pedir acesso, correção, exclusão ou falar sobre privacidade, escreva para <strong>juliazpk@tutamail.com</strong>. Nunca envie sua senha ou código de convite.</p>
+      <p>Nesta versão local, a API roda neste computador. Quem administra a instalação pode acessar o banco. Julia não recebe sua conta automaticamente. Em outra instalação, procure também o responsável por ela.</p>
+      <p>Para entrar e participar de comunidades, guardamos identificador, @, senha protegida por hash, data de cadastro, nome, bio, vínculos e dados dos servidores. A bio é opcional. Evite informações sensíveis. Edite seu perfil em Minha conta.</p>
+      <p>Os dados da conta permanecem até a exclusão. O servidor guarda a impressão digital dos convites e limpa os inativos há pelo menos sete dias ao iniciar e diariamente. Os vínculos continuam após o convite vencer.</p>
+      <p>Usamos IP ou identificador em memória para limitar abusos. A sessão dura até 15 minutos. Só salvamos o tema nas preferências locais. Excluir a conta não apaga cópias externas já feitas.</p>
+      {aberta && conta && <Dados {...conta} aoExcluir={async senha => {
+        bloquear(true);
+        try { return await conta.aoExcluir(senha); }
+        finally { bloquear(false); }
+      }} />}
+    </dialog>
+  </div>;
+}

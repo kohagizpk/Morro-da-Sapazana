@@ -15,11 +15,10 @@ import {
 } from "@sapazana/shared";
 import { and, asc, eq, sql } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
-import { sessaoInvalida } from "./auth/conta.ts";
+import { consultarSessao, limitePorConta, sessaoInvalida } from "./auth/conta.ts";
 import { ESQUEMA_ERRO, invalido, LIMITE_CORPO_BYTES, semCache } from "./auth/credenciais.ts";
-import { idDaSessao } from "./auth/token.ts";
 import type { Banco } from "./db/banco.ts";
-import { serverChannels, serverMembers, users } from "./db/schema.ts";
+import { serverChannels, serverMembers } from "./db/schema.ts";
 
 const ERRO_NAO_ENCONTRADO = { erro: "Servidor não encontrado." };
 const ERRO_ID = { erro: "Identificador inválido." };
@@ -70,7 +69,8 @@ export function lerNovoCanal(corpo: unknown): { ok: true; name: string } | { ok:
 // O Drizzle pode embrulhar o erro do node:sqlite; o código fica no próprio erro ou na causa.
 function ehNomeRepetido(erro: unknown): boolean {
   for (let atual = erro; typeof atual === "object" && atual !== null; atual = (atual as { cause?: unknown }).cause) {
-    if ((atual as { errcode?: unknown }).errcode === SQLITE_UNIQUE) return true;
+    if ((atual as { errcode?: unknown }).errcode === SQLITE_UNIQUE && atual instanceof Error &&
+      atual.message.includes("server_channels.server_id, server_channels.name")) return true;
   }
   return false;
 }
@@ -78,13 +78,7 @@ function ehNomeRepetido(erro: unknown): boolean {
 export function registrarRotasCanais(app: FastifyInstance, opcoes: { db: Banco }): void {
   const { db } = opcoes;
 
-  // Token conferido antes de qualquer consulta; depois, a conta precisa existir.
-  async function contaDaSessao(autorizacao: string | undefined): Promise<string | null> {
-    const idConta = idDaSessao(app, autorizacao);
-    if (idConta === null) return null;
-    const conta = await db.select({ id: users.id }).from(users).where(eq(users.id, idConta)).get();
-    return conta === undefined ? null : idConta;
-  }
+  const contaDaSessao = consultarSessao(app, db);
 
   app.get<{ Params: { serverId: string } }>(
     "/servers/:serverId/channels",
@@ -109,24 +103,15 @@ export function registrarRotasCanais(app: FastifyInstance, opcoes: { db: Banco }
       const { serverId } = requisicao.params;
       if (!FORMATO_UUID.test(serverId)) return resposta.code(400).send(ERRO_ID);
 
-      // Vínculo e lista na mesma transação. Só os canais deste servidor.
-      const [vinculo, canais] = await db.batch([
-        db
-          .select({ serverId: serverMembers.serverId })
-          .from(serverMembers)
-          .where(and(eq(serverMembers.serverId, serverId), eq(serverMembers.userId, idConta))),
-        db
-          .select({
-            id: serverChannels.id,
-            serverId: serverChannels.serverId,
-            name: serverChannels.name,
-            createdAt: serverChannels.createdAt,
-          })
-          .from(serverChannels)
-          .where(eq(serverChannels.serverId, serverId))
-          .orderBy(asc(serverChannels.createdAt), asc(serverChannels.id)),
-      ]);
-      if (vinculo.length === 0) return resposta.code(404).send(ERRO_NAO_ENCONTRADO);
+      // Uma única leitura, sem reservar a trava de escrita. Uma linha
+      // com canal nulo distingue comunidade vazia de acesso não autorizado.
+      const linhas = await db.select({ canal: serverChannels })
+        .from(serverMembers)
+        .leftJoin(serverChannels, eq(serverChannels.serverId, serverMembers.serverId))
+        .where(and(eq(serverMembers.serverId, serverId), eq(serverMembers.userId, idConta)))
+        .orderBy(asc(serverChannels.createdAt), asc(serverChannels.id));
+      if (!linhas.length) return resposta.code(404).send(ERRO_NAO_ENCONTRADO);
+      const canais = linhas.flatMap(({ canal }) => canal ? [canal] : []);
       return resposta.code(200).send({ channels: canais satisfies Canal[] });
     },
   );
@@ -134,6 +119,7 @@ export function registrarRotasCanais(app: FastifyInstance, opcoes: { db: Banco }
   app.post<{ Params: { serverId: string } }>(
     "/servers/:serverId/channels",
     {
+      config: limitePorConta(app, "criação de canais", 60),
       bodyLimit: LIMITE_CORPO_BYTES,
       onRequest: semCache,
       schema: {
@@ -167,12 +153,17 @@ export function registrarRotasCanais(app: FastifyInstance, opcoes: { db: Banco }
           INSERT INTO server_channels (id, server_id, name, created_at)
           SELECT ${canal.id}, id, ${canal.name}, ${canal.createdAt} FROM servers
           WHERE id = ${serverId} AND owner_id = ${idConta}
+          AND (SELECT count(*) FROM server_channels WHERE server_id = ${serverId}) < 200
           RETURNING id`);
       } catch (erro) {
         if (ehNomeRepetido(erro)) return resposta.code(409).send(ERRO_NOME_REPETIDO);
         throw erro; // qualquer outra falha do banco vira 500
       }
-      if (gravado === undefined) return resposta.code(404).send(ERRO_NAO_ENCONTRADO);
+      if (gravado === undefined) {
+        const dono = await db.get(sql`SELECT id FROM servers WHERE id = ${serverId} AND owner_id = ${idConta}`);
+        if (!dono) return resposta.code(404).send(ERRO_NAO_ENCONTRADO);
+        return resposta.code(403).send({ erro: "Limite de 200 canais por servidor." });
+      }
       return resposta.code(201).send({ channel: canal });
     },
   );

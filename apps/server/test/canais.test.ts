@@ -44,9 +44,10 @@ interface Conta {
 
 let temporaria: PastaTemporaria;
 
-function abrir(): Promise<FastifyInstance> {
+function abrir(agora?: () => number): Promise<FastifyInstance> {
   return construirApp({
     caminhoBanco: temporaria.caminhoBanco,
+    agora,
     chaveJwt: CHAVE_TESTE,
     limiteCadastro: LIMITE_FOLGADO,
     limiteLogin: LIMITE_FOLGADO,
@@ -209,7 +210,7 @@ describe("canais: migração e persistência", () => {
       convites: consultar("SELECT * FROM server_invites"),
     };
 
-    const app = await abrir();
+    const app = await abrir(() => Date.parse("2026-12-02T12:00:00.000Z"));
     try {
       assert.equal(contarMigracoesAplicadas(temporaria.caminhoBanco), totalDeMigracoes());
       assert.deepEqual(

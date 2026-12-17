@@ -162,7 +162,7 @@ describe("POST /auth/register", () => {
       ["sem password", { username: "teste_x" }],
       ["objeto vazio", {}],
       ["username numérico", { username: 12345, password: SENHA_FICTICIA }],
-      ["password numérico", { username: "teste_x", password: 123456789012345678 }],
+      ["password numérico", { username: "teste_x", password: 123456789012345 }],
       ["username nulo", { username: null, password: SENHA_FICTICIA }],
       ["password como lista", { username: "teste_x", password: [SENHA_FICTICIA] }],
       ["username como objeto", { username: { nome: "teste_x" }, password: SENHA_FICTICIA }],

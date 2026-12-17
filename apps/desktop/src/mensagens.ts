@@ -28,6 +28,9 @@ export function mensagemDeLimite(operacao: Operacao, segundos: number | null): s
 export function mensagemDeFalha(operacao: Operacao, falha: Falha): string {
   const cadastro = operacao === "cadastro";
   switch (falha.tipo) {
+    case "propriedade":
+    case "cota":
+      return "A operação não está disponível para esta conta.";
     case "credenciais":
       return "Usuário ou senha inválidos.";
     case "sessao-invalida":
@@ -79,6 +82,8 @@ export interface AvisoDeTela {
 // não precisa de aviso: o login já aparece com os campos vazios.
 export function avisoDeFim(motivo: MotivoFim): AvisoDeTela | null {
   switch (motivo) {
+    case "excluida":
+      return { tipo: "status", texto: "Conta excluída." };
     case "saiu":
       return null;
     case "expirou":

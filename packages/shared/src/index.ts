@@ -117,6 +117,7 @@ export const BIO_MAXIMO = 500;
 // emojis compostos continua aceito.
 const CONTROLE_NO_NOME = /[\p{Cc}\u2028\u2029\p{Bidi_Control}]/u;
 // Na bio, só tabulação, \n e \r (quebras de linha) passam.
+// biome-ignore lint/suspicious/noControlCharactersInRegex: a regra rejeita explicitamente estes controles e permite tabulação e quebras de linha.
 const CONTROLE_NA_BIO = /[\0-\x08\x0B\x0C\x0E-\x1F\x7F-\x9F\u2028\u2029\p{Bidi_Control}]/u;
 
 export type ProblemaTextoPerfil = "malformado" | "controle" | "tamanho";

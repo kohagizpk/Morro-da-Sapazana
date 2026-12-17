@@ -11,11 +11,14 @@ import {
   PERFIL_FALHOU,
   VERIFICANDO_SESSAO,
 } from "../mensagens";
-import type { EstadoPerfil, EstadoSessao, ResultadoSalvar } from "../sessao";
+import Privacidade from "./Privacidade";
+import type { EstadoServidores, EstadoPerfil, EstadoSessao, ResultadoSalvar } from "../sessao";
 import { atualizarRascunho } from "../validacao";
 import EdicaoPerfil, { type Edicao } from "./EdicaoPerfil";
 
 interface Props {
+  servidores: EstadoServidores;
+  aoExcluir: (senha: string) => Promise<string>;
   // Qualquer estado com sessão (nunca "fora": aí o App mostra o login).
   sessao: Exclude<EstadoSessao, { fase: "fora" }>;
   perfil: EstadoPerfil;
@@ -29,6 +32,7 @@ interface Props {
 // o servidor confirmou: @ e data em GET /auth/me, nome de exibição e bio em
 // GET /auth/me/profile (1.1d.2). O id interno e o token nunca aparecem.
 export default function TelaConta({
+  servidores, aoExcluir,
   sessao,
   perfil,
   aoTentarNovamente,
@@ -73,6 +77,7 @@ export default function TelaConta({
   // Ao abrir a tela o foco vai para o título. Se um botão focado sumir
   // (por exemplo, "Tentar novamente" durante a conferência), o foco volta
   // para o título em vez de se perder.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a transição da sessão pode desmontar o controle com foco.
   useEffect(() => {
     const focado = document.activeElement;
     if (focado === null || focado === document.body || !focado.isConnected) titulo.current?.focus();
@@ -105,6 +110,9 @@ export default function TelaConta({
                 <SecaoPerfil perfil={perfil} aoTentarNovamente={aoCarregarPerfil} />
               )}
 
+              {!edicao && (
+                <Privacidade conta={{ usuario, perfil, servidores, aoExcluir }} />
+              )}
               <p role="status" className="conta__anuncio">
                 {anuncio}
               </p>

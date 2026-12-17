@@ -59,7 +59,7 @@ export default function ProvaLiveLocal({ ponte }: { ponte: Ponte }) {
     const r = recursos.current;
     r.geracao++;
     if (r.timer !== undefined) clearInterval(r.timer);
-    r.medidores.forEach((m) => m.fechar());
+    r.medidores.forEach((m) => { m.fechar(); });
     r.live?.fechar();
     r.mic?.stop();
     recursos.current = { medidores: [], geracao: r.geracao };

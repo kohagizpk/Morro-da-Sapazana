@@ -1,3 +1,4 @@
+import Privacidade from "./Privacidade";
 import { NOME_MAXIMO, NOME_MINIMO, SENHA_MAXIMO, SENHA_MINIMO } from "@sapazana/shared";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { ArrowRight, CircleAlert, CircleCheck, Eye, EyeOff, Info, LockKeyhole, User } from "lucide-react";
@@ -365,6 +366,7 @@ export default function FormularioCredenciais({
           {tela.trocar}
         </button>
       </p>
+      {modo === "cadastro" && <Privacidade />}
     </form>
   );
 }

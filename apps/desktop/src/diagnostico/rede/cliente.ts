@@ -203,7 +203,7 @@ function inicios(rotulo: Rotulo): number[] {
 function desligar() {
   pc?.close();
   pc = null;
-  receptores.forEach((r) => r.fechar());
+  receptores.forEach((r) => { r.fechar(); });
   receptores.clear();
   ponte?.fechar();
   ponte = null;

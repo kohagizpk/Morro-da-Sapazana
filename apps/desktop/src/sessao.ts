@@ -20,10 +20,13 @@
 // pode ser testado com um servidor simulado e um relógio controlado.
 import type {
   AlteracaoPerfil,
+  Canal,
   Convite,
   ConviteCriado,
   Falha,
   Perfil,
+  ResultadoCanais,
+  ResultadoCanal,
   ResultadoConta,
   ResultadoConviteCriado,
   ResultadoConvites,
@@ -62,6 +65,7 @@ export type EstadoPerfil =
 // Resultado de "Salvar". "incerto": a resposta se perdeu e a alteração pode
 // ter sido aplicada; a tela pede para consultar antes de repetir.
 export type ResultadoSalvar =
+  | { tipo: "restricao"; mensagem: string }
   | { tipo: "salvo"; perfil: Perfil }
   | { tipo: "sem-alteracao" }
   | { tipo: "ocupado" }
@@ -81,6 +85,7 @@ export type EstadoServidores =
 // "incerto": a resposta se perdeu e o servidor pode ter sido criado. Nunca
 // se repete o envio sozinho: a tela oferece atualizar a lista antes.
 export type ResultadoCriarServidor =
+  | { tipo: "restricao"; mensagem: string }
   | { tipo: "criado"; servidor: Servidor }
   | { tipo: "recusado" }
   | { tipo: "incerto" }
@@ -131,8 +136,28 @@ export interface BloqueiosConvite {
   entrada: number | null;
 }
 
+// Canais de texto do servidor aberto (1.3.2): um estado só, sempre de um
+// servidor. "sem-acesso": 404, a conta não participa mais ou o servidor sumiu.
+// "incerto": uma criação ficou sem resposta; outra só depois de uma leitura
+// bem-sucedida da lista deste servidor. "lendo": atualização com a lista na tela.
+export type EstadoCanais =
+  | { fase: "vazio" }
+  | { fase: "carregando" | "falha" | "sem-acesso"; serverId: string; incerto: boolean }
+  | { fase: "pronto"; serverId: string; canais: Canal[]; lendo: boolean; incerto: boolean };
+
+export type ResultadoCriarCanal =
+  | { tipo: "restricao"; mensagem: string }
+  | { tipo: "criado"; canal: Canal }
+  | { tipo: "conflito" }
+  | { tipo: "nao-encontrado" }
+  | { tipo: "recusado" }
+  | { tipo: "incerto" }
+  | { tipo: "ocupado" }
+  | { tipo: "encerrada" };
+
 // Por que a sessão acabou (para o aviso na tela de login).
 export type MotivoFim =
+  | "excluida"
   | "saiu" // "Sair da conta"
   | "expirou" // prazo do login venceu
   | "recusada" // o servidor respondeu 401 no /auth/me
@@ -151,6 +176,7 @@ export const RELOGIO_DO_SISTEMA: Relogio = {
 };
 
 export interface OpcoesSessao {
+  excluirConta?: (token: string, senha: string, opcoes: { sinal: AbortSignal }) => Promise<RespostaApi>;
   // GET /auth/me com o token (no app: consultarConta).
   consultar: (token: string, opcoes: { sinal: AbortSignal }) => Promise<ResultadoConta>;
   // GET e PATCH /auth/me/profile (no app: consultarPerfil e alterarPerfil).
@@ -165,19 +191,23 @@ export interface OpcoesSessao {
   gerarConvite?: (token: string, serverId: string, opcoes: { sinal: AbortSignal }) => Promise<ResultadoConviteCriado>;
   revogarConvite?: (token: string, serverId: string, inviteId: string, opcoes: { sinal: AbortSignal }) => Promise<ResultadoRevogacao>;
   aceitarConvite?: (token: string, codigo: string, opcoes: { sinal: AbortSignal }) => Promise<ResultadoServidor>;
+  // Canais (no app: listarCanais e criarCanal). Sem elas, nada é lido e a criação é recusada.
+  listarCanais?: (token: string, serverId: string, opcoes: { sinal: AbortSignal }) => Promise<ResultadoCanais>;
+  criarCanal?: (token: string, serverId: string, nome: string, opcoes: { sinal: AbortSignal }) => Promise<ResultadoCanal>;
   relogio?: Relogio;
   aoEncerrar?: (motivo: MotivoFim) => void;
 }
 
-// Mesma ordem da API: criação e depois ID. A criação confirmada entra no lugar certo.
-export function compararServidores(a: Servidor, b: Servidor): number {
+// Mesma ordem da API (servidores e canais): criação e depois ID. A criação
+// confirmada entra no lugar certo.
+export function compararServidores(a: { id: string; createdAt: string }, b: { id: string; createdAt: string }): number {
   if (a.createdAt !== b.createdAt) return a.createdAt < b.createdAt ? -1 : 1;
   if (a.id === b.id) return 0;
   return a.id < b.id ? -1 : 1;
 }
 
 // Não duplica: um ID já presente devolve a lista como estava.
-export function inserirServidor(lista: Servidor[], servidor: Servidor): Servidor[] {
+export function inserirServidor<T extends { id: string; createdAt: string }>(lista: T[], servidor: T): T[] {
   if (lista.some((item) => item.id === servidor.id)) return lista;
   return [...lista, servidor].sort(compararServidores);
 }
@@ -193,12 +223,14 @@ const PERFIL_VAZIO: EstadoPerfil = { fase: "vazio" };
 const SERVIDORES_VAZIO: EstadoServidores = { fase: "vazio" };
 const SEM_CONEXAO = { ok: false, falha: { tipo: "sem-conexao" } } as const;
 const SEM_BLOQUEIO: BloqueiosConvite = { geracao: null, entrada: null };
+const CANAIS_VAZIO: EstadoCanais = { fase: "vazio" };
 
-type Envio = "geracao" | "revogacao" | "entrada";
+type Envio = "exclusao" | "geracao" | "revogacao" | "entrada" | "canal";
 type RespostaApi = { ok: true } | { ok: false; falha: Falha };
 
 export class GerenciadorSessao {
   readonly #consultar: OpcoesSessao["consultar"];
+  readonly #excluir: OpcoesSessao["excluirConta"];
   readonly #consultarPerfil: OpcoesSessao["consultarPerfil"];
   readonly #alterarPerfil: OpcoesSessao["alterarPerfil"];
   readonly #listar: NonNullable<OpcoesSessao["listarServidores"]> | null;
@@ -207,6 +239,8 @@ export class GerenciadorSessao {
   readonly #gerarConvite: NonNullable<OpcoesSessao["gerarConvite"]> | null;
   readonly #revogarConvite: NonNullable<OpcoesSessao["revogarConvite"]> | null;
   readonly #aceitarConvite: NonNullable<OpcoesSessao["aceitarConvite"]> | null;
+  readonly #listarCanais: NonNullable<OpcoesSessao["listarCanais"]> | null;
+  readonly #criarCanal: NonNullable<OpcoesSessao["criarCanal"]> | null;
   readonly #relogio: Relogio;
   readonly #aoEncerrar: (motivo: MotivoFim) => void;
   readonly #ouvintes = new Set<() => void>();
@@ -239,9 +273,16 @@ export class GerenciadorSessao {
   // Bloqueios por conta: trocar de conta não leva nem apaga o bloqueio da outra.
   readonly #bloqueiosPorConta = new Map<string, BloqueiosConvite>();
   #bloqueios: BloqueiosConvite = SEM_BLOQUEIO;
+  #canais: EstadoCanais = CANAIS_VAZIO;
+  // Muda a cada leitura, a cada troca de servidor e a cada criação confirmada:
+  // respostas antigas (inclusive na sequência A, B, A) são ignoradas.
+  #versaoCanais = 0;
+  // Servidores com criação de canal sem resposta, até uma leitura bem-sucedida.
+  readonly #canaisIncertos = new Set<string>();
 
   constructor(opcoes: OpcoesSessao) {
     this.#consultar = opcoes.consultar;
+    this.#excluir = opcoes.excluirConta;
     this.#consultarPerfil = opcoes.consultarPerfil;
     this.#alterarPerfil = opcoes.alterarPerfil;
     this.#listar = opcoes.listarServidores ?? null;
@@ -250,6 +291,8 @@ export class GerenciadorSessao {
     this.#gerarConvite = opcoes.gerarConvite ?? null;
     this.#revogarConvite = opcoes.revogarConvite ?? null;
     this.#aceitarConvite = opcoes.aceitarConvite ?? null;
+    this.#listarCanais = opcoes.listarCanais ?? null;
+    this.#criarCanal = opcoes.criarCanal ?? null;
     this.#relogio = opcoes.relogio ?? RELOGIO_DO_SISTEMA;
     this.#aoEncerrar = opcoes.aoEncerrar ?? (() => {});
   }
@@ -259,6 +302,7 @@ export class GerenciadorSessao {
   readonly perfil = (): EstadoPerfil => this.#perfil;
   readonly servidores = (): EstadoServidores => this.#servidores;
   readonly bloqueiosConvite = (): BloqueiosConvite => this.#bloqueios;
+  readonly canais = (): EstadoCanais => this.#canais;
 
   readonly assinar = (ouvinte: () => void): (() => void) => {
     this.#ouvintes.add(ouvinte);
@@ -429,14 +473,19 @@ export class GerenciadorSessao {
       return { tipo: "criado", servidor: resultado.servidor };
     }
     switch (resultado.falha.tipo) {
+      case "cota":
+        return { tipo: "restricao", mensagem: "Limite de 50 servidores por dono atingido." };
       case "sessao-invalida":
         this.#encerrar("recusada");
         return { tipo: "encerrada" };
       case "dados-invalidos":
       case "grande-demais":
       case "formato-recusado":
-      case "limite":
         return { tipo: "recusado" };
+      case "limite":
+        return { tipo: "restricao", mensagem: resultado.falha.segundos
+          ? `Muitas tentativas. Aguarde ${resultado.falha.segundos} segundos.`
+          : "Muitas tentativas. Tente mais tarde." };
       case "cancelado":
         return { tipo: "encerrada" };
       default:
@@ -500,13 +549,114 @@ export class GerenciadorSessao {
     return this.#falhaDeEnvio("entrada", resultado.falha);
   }
 
+  // ── Canais de texto (1.3.2) ────────────────────────────────────────────
+  // Abrir um servidor: uma leitura só, se a lista atual não for dele.
+  abrirCanais(serverId: string): void {
+    if (this.#canais.fase !== "vazio" && this.#canais.serverId === serverId) return;
+    this.carregarCanais(serverId);
+  }
+
+  // Nenhum servidor aberto: apaga a lista e ignora leituras pendentes.
+  fecharCanais(): void {
+    this.#versaoCanais++;
+    if (this.#canais.fase !== "vazio") this.#mudarCanais(CANAIS_VAZIO);
+  }
+
+  // Lê (ou atualiza, com o botão) os canais do servidor. Sem polling.
+  carregarCanais(serverId: string): void {
+    const listar = this.#listarCanais;
+    if (listar === null || this.#token === null || !this.#confirmada()) return;
+    const versao = ++this.#versaoCanais;
+    const atual = this.#canais;
+    const incerto = this.#canaisIncertos.has(serverId);
+    // Atualizar o mesmo servidor mantém a lista na tela; trocar apaga a anterior.
+    if (atual.fase === "pronto" && atual.serverId === serverId) this.#mudarCanais({ ...atual, lendo: true });
+    else this.#mudarCanais({ fase: "carregando", serverId, incerto });
+
+    void this.#comToken((token, sinal) => listar(token, serverId, { sinal })).then((resultado) => {
+      if (resultado === null || versao !== this.#versaoCanais) return;
+      if (resultado.ok) {
+        this.#canaisIncertos.delete(serverId);
+        this.#mudarCanais({ fase: "pronto", serverId, canais: resultado.canais, lendo: false, incerto: false });
+      } else if (resultado.falha.tipo === "nao-encontrado") {
+        this.#mudarCanais({ fase: "sem-acesso", serverId, incerto });
+      } else {
+        this.#mudarCanais({ fase: "falha", serverId, incerto });
+      }
+    });
+  }
+
+  // Cria um canal com o nome já validado pela tela. Nunca repete o envio. Em
+  // sucesso o canal entra uma vez na lista e leituras antigas são ignoradas.
+  async criarCanal(serverId: string, nome: string): Promise<ResultadoCriarCanal> {
+    const criar = this.#criarCanal;
+    if (criar === null) return { tipo: "recusado" };
+    if (this.#canaisIncertos.has(serverId)) return { tipo: "incerto" };
+    const resultado = await this.#enviar("canal", (token, sinal) => criar(token, serverId, nome, { sinal }));
+    if (resultado === "bloqueado") return { tipo: "ocupado" }; // criar canal nunca fica bloqueado aqui
+    if (typeof resultado === "string") return { tipo: resultado };
+    const atual = this.#canais;
+    const aberto = atual.fase !== "vazio" && atual.serverId === serverId;
+    if (resultado.ok) {
+      if (aberto) {
+        this.#versaoCanais++;
+        const lista = atual.fase === "pronto" ? atual.canais : [];
+        this.#mudarCanais({ fase: "pronto", serverId, canais: inserirServidor(lista, resultado.canal), lendo: false, incerto: false });
+        // Sem lista carregada, a lista completa vem numa leitura nova.
+        if (atual.fase !== "pronto") this.carregarCanais(serverId);
+      }
+      return { tipo: "criado", canal: resultado.canal };
+    }
+    switch (resultado.falha.tipo) {
+      case "cota":
+        return { tipo: "restricao", mensagem: "Limite de 200 canais por servidor atingido." };
+      case "nome-indisponivel":
+        return { tipo: "conflito" };
+      case "nao-encontrado":
+        if (aberto) {
+          this.#versaoCanais++;
+          this.#mudarCanais({ fase: "sem-acesso", serverId, incerto: false });
+        }
+        return { tipo: "nao-encontrado" };
+      case "dados-invalidos":
+      case "grande-demais":
+      case "formato-recusado":
+        return { tipo: "recusado" };
+      case "limite":
+        return { tipo: "restricao", mensagem: resultado.falha.segundos
+          ? `Muitas tentativas. Aguarde ${resultado.falha.segundos} segundos.`
+          : "Muitas tentativas. Tente mais tarde." };
+      default:
+        // Sem resposta confiável: o canal pode ter sido criado.
+        this.#canaisIncertos.add(serverId);
+        if (aberto) this.#mudarCanais({ ...atual, incerto: true });
+        return { tipo: "incerto" };
+    }
+  }
+
+  async excluirConta(senha: string): Promise<string> {
+    const excluir = this.#excluir;
+    if (!excluir) return "Exclusão indisponível.";
+    const geracao = this.#geracao;
+    const r = await this.#enviar("exclusao", (token, sinal) => excluir(token, senha, { sinal }));
+    if (geracao !== this.#geracao || typeof r === "string") return "Operação indisponível.";
+    if (r.ok) {
+      this.#encerrar("excluida");
+      return "";
+    }
+    if (r.falha.tipo === "credenciais") return "Senha incorreta.";
+    if (r.falha.tipo === "propriedade") return "Você tem um servidor com outros membros. Solicite a transferência pelo contato de privacidade. Nada foi apagado.";
+    if (r.falha.tipo === "limite") return "Muitas tentativas. Aguarde 15 minutos.";
+    return "Exclusão não confirmada. Verifique se ainda consegue entrar antes de tentar de novo.";
+  }
+
   // Um envio de cada tipo por vez, sem repetir, e nada durante um bloqueio 429.
   async #enviar<R extends RespostaApi>(
     tipo: Envio,
     chamar: (token: string, sinal: AbortSignal) => Promise<R>,
   ): Promise<R | "ocupado" | "encerrada" | "bloqueado"> {
     if (this.#enviando.has(tipo)) return "ocupado";
-    const bloqueio = tipo === "revogacao" ? null : this.#bloqueios[tipo];
+    const bloqueio = tipo === "geracao" || tipo === "entrada" ? this.#bloqueios[tipo] : null;
     if (bloqueio !== null && bloqueio > this.#relogio.agora()) return "bloqueado";
     this.#enviando.add(tipo);
     const geracao = this.#geracao;
@@ -611,8 +761,11 @@ export class GerenciadorSessao {
       case "dados-invalidos":
       case "grande-demais":
       case "formato-recusado":
-      case "limite":
         return { tipo: "recusado" };
+      case "limite":
+        return { tipo: "restricao", mensagem: resultado.falha.segundos
+          ? `Muitas tentativas. Aguarde ${resultado.falha.segundos} segundos.`
+          : "Muitas tentativas. Tente mais tarde." };
       default:
         // Sem resposta confiável: o servidor pode ter aplicado a alteração.
         return { tipo: "incerto" };
@@ -709,6 +862,11 @@ export class GerenciadorSessao {
     this.#avisar();
   }
 
+  #mudarCanais(canais: EstadoCanais): void {
+    this.#canais = canais;
+    this.#avisar();
+  }
+
   #mudarServidores(servidores: EstadoServidores): void {
     this.#servidores = servidores;
     this.#avisar();
@@ -749,6 +907,9 @@ export class GerenciadorSessao {
     this.#pedidosConvite.clear();
     this.#enviando.clear();
     this.#bloqueios = SEM_BLOQUEIO;
+    this.#versaoCanais++;
+    this.#canais = CANAIS_VAZIO;
+    this.#canaisIncertos.clear();
     if (this.#temporizador !== null) this.#relogio.cancelar(this.#temporizador);
     this.#temporizador = null;
     this.#token = null;

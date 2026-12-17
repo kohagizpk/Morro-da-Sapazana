@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
-import { CircleAlert, Crown, Hash, Ticket, UserPlus, LoaderCircle, LogOut, Plus, RotateCw, Users, Volume2 } from "lucide-react";
+import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
+import { CircleAlert, Crown, Ticket, UserPlus, LoaderCircle, LogOut, Plus, RotateCw, Users } from "lucide-react";
 import { NOME_SERVIDOR_MAXIMO } from "@sapazana/shared";
-import type { AlteracaoPerfil, Servidor } from "../api";
+import type { AlteracaoPerfil, Canal, Servidor } from "../api";
 import { formatarDataDaConta, inicialDoNome } from "../mensagens";
-import type { EstadoPerfil, EstadoServidores, EstadoSessao, ResultadoCriarServidor, ResultadoSalvar } from "../sessao";
+import type { EstadoCanais, EstadoPerfil, EstadoServidores, EstadoSessao, GerenciadorSessao, ResultadoCriarServidor, ResultadoSalvar } from "../sessao";
 import {
   contarCaracteres,
   corDoServidor,
@@ -16,9 +16,25 @@ import type { Tema } from "../tema";
 import SeletorTema from "./SeletorTema";
 import Convites, { type AcoesConvites } from "./Convites";
 import TelaConta from "./TelaConta";
+import { FormularioCanal, ListaCanais, VisaoCanal } from "./Canais";
+
+export type AcoesCanais = Pick<GerenciadorSessao, "abrirCanais" | "fecharCanais" | "carregarCanais" | "criarCanal">;
+
+// Mesmo limite do CSS: abaixo dele a coluna de canais some e a lista vai para
+// os detalhes. Só uma lista existe na página por vez.
+const JANELA_ESTREITA = "(max-width: 760px)";
+function assinarJanela(avisar: () => void) {
+  const consulta = window.matchMedia(JANELA_ESTREITA);
+  consulta.addEventListener("change", avisar);
+  return () => consulta.removeEventListener("change", avisar);
+}
+const janelaEstreita = () => window.matchMedia(JANELA_ESTREITA).matches;
 
 interface Props {
+  aoExcluir: (senha: string) => Promise<string>;
   convites: AcoesConvites;
+  acoesCanais: AcoesCanais;
+  canais: EstadoCanais;
   // Qualquer estado com sessão (nunca "fora": aí o App mostra o login).
   sessao: Exclude<EstadoSessao, { fase: "fora" }>;
   perfil: EstadoPerfil;
@@ -39,7 +55,10 @@ type Visao = "servidores" | "conta";
 // esquerda, coluna de canais e Minha conta no rodapé, e a área de conteúdo.
 // A seleção, o formulário e a visão ficam só nesta tela (memória).
 export default function TelaServidores({
+  aoExcluir,
   convites,
+  acoesCanais,
+  canais,
   sessao,
   perfil,
   servidores,
@@ -64,18 +83,41 @@ export default function TelaServidores({
   const [confirmar, setConfirmar] = useState(false);
   const [atualizando, setAtualizando] = useState(false);
   const [enviando, setEnviando] = useState(false);
+  const atualizacaoConvite = useRef(false);
   const [anuncio, setAnuncio] = useState("");
   // Elemento que abriu o formulário: é ele que recebe o foco ao cancelar.
   const acionador = useRef<HTMLElement | null>(null);
+  const [canalId, setCanalId] = useState<string | null>(null);
+  const [criandoCanal, setCriandoCanal] = useState(false);
+  // Botão + que abriu o formulário de canal (recebe o foco ao cancelar).
+  const acionadorCanal = useRef<HTMLElement | null>(null);
+  const estreita = useSyncExternalStore(assinarJanela, janelaEstreita);
   const titulo = useRef<HTMLHeadingElement>(null);
   const botaoCriar = useRef<HTMLButtonElement>(null);
 
   const lista = usuario !== null && servidores.fase === "pronto" ? servidores.servidores : [];
   const ativo = lista.find((servidor) => servidor.id === selecionado) ?? lista[0] ?? null;
+  // Servidor aberto agora, para uma criação que termina depois de uma troca.
+  const ativoAgora = useRef(ativo?.id);
+  ativoAgora.current = ativo?.id;
+  const canalAtivo =
+    ativo !== null && canais.fase === "pronto" && canais.serverId === ativo.id ? canais.canais.find((canal) => canal.id === canalId) ?? null : null;
+
+  // Uma leitura por abertura do servidor; sem servidor, a lista é apagada.
+  const idAtivo = ativo?.id ?? null;
+  useEffect(() => {
+    if (idAtivo) acoesCanais.abrirCanais(idAtivo);
+    else acoesCanais.fecharCanais();
+  }, [acoesCanais, idAtivo]);
 
   // Quando chega uma resposta nova da lista depois de um envio incerto, libera
   // o envio. Só reage à troca do estado (não ao clique), por isso não depende de "atualizando".
+  // biome-ignore lint/correctness/useExhaustiveDependencies: só uma nova resposta pode liberar o envio incerto.
   useEffect(() => {
+    if (atualizacaoConvite.current && (servidores.fase === "pronto" || servidores.fase === "falha")) {
+      atualizacaoConvite.current = false;
+      setAnuncio(servidores.fase === "pronto" ? "Lista de servidores atualizada." : "Não foi possível atualizar os servidores.");
+    }
     if (!atualizando) return;
     // Só uma lista confirmada libera o envio; se a leitura falhar, continua bloqueado.
     if (servidores.fase === "pronto") {
@@ -91,6 +133,7 @@ export default function TelaServidores({
     if (usuario === null || enviando) return;
     acionador.current = gatilho;
     setVisao("servidores");
+    setCriandoCanal(false);
     setCriando(true);
     setAnuncio("");
   }
@@ -108,6 +151,8 @@ export default function TelaServidores({
     acionador.current = null;
     setVisao("servidores");
     setCriando(false);
+    setCriandoCanal(false);
+    setCanalId(null);
     setSelecionado(servidor.id);
     setAnuncio("");
   }
@@ -115,6 +160,7 @@ export default function TelaServidores({
   function abrirConta() {
     acionador.current = null;
     setCriando(false);
+    setCriandoCanal(false);
     setVisao("conta");
     setAnuncio("");
   }
@@ -144,14 +190,70 @@ export default function TelaServidores({
     });
   }
 
+  function escolherCanal(canal: Canal) {
+    setCriandoCanal(false);
+    setCanalId(canal.id);
+    setAnuncio("");
+    // Na janela estreita a lista dá lugar ao canal: o foco vai para o título.
+    if (estreita) requestAnimationFrame(() => titulo.current?.focus());
+  }
+
+  function voltarAosDetalhes() {
+    const id = canalId;
+    setCanalId(null);
+    requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-canal="${id}"]`)?.focus());
+  }
+
+  function abrirCriacaoCanal(gatilho: HTMLElement) {
+    acionadorCanal.current = gatilho;
+    setCriando(false);
+    setCriandoCanal(true);
+    setAnuncio("");
+  }
+
+  function fecharCriacaoCanal(aviso: string) {
+    setCriandoCanal(false);
+    setAnuncio(aviso);
+    const destino = acionadorCanal.current;
+    requestAnimationFrame(() => (destino?.isConnected ? destino : titulo.current)?.focus());
+  }
+
+  function canalCriado(canal: Canal) {
+    // A pessoa trocou de servidor durante o envio: não puxa a tela de volta.
+    if (ativoAgora.current !== canal.serverId) return;
+    setCriandoCanal(false);
+    setCanalId(canal.id);
+    setAnuncio(`Canal ${canal.name} criado.`);
+    requestAnimationFrame(() => {
+      document.querySelector(`[data-canal="${canal.id}"]`)?.scrollIntoView({ block: "nearest" });
+      titulo.current?.focus();
+    });
+  }
+
+  function atualizarServidoresECanais(serverId: string) {
+    aoCarregarServidores();
+    acoesCanais.carregarCanais(serverId);
+  }
+
   function atualizarLista() {
     setAtualizando(true);
     aoCarregarServidores();
   }
 
   const mostrarConta = visao === "conta" || usuario === null;
-  const tituloDaArea = criando || !ativo ? "Meus servidores" : "Visão geral";
+  const tituloDaArea = criando || !ativo ? "Meus servidores" : canalAtivo && !criandoCanal ? canalAtivo.name : "Visão geral";
   const repetidos = nomesRepetidos(lista);
+  const listaCanais: ReactNode = ativo && (
+    <ListaCanais
+      estado={canais}
+      servidor={ativo}
+      selecionado={canalAtivo?.id ?? null}
+      aoSelecionar={escolherCanal}
+      aoCriar={abrirCriacaoCanal}
+      aoAtualizar={() => acoesCanais.carregarCanais(ativo.id)}
+      aoAtualizarServidores={() => atualizarServidoresECanais(ativo.id)}
+    />
+  );
 
   return (
     <div className="servidores">
@@ -209,7 +311,7 @@ export default function TelaServidores({
           {ativo?.name ?? "Morro da Sapazana"}
         </p>
         <div className="servidores__painel-canais">
-          {ativo && <Canais />}
+          {!estreita && listaCanais}
         </div>
         {usuario !== null && (
           <button type="button" className="servidores__conta" title="Minha conta"
@@ -230,7 +332,7 @@ export default function TelaServidores({
         <header className="servidores__topo">
           {/* Em "Minha conta" o título vem da própria tela da conta. */}
           {!mostrarConta && (
-            <h1 id="titulo-area" ref={titulo} className="servidores__titulo" tabIndex={-1}>
+            <h1 id="titulo-area" ref={titulo} className="servidores__titulo" tabIndex={-1} title={tituloDaArea}>
               {tituloDaArea}
             </h1>
           )}
@@ -244,6 +346,9 @@ export default function TelaServidores({
         {mostrarConta ? (
           <div className="servidores__conteudo">
             <TelaConta
+              key={usuario?.id}
+              servidores={servidores}
+              aoExcluir={aoExcluir}
               sessao={sessao}
               perfil={perfil}
               aoTentarNovamente={aoTentarNovamente}
@@ -263,9 +368,27 @@ export default function TelaServidores({
             aoCancelar={() => fecharCriacao("Criação cancelada.")}
             aoAtualizar={atualizarLista}
           />
+        ) : criandoCanal && ativo ? (
+          <div className="servidores__conteudo">
+            <FormularioCanal
+              key={ativo.id}
+              servidor={ativo}
+              estado={canais}
+              aoCriar={(nome) => acoesCanais.criarCanal(ativo.id, nome)}
+              aoCriado={canalCriado}
+              aoSemAcesso={() => fecharCriacaoCanal("Servidor indisponível ou sem permissão. Atualize seus servidores.")}
+              aoCancelar={() => fecharCriacaoCanal("Criação de canal cancelada.")}
+              aoAtualizar={() => acoesCanais.carregarCanais(ativo.id)}
+            />
+          </div>
+        ) : canalAtivo && ativo ? (
+          <div className="servidores__conteudo">
+            <VisaoCanal servidor={ativo} aoVoltar={voltarAosDetalhes} />
+          </div>
         ) : (
           <div className="servidores__conteudo">
             <ConteudoServidores
+              canais={estreita ? listaCanais : null}
               aoAbrirConvites={setPainel}
               servidores={servidores}
               ativo={ativo}
@@ -277,11 +400,14 @@ export default function TelaServidores({
         )}
       </section>
       {usuario && painel && (
-        <Convites key={usuario.id} acoes={convites} painel={painel}
+        <Convites key={usuario.id + (painel === "entrar" ? ":entrar" : painel.id)} acoes={convites} painel={painel}
           fechar={() => setPainel(null)}
           consultarServidores={() => {
+            atualizacaoConvite.current = true;
+            setAnuncio("Atualizando servidores…");
             setPainel(null);
             setCriando(false);
+            setCriandoCanal(false);
             setVisao("servidores");
             aoCarregarServidores();
           }}
@@ -296,22 +422,6 @@ export default function TelaServidores({
           }}
         />
       )}
-    </div>
-  );
-}
-
-// Enquanto a API de canais não existe, a navegação mostra as duas seções vazias.
-function Canais() {
-  return (
-    <div className="servidores__canais">
-      <section>
-        <h2>Canais de texto</h2>
-        <p><Hash size={17} aria-hidden="true" />Sem canais de texto</p>
-      </section>
-      <section>
-        <h2>Canais de voz</h2>
-        <p><Volume2 size={17} aria-hidden="true" />Sem canais de voz</p>
-      </section>
     </div>
   );
 }
@@ -349,6 +459,7 @@ function BotaoServidorFaixa({
 // Carregando, falha com nova tentativa, lista vazia ou nenhum servidor escolhido.
 // Só mostra o que o servidor confirmou.
 function ConteudoServidores({
+  canais,
   aoAbrirConvites,
   servidores,
   ativo,
@@ -356,6 +467,8 @@ function ConteudoServidores({
   aoCarregar,
   aoCriar,
 }: {
+  // Lista de canais, só na janela estreita (na larga ela fica na coluna).
+  canais: ReactNode;
   aoAbrirConvites: (painel: "entrar" | Servidor) => void;
   servidores: EstadoServidores;
   ativo: Servidor | null;
@@ -424,7 +537,7 @@ function ConteudoServidores({
           <UserPlus size={17} aria-hidden="true" /> Convites
         </button>
       )}
-      <Canais />
+      {canais}
     </article>
   );
 }
@@ -463,6 +576,7 @@ function FormularioServidor({
 
   const botaoAtualizar = useRef<HTMLButtonElement>(null);
   useEffect(() => {
+    if (atualizando) return;
     if (confirmar) botaoAtualizar.current?.focus();
     else campo.current?.focus();
   }, [confirmar, atualizando]);
@@ -489,6 +603,9 @@ function FormularioServidor({
         // Saiu da conta ou o prazo acabou: a tela de login assume.
         return;
       case "ocupado":
+        return;
+      case "restricao":
+        setErro(resultado.mensagem);
         return;
       case "recusado":
         setRecusado(true);

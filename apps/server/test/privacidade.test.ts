@@ -1,0 +1,117 @@
+import assert from "node:assert/strict";
+import { DatabaseSync } from "node:sqlite";
+import { test } from "node:test";
+import { construirApp } from "../src/app.ts";
+import { cadastrar, consultarConta, criarPastaTemporaria, criarServidor, entrar, SENHA_FICTICIA } from "./ajudantes.ts";
+
+const dados = { password: SENHA_FICTICIA, confirmation: "EXCLUIR" };
+async function preparar(t: import("node:test").TestContext) {
+  const pasta = await criarPastaTemporaria();
+  const app = await construirApp({ caminhoBanco: pasta.caminhoBanco });
+  const banco = new DatabaseSync(pasta.caminhoBanco);
+  t.after(async () => {
+    banco.close();
+    await app.close();
+    await pasta.remover();
+  });
+  async function conta(username: string) {
+    const corpo = { username, password: SENHA_FICTICIA };
+    assert.equal((await cadastrar(app, corpo)).statusCode, 201);
+    return `Bearer ${(await entrar(app, corpo)).json().accessToken}`;
+  }
+  const apagar = (authorization: string, payload: object = dados) => app.inject({
+    method: "POST", url: "/auth/me/delete", headers: { authorization }, payload,
+  });
+  const dona = await conta("dona");
+  const outra = await conta("outra");
+  const servidor = (await criarServidor(app, dona, { name: "Comunidade" })).json().server.id;
+  return { app, banco, dona, outra, servidor, apagar, caminhoBanco: pasta.caminhoBanco };
+}
+
+test("exclusão exige sessão, corpo exato, confirmação e senha, limita tentativas por conta", async t => {
+  const { app, apagar, dona, outra } = await preparar(t);
+  assert.equal((await apagar("Bearer invalido")).statusCode, 401);
+  assert.equal((await apagar(dona, { ...dados, id: "outra" })).statusCode, 400);
+  assert.equal((await apagar(dona, { ...dados, confirmation: "" })).statusCode, 400);
+  for (let i = 0; i < 3; i++) assert.equal((await apagar(dona, { ...dados, password: "incorreta" })).statusCode, 403);
+  const bloqueio = await apagar(dona);
+  assert.equal(bloqueio.statusCode, 429);
+  assert.ok(bloqueio.headers["retry-after"]);
+  assert.equal((await apagar(outra)).statusCode, 204);
+  assert.equal((await consultarConta(app, dona)).statusCode, 200);
+});
+
+test("exclusão de dono preserva tudo se houver membros, mesmo em outro servidor", async t => {
+  const { app, banco, apagar, dona, outra, servidor } = await preparar(t);
+  await criarServidor(app, dona, { name: "Só meu" });
+  banco.prepare("INSERT INTO server_members SELECT ?, id FROM users WHERE username = 'outra'").run(servidor);
+  assert.equal((await apagar(dona)).statusCode, 409);
+  assert.equal(banco.prepare("SELECT id FROM servers").all().length, 2);
+  assert.equal((await apagar(outra)).statusCode, 204);
+  assert.equal((await consultarConta(app, outra)).statusCode, 401);
+  assert.equal(banco.prepare("SELECT id FROM servers").all().length, 2);
+  assert.equal((await apagar(dona)).statusCode, 204);
+  assert.equal((await consultarConta(app, dona)).statusCode, 401);
+  for (const tabela of ["servers", "server_members", "users"]) {
+    assert.equal(banco.prepare(`SELECT * FROM ${tabela}`).all().length, 0);
+  }
+});
+
+test("falha na exclusão desfaz remoção de comunidade", async t => {
+  const { banco, apagar, dona } = await preparar(t);
+  t.mock.method(console, "error", () => {});
+  banco.exec("CREATE TRIGGER falha BEFORE DELETE ON users BEGIN SELECT RAISE(ABORT,'teste'); END");
+  assert.equal((await apagar(dona)).statusCode, 500);
+  assert.equal(banco.prepare("SELECT id FROM servers").all().length, 1);
+});
+
+test("limpeza na abertura mantém ativos e revogados recentes, elimina inativos antigos", async t => {
+  const { banco, servidor, caminhoBanco } = await preparar(t);
+  const inserir = banco.prepare("INSERT INTO server_invites VALUES (?, ?, ?, ?, ?, ?)");
+  const data = (dias: number) => new Date(Date.now() + dias * 86400000).toISOString();
+  for (const [id, fim, revogado] of [["ativo", 1, null], ["velho", -9, null], ["revogado", 1, -9], ["recente", 1, 0]] as const) {
+    inserir.run(id, servidor, id, data(-10), data(fim), revogado === null ? null : data(revogado));
+  }
+  const outro = await construirApp({ caminhoBanco });
+  try {
+    await outro.ready();
+    assert.deepEqual(banco.prepare("SELECT id FROM server_invites ORDER BY id").all().map(x => x.id), ["ativo", "recente"]);
+  } finally { await outro.close(); }
+});
+
+test("limites de volume impedem novos registros e mantêm as permissões", async t => {
+  const { banco, app, servidor, dona, outra } = await preparar(t);
+  banco.exec(`WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<49)
+    INSERT INTO servers SELECT 's'||i, 's'||i, users.id, '2026' FROM n, users WHERE username='dona'`);
+  assert.equal((await criarServidor(app, dona, { name: "extra" })).statusCode, 403);
+  assert.equal((await criarServidor(app, outra, { name: "outra" })).statusCode, 201);
+  banco.prepare(`WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<200)
+    INSERT INTO server_channels SELECT 'c'||i, ?, 'c'||i, '2026' FROM n`).run(servidor);
+  const canal = (authorization: string) => app.inject({ method: "POST", url: `/servers/${servidor}/channels`,
+    headers: { authorization }, payload: { name: "extra" } });
+  assert.equal((await canal(dona)).statusCode, 403);
+  assert.equal((await canal(outra)).statusCode, 404);
+  const convite = await app.inject({ method: "POST", url: `/servers/${servidor}/invites`, headers: { authorization: dona } });
+  banco.exec(`WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<499)
+    INSERT INTO users SELECT 'u'||i, 'u'||i, 'teste', '2026', 'teste', '' FROM n`);
+  banco.prepare("INSERT INTO server_members SELECT ?,id FROM users WHERE username LIKE 'u%'").run(servidor);
+  const aceitar = (authorization: string) => app.inject({ method: "POST", url: "/invites/accept",
+    headers: { authorization }, payload: { code: convite.json().invite.code } });
+  assert.equal((await aceitar(outra)).statusCode, 404);
+  assert.equal((await aceitar(dona)).statusCode, 200);
+  assert.equal(banco.prepare("SELECT * FROM server_members WHERE server_id=?").all(servidor).length, 500);
+});
+
+test("limites por conta e operação contam conflitos e informam Retry-After", async t => {
+  const { app, servidor, dona, outra } = await preparar(t);
+  for (const [url, total] of [["/servers", 29], [`/servers/${servidor}/channels`, 60], ["/auth/me/profile", 60]] as const) {
+    const perfil = url === "/auth/me/profile";
+    const enviar = (authorization: string) => app.inject({ method: perfil ? "PATCH" : "POST", url,
+      headers: { authorization }, payload: perfil ? { username: "outra" } : {} });
+    for (let i = 0; i < total; i++) assert.equal((await enviar(dona)).statusCode, perfil ? 409 : 400);
+    const resposta = await enviar(dona);
+    assert.equal(resposta.statusCode, 429);
+    assert.ok(resposta.headers["retry-after"]);
+    assert.notEqual((await enviar(outra)).statusCode, 429);
+  }
+});

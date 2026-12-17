@@ -17,7 +17,7 @@ import type { FastifyInstance } from "fastify";
 import type { Banco } from "../db/banco.ts";
 import { users } from "../db/schema.ts";
 import { ehNomeRepetido } from "./cadastro.ts";
-import { sessaoInvalida } from "./conta.ts";
+import { limitePorConta, sessaoInvalida } from "./conta.ts";
 import { ESQUEMA_ERRO, invalido, semCache } from "./credenciais.ts";
 import { idDaSessao } from "./token.ts";
 
@@ -117,7 +117,7 @@ export function registrarRotasPerfil(app: FastifyInstance, opcoes: { db: Banco }
 
   app.patch(
     "/auth/me/profile",
-    { bodyLimit: LIMITE_CORPO_PERFIL_BYTES, onRequest: semCache, schema: { response: respostas } },
+    { config: limitePorConta(app, "edição do perfil", 60), bodyLimit: LIMITE_CORPO_PERFIL_BYTES, onRequest: semCache, schema: { response: respostas } },
     async (requisicao, resposta) => {
       const idConta = idDaSessao(app, requisicao.headers.authorization);
       if (idConta === null) {

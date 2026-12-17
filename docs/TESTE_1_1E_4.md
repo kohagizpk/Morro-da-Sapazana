@@ -34,7 +34,7 @@ A criadora confirmou o funcionamento geral da Live local em Linux e Windows. Os 
 ## Antes de começar
 
 - Use fones.
-- No Windows, leve no pendrive o arquivo `Morro-da-Sapazana-1.1e.4a-teste-live-Windows-x64.zip`. No Linux, ele está em `/home/julia/Downloads`.
+- No Windows, leve no pendrive o arquivo `Morro-da-Sapazana-1.1e.4a-teste-live-Windows-x64.zip`. No Linux, ele está em `~/Downloads`.
 - Use um aplicativo com som que não seja privado, como o Spotify com uma música qualquer. Não use chamadas nem áudio pessoal.
 - Não desligue proteções do Windows. Se aparecer um aviso de segurança, anote e pare.
 

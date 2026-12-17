@@ -8,13 +8,12 @@ import {
   problemaNoNomeDoServidor,
   type Servidor,
 } from "@sapazana/shared";
-import { asc, eq } from "drizzle-orm";
+import { asc, eq, sql } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
-import { sessaoInvalida } from "./auth/conta.ts";
+import { consultarSessao, limitePorConta, sessaoInvalida } from "./auth/conta.ts";
 import { ESQUEMA_ERRO, LIMITE_CORPO_BYTES, invalido, semCache } from "./auth/credenciais.ts";
-import { idDaSessao } from "./auth/token.ts";
 import type { Banco } from "./db/banco.ts";
-import { serverMembers, servers, users } from "./db/schema.ts";
+import { serverMembers, servers } from "./db/schema.ts";
 
 export const ESQUEMA_SERVIDOR = {
   type: "object",
@@ -53,17 +52,12 @@ export function lerNovoServidor(corpo: unknown): { ok: true; name: string } | { 
 export function registrarRotasServidores(app: FastifyInstance, opcoes: { db: Banco }): void {
   const { db } = opcoes;
 
-  // Token conferido antes de qualquer consulta; depois, a conta precisa existir.
-  async function contaDaSessao(autorizacao: string | undefined): Promise<string | null> {
-    const idConta = idDaSessao(app, autorizacao);
-    if (idConta === null) return null;
-    const conta = await db.select({ id: users.id }).from(users).where(eq(users.id, idConta)).get();
-    return conta === undefined ? null : idConta;
-  }
+  const contaDaSessao = consultarSessao(app, db);
 
   app.post(
     "/servers",
     {
+      config: limitePorConta(app, "criação de servidores", 30),
       bodyLimit: LIMITE_CORPO_BYTES,
       onRequest: semCache,
       schema: {
@@ -86,10 +80,14 @@ export function registrarRotasServidores(app: FastifyInstance, opcoes: { db: Ban
       const servidor: Servidor = { id: randomUUID(), name: leitura.name, createdAt: new Date().toISOString(), isOwner: true };
       // Comunidade e vínculo do dono numa única transação: ou os dois, ou nenhum.
       // Se a conta sumir entre a conferência e aqui, a chave estrangeira recusa (500).
-      await db.batch([
-        db.insert(servers).values({ id: servidor.id, name: servidor.name, ownerId: idConta, createdAt: servidor.createdAt }),
-        db.insert(serverMembers).values({ serverId: servidor.id, userId: idConta }),
+      const [, inseridos] = await db.batch([
+        db.run(sql`INSERT INTO servers (id, name, owner_id, created_at)
+          SELECT ${servidor.id}, ${servidor.name}, ${idConta}, ${servidor.createdAt}
+          WHERE (SELECT count(*) FROM servers WHERE owner_id = ${idConta}) < 50`),
+        db.insert(serverMembers).select(sql`SELECT id, owner_id FROM servers WHERE id = ${servidor.id}`)
+          .returning({ id: serverMembers.serverId }),
       ]);
+      if (!inseridos.length) return resposta.code(403).send({ erro: "Limite de 50 servidores por dono." });
       return resposta.code(201).send({ server: servidor });
     },
   );

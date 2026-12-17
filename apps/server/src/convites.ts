@@ -12,12 +12,11 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { FORMATO_UUID } from "@sapazana/shared";
 import { and, asc, eq, gt, isNull, sql } from "drizzle-orm";
-import type { FastifyInstance, FastifyRequest } from "fastify";
-import { sessaoInvalida } from "./auth/conta.ts";
+import type { FastifyInstance } from "fastify";
+import { consultarSessao, chaveDaConta, sessaoInvalida } from "./auth/conta.ts";
 import { erroDeLimite, ESQUEMA_ERRO, LIMITE_CORPO_BYTES, semCache, type LimiteTentativas } from "./auth/credenciais.ts";
-import { idDaSessao } from "./auth/token.ts";
 import type { Banco } from "./db/banco.ts";
-import { serverInvites, servers, users } from "./db/schema.ts";
+import { serverInvites, serverMembers, servers } from "./db/schema.ts";
 import { ESQUEMA_SERVIDOR } from "./servidores.ts";
 
 export const DURACAO_CONVITE_MS = 24 * 60 * 60 * 1000;
@@ -95,18 +94,21 @@ export function registrarRotasConvites(app: FastifyInstance, opcoes: OpcoesConvi
 
   // Limites contam por conta (UUID do token). Sem token válido, conta pelo IP.
   // O token não é registrado: vira só a chave do contador, na memória.
-  const chavePorConta = (requisicao: FastifyRequest): string => {
-    const idConta = idDaSessao(app, requisicao.headers.authorization);
-    return idConta === null ? `ip:${requisicao.ip}` : `conta:${idConta}`;
-  };
+  const chavePorConta = chaveDaConta(app);
 
-  // Token conferido antes de qualquer consulta; depois, a conta precisa existir.
-  async function contaDaSessao(autorizacao: string | undefined): Promise<string | null> {
-    const idConta = idDaSessao(app, autorizacao);
-    if (idConta === null) return null;
-    const conta = await db.select({ id: users.id }).from(users).where(eq(users.id, idConta)).get();
-    return conta === undefined ? null : idConta;
-  }
+  // Descarta metadados inativos há pelo menos 7 dias. Não altera vínculos.
+  const limpar = () => {
+    const corte = new Date(agora() - 7 * DURACAO_CONVITE_MS).toISOString();
+    return db.run(sql`DELETE FROM server_invites WHERE expires_at <= ${corte} OR revoked_at <= ${corte}`);
+  };
+  app.addHook("onReady", async () => { await limpar(); });
+  const rotina = setInterval(() => {
+    void limpar().catch(() => console.error("Falha ao limpar convites inativos."));
+  }, DURACAO_CONVITE_MS);
+  rotina.unref();
+  app.addHook("onClose", async () => { clearInterval(rotina); });
+
+  const contaDaSessao = consultarSessao(app, db);
 
   async function ehDono(serverId: string, idConta: string): Promise<boolean> {
     const linha = await db
@@ -150,7 +152,7 @@ export function registrarRotasConvites(app: FastifyInstance, opcoes: OpcoesConvi
       const { serverId } = requisicao.params;
       if (!FORMATO_UUID.test(serverId)) return resposta.code(400).send(ERRO_ID);
       if (!corpoVazio(requisicao.body)) return resposta.code(400).send(ERRO_CORPO_VAZIO);
-      if (!(await ehDono(serverId, idConta))) return resposta.code(404).send(ERRO_NAO_ENCONTRADO);
+
 
       const codigo = randomBytes(24).toString("base64url");
       const momento = agora();
@@ -159,8 +161,11 @@ export function registrarRotasConvites(app: FastifyInstance, opcoes: OpcoesConvi
         createdAt: new Date(momento).toISOString(),
         expiresAt: new Date(momento + DURACAO_CONVITE_MS).toISOString(),
       };
-      // Se o servidor sumir entre a conferência e aqui, a chave estrangeira recusa (500).
-      await db.insert(serverInvites).values({ ...convite, serverId, codeHash: hashDoCodigo(codigo) });
+      const gravado = await db.get(sql`
+        INSERT INTO server_invites (id, server_id, code_hash, created_at, expires_at)
+        SELECT ${convite.id}, id, ${hashDoCodigo(codigo)}, ${convite.createdAt}, ${convite.expiresAt}
+        FROM servers WHERE id = ${serverId} AND owner_id = ${idConta} RETURNING id`);
+      if (!gravado) return resposta.code(404).send(ERRO_NAO_ENCONTRADO);
       return resposta.code(201).send({ invite: { ...convite, code: codigo } });
     },
   );
@@ -274,11 +279,13 @@ export function registrarRotasConvites(app: FastifyInstance, opcoes: OpcoesConvi
           INSERT INTO server_members (server_id, user_id)
           SELECT server_id, ${idConta} FROM server_invites
           WHERE code_hash = ${codeHash} AND revoked_at IS NULL AND expires_at > ${agoraIso}
+            AND (SELECT count(*) FROM server_members WHERE server_id = server_invites.server_id) < 500
           ON CONFLICT (server_id, user_id) DO NOTHING`),
         db
           .select({ id: servers.id, name: servers.name, createdAt: servers.createdAt, ownerId: servers.ownerId })
           .from(serverInvites)
           .innerJoin(servers, eq(servers.id, serverInvites.serverId))
+          .innerJoin(serverMembers, and(eq(serverMembers.serverId, servers.id), eq(serverMembers.userId, idConta)))
           .where(and(eq(serverInvites.codeHash, codeHash), isNull(serverInvites.revokedAt), gt(serverInvites.expiresAt, agoraIso))),
       ]);
       const servidor = linhas[0];

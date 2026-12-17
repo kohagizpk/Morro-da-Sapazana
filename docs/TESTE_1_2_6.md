@@ -79,12 +79,12 @@ Em código do produto: 5 `useExhaustiveDependencies` e 1 `useSemanticElements`. 
 ## Limites conhecidos
 
 - **Windows:** o CI confirmou a compilação e os testes automatizados no Windows Server 2025. A interface e os dispositivos no Windows 10/11 exigem testes próprios.
-- **Diagnóstico de áudio do Windows.** O CI usa as opções padrão. O módulo nativo `diagnostico_audio_windows.rs` exige Windows e a opção `diagnostico-teste`, ausente neste workflow. Já as regras de `regras.rs` também entram via `cfg(test)` em qualquer sistema. O Clippy analisa essas regras com `--all-targets`. O workflow não executa os testes Rust. Na revisão local no Linux, os 9 testes de regras passaram com `cargo test --offline --locked --manifest-path apps/desktop/src-tauri/Cargo.toml regras_audio_windows`. A captura real continua dependendo de teste no Windows.
+- **Diagnóstico de áudio do Windows.** O CI usa as opções padrão. O módulo nativo `diagnostico_audio_windows.rs` exige Windows e a opção `diagnostico-teste`, ausente neste workflow. Já as regras de `regras.rs` também entram via `cfg(test)` em qualquer sistema. O Clippy analisa essas regras com `--all-targets`. O workflow original não executava os testes Rust. A revisão posterior adicionou cargo test e a auditoria npm. Na revisão local no Linux, os 9 testes de regras passaram com `cargo test --offline --locked --manifest-path apps/desktop/src-tauri/Cargo.toml regras_audio_windows`. A captura real continua dependendo de teste no Windows.
 - **Código `cfg(dev)` do Linux:** está coberto. O `tauri-build` considera desenvolvimento quando falta a feature `custom-protocol`, então `typecheck` e `rust:clippy` compilam esse código. O `npm run build` não compila.
 - **Linux:** a lista de pacotes veio do `Cargo.lock` (WebKitGTK 4.1 e D-Bus). Se o Ubuntu exigir outro pacote, o passo **Bibliotecas do Tauri** ou o **typecheck** vai falhar mostrando o nome dele.
 - **Rust:** o CI usa o Rust estável do dia. Localmente foi usado o 1.100.1. Uma versão nova do Clippy pode trazer avisos novos, que não bloqueiam.
 - Sem cache de dependências: cada execução baixa tudo de novo. Avaliar cache depois de medir os tempos reais.
-- Testes Rust (`cargo test`), provas de mídia, hardware e telas continuam manuais.
+- Provas de mídia com ambiente especial, hardware e telas continuam manuais.
 
 ## Limpeza
 

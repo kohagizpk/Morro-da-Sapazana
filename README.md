@@ -98,7 +98,8 @@ A cada push na `main` e a cada pull request para ela, o GitHub roda o workflow [
 
 | Verificação | Comando local |
 |---|---|
-| Instalação limpa | `npm ci` |
+| Instalação limpa | `npm ci --ignore-scripts` |
+| Testes Rust | `cargo test --locked --manifest-path apps/desktop/src-tauri/Cargo.toml` |
 | Tipos (TypeScript e `cargo check`) | `npm run typecheck` |
 | Clippy, só erros | `npm run rust:clippy` |
 | Testes do servidor | `npm run test:server` |
@@ -115,7 +116,11 @@ A cada push na `main` e a cada pull request para ela, o GitHub roda o workflow [
 
 Esses comandos só conferem e não alteram nada. Os avisos do Clippy (7 na medição inicial) aparecem no registro, mas não bloqueiam. O projeto não foi reformatado de uma vez. A correção da dívida antiga fica para tarefas próprias.
 
-O CI não roda os testes Rust (`cargo test`), porque eles misturam testes de unidade com provas de mídia que precisam de PipeWire real, Chromium e redes virtuais. Também ficam de fora os testes com hardware (microfone, câmera e tela). Compilar a interface não significa que ela foi aprovada: os testes de tela continuam manuais. O código Windows do diagnóstico de áudio (feature `diagnostico-teste`) não é compilado no CI.
+O CI executa os testes Rust padrão. Testes ignorados, dispositivos físicos e interface continuam fora da cobertura automática. As provas isoladas de PipeWire dependem das ferramentas locais e podem ser puladas. No Windows o diagnóstico nativo ainda requer a opção `diagnostico-teste`. A auditoria `npm audit --omit=dev` gera um relatório no Linux sem bloquear a compilação.
+
+### Dados da conta
+
+Consulte [Privacidade na versão local](PRIVACIDADE.md) e o [roteiro de teste com dados fictícios](docs/TESTE_PRIVACIDADE.md).
 
 ## Compilação
 

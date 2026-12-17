@@ -31,6 +31,7 @@ function useEspera(ate: number | null) {
 
 export default function Convites(props: Props) {
   const { painel, acoes, fechar } = props;
+  const [ocupado, ocupar] = useState(false);
   const caixa = useRef<HTMLDialogElement>(null);
   const bloqueios = useSyncExternalStore(acoes.assinar, acoes.bloqueiosConvite);
   const espera = useEspera(painel === "entrar" ? bloqueios.entrada : bloqueios.geracao);
@@ -45,20 +46,20 @@ export default function Convites(props: Props) {
     };
   }, []);
   return (
-    <dialog ref={caixa} aria-labelledby="titulo-convites" className="convites" onCancel={fechar}>
+    <dialog ref={caixa} aria-labelledby="titulo-convites" className="convites" onCancel={e => { e.preventDefault(); if (!ocupado) fechar(); }}>
       <header>
         <Ticket size={22} aria-hidden="true" />
         <h2 id="titulo-convites">{painel === "entrar" ? "Entrar com convite" : "Convites"}</h2>
-        <button type="button" className="convites-fechar" aria-label="Fechar" onClick={fechar}><X size={20} /></button>
+        <button type="button" className="convites-fechar" aria-label="Fechar" disabled={ocupado} onClick={fechar}><X size={20} /></button>
       </header>
       {painel === "entrar"
-        ? <Entrada {...props} espera={espera} />
-        : <Painel servidor={painel} acoes={acoes} espera={espera} />}
+        ? <Entrada ocupar={ocupar} {...props} espera={espera} />
+        : <Painel key={painel.id} ocupar={ocupar} servidor={painel} acoes={acoes} espera={espera} />}
     </dialog>
   );
 }
 
-function Entrada({ acoes, aoEntrar, consultarServidores, espera }: Props & { espera: string | null }) {
+function Entrada({ acoes, aoEntrar, consultarServidores, espera, ocupar }: Props & { ocupar: (valor: boolean) => void; espera: string | null }) {
   const campo = useRef<HTMLInputElement>(null);
   const [erro, setErro] = useState("");
   const [enviando, setEnviando] = useState(false);
@@ -72,10 +73,12 @@ function Entrada({ acoes, aoEntrar, consultarServidores, espera }: Props & { esp
       campo.current.focus();
       return;
     }
+    ocupar(true);
     setEnviando(true);
     setErro("");
     const r = await acoes.entrarComConvite(codigo);
     if (!campo.current) return;
+    ocupar(false);
     setEnviando(false);
     if (r.tipo === "entrou") return aoEntrar(r.servidor, r.jaParticipava);
     if (r.tipo === "incerto") {
@@ -133,7 +136,8 @@ function Codigo({ convite, ocultar }: { convite: ConviteCriado; ocultar: () => v
   );
 }
 
-function Painel({ servidor, acoes, espera }: { servidor: Servidor; acoes: AcoesConvites; espera: string | null }) {
+function Painel({ servidor, acoes, espera, ocupar }: { ocupar: (valor: boolean) => void; servidor: Servidor; acoes: AcoesConvites; espera: string | null }) {
+  const montado = useRef<HTMLButtonElement>(null);
   const [lista, setLista] = useState<Convite[]>([]);
   const [novo, setNovo] = useState<ConviteCriado | null>(null);
   const [alvo, setAlvo] = useState<string | null>(null);
@@ -148,6 +152,7 @@ function Painel({ servidor, acoes, espera }: { servidor: Servidor; acoes: AcoesC
     recarregar(n => n + 1);
   };
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a revisão solicita outra leitura mesmo quando o servidor é o mesmo.
   useEffect(() => {
     let cancelado = false;
     void acoes.listarConvites(servidor.id).then(r => {
@@ -167,10 +172,13 @@ function Painel({ servidor, acoes, espera }: { servidor: Servidor; acoes: AcoesC
 
   async function alterar(id?: string) {
     if (ocupado || (!id && (espera || novo))) return;
+    ocupar(true);
     setFase(id ? "revogando" : "gerando");
     setErro("");
     setAviso("");
     const r = id ? await acoes.revogarConvite(servidor.id, id) : await acoes.gerarConvite(servidor.id);
+    if (!montado.current) return;
+    ocupar(false);
     setAlvo(null);
     if (r.tipo === "gerado") {
       setNovo(r.convite);
@@ -202,7 +210,7 @@ function Painel({ servidor, acoes, espera }: { servidor: Servidor; acoes: AcoesC
         </button>}
       <div className="convites-barra">
         <h3>Convites ativos</h3>
-        <button type="button" disabled={ocupado && fase !== "falha"} onClick={atualizar}>
+        <button type="button" ref={montado} disabled={ocupado && fase !== "falha"} onClick={atualizar}>
           <RefreshCw size={14} /> Atualizar lista
         </button>
       </div>

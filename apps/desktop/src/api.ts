@@ -1,5 +1,6 @@
 // Cliente da API local. Fala só com as rotas de conta (/auth/...), de
-// servidores (/servers) e de convites (1.2.4) do servidor deste computador.
+// servidores (/servers), de convites (1.2.4) e de canais de texto (1.3.2) do
+// servidor deste computador.
 //
 // Proteções:
 // - credenciais só no corpo JSON e o token só no cabeçalho Authorization
@@ -16,10 +17,13 @@ import {
   FORMATO_USERNAME_CANONICO,
   FORMATO_UUID,
   limparNomeDeExibicao,
+  limparNomeDoCanal,
   limparNomeDoServidor,
   problemaNaBio,
   problemaNoNomeDeExibicao,
+  problemaNoNomeDoCanal,
   problemaNoNomeDoServidor,
+  type Canal,
   type Credenciais,
   type Perfil,
   type Servidor,
@@ -28,7 +32,7 @@ import {
 
 // Credenciais, dados da conta (o id é interno: nunca vai para a tela) e
 // perfil têm o mesmo formato no servidor e no app.
-export type { Credenciais, Perfil, Servidor, Usuario };
+export type { Canal, Credenciais, Perfil, Servidor, Usuario };
 
 export const BASE_API = "http://127.0.0.1:3000";
 export const PRAZO_MS = 10_000;
@@ -42,14 +46,16 @@ export interface SessaoDoLogin {
 }
 
 export type Falha =
+  | { tipo: "propriedade" }
+  | { tipo: "cota" }
   | { tipo: "credenciais" } // 401 no login
   | { tipo: "sessao-invalida" } // 401 no /auth/me
-  | { tipo: "nome-indisponivel" } // 409 no cadastro ou na troca do @
+  | { tipo: "nome-indisponivel" } // 409 no cadastro, na troca do @ ou no nome do canal
   | { tipo: "dados-invalidos" } // 400
   | { tipo: "grande-demais" } // 413
   | { tipo: "formato-recusado" } // 415
   | { tipo: "limite"; segundos: number | null } // 429 (+ Retry-After, se válido)
-  | { tipo: "nao-encontrado" } // 404 nas rotas de convite
+  | { tipo: "nao-encontrado" } // 404 nas rotas de convite e de canais
   | { tipo: "erro-servidor" } // 5xx
   | { tipo: "resposta-inesperada" }
   | { tipo: "tempo-esgotado" }
@@ -76,6 +82,8 @@ export interface ConviteCriado extends Convite {
 export type ResultadoConvites = { ok: true; convites: Convite[] } | { ok: false; falha: Falha };
 export type ResultadoConviteCriado = { ok: true; convite: ConviteCriado } | { ok: false; falha: Falha };
 export type ResultadoRevogacao = { ok: true } | { ok: false; falha: Falha };
+export type ResultadoCanais = { ok: true; canais: Canal[] } | { ok: false; falha: Falha };
+export type ResultadoCanal = { ok: true; canal: Canal } | { ok: false; falha: Falha };
 
 // Só os campos que mudaram. Nunca vai vazio nem com o id da conta.
 export type AlteracaoPerfil = Partial<Perfil>;
@@ -169,6 +177,7 @@ export function listarServidores(token: string, opcoes: Opcoes = {}): Promise<Re
 // o que fazer quando a resposta se perde (ver sessao.ts).
 export function criarServidor(token: string, nome: string, opcoes: Opcoes = {}): Promise<ResultadoServidor> {
   return requisitar({ metodo: "POST", caminho: "/servers", token, nome }, opcoes, (status, corpo) => {
+    if (status === 403) return { ok: false, falha: { tipo: "cota" } };
     if (status === 201) {
       const servidor = ehObjeto(corpo) ? servidorValido(corpo.server) : null;
       return servidor === null ? INESPERADA : { ok: true, servidor };
@@ -239,6 +248,43 @@ export function aceitarConvite(token: string, codigo: string, opcoes: Opcoes = {
   });
 }
 
+// ── Canais de texto (1.3.2) ──────────────────────────────────────────────
+// GET /servers/:id/channels: dono e membros. Cada canal precisa ser deste
+// servidor e ter ID único; qualquer desvio recusa a lista inteira.
+export function listarCanais(token: string, serverId: string, opcoes: Opcoes = {}): Promise<ResultadoCanais> {
+  if (!FORMATO_UUID.test(serverId)) return Promise.resolve(ID_INVALIDO);
+  return requisitar({ metodo: "GET", caminho: `/servers/${serverId}/channels`, token }, opcoes, (status, corpo) => {
+    if (status === 200) {
+      const lista = ehObjeto(corpo) && Array.isArray(corpo.channels) ? corpo.channels.map((c) => canalValido(c, serverId)) : null;
+      if (lista === null || lista.some((canal) => canal === null)) return INESPERADA;
+      const canais = lista as Canal[];
+      if (new Set(canais.map((canal) => canal.id)).size !== canais.length) return INESPERADA;
+      return { ok: true, canais };
+    }
+    if (status === 401) return SESSAO_INVALIDA;
+    if (status === 404) return NAO_ENCONTRADO;
+    return null;
+  });
+}
+
+// POST /servers/:id/channels com somente { name }, sem "#" acrescentado. Só o
+// dono cria; para os outros a API responde 404. Não repete sozinho.
+export function criarCanal(token: string, serverId: string, nome: string, opcoes: Opcoes = {}): Promise<ResultadoCanal> {
+  if (!FORMATO_UUID.test(serverId)) return Promise.resolve(ID_INVALIDO);
+  const corpo = { name: limparNomeDoCanal(nome) };
+  return requisitar({ metodo: "POST", caminho: `/servers/${serverId}/channels`, token, corpo }, opcoes, (status, resposta) => {
+    if (status === 403) return { ok: false, falha: { tipo: "cota" } };
+    if (status === 201) {
+      const canal = ehObjeto(resposta) ? canalValido(resposta.channel, serverId) : null;
+      return canal === null ? INESPERADA : { ok: true, canal };
+    }
+    if (status === 401) return SESSAO_INVALIDA;
+    if (status === 404) return NAO_ENCONTRADO;
+    if (status === 409) return { ok: false, falha: { tipo: "nome-indisponivel" } };
+    return null;
+  });
+}
+
 function tratarPerfil(status: number, corpo: unknown): ResultadoPerfil | null {
   if (status === 200) {
     const perfil = ehObjeto(corpo) ? perfilValido(corpo.profile) : null;
@@ -255,11 +301,29 @@ export function lerRetryAfter(valor: string | null): number | null {
   return segundos > 0 && segundos <= UM_DIA_EM_SEGUNDOS ? segundos : null;
 }
 
+export function excluirConta(token: string, password: string, opcoes: Opcoes = {}) {
+  return requisitar<{ ok: true }>({
+    metodo: "POST", caminho: "/auth/me/delete", token, corpo: { password, confirmation: "EXCLUIR" },
+  }, opcoes, (status) => {
+    if (status === 204) return { ok: true };
+    if (status === 401) return { ok: false, falha: { tipo: "sessao-invalida" } };
+    if (status === 403) return { ok: false, falha: { tipo: "credenciais" } };
+    if (status === 409) return { ok: false, falha: { tipo: "propriedade" } };
+    return null;
+  });
+}
+
 type Pedido =
+  | { metodo: "POST"; caminho: "/auth/me/delete"; token: string; corpo: { password: string; confirmation: "EXCLUIR" } }
   | { metodo: "POST"; caminho: "/auth/register" | "/auth/login"; credenciais: Credenciais }
   | { metodo: "POST"; caminho: "/servers"; token: string; nome: string }
-  | { metodo: "POST"; caminho: `/servers/${string}/invites` | `/servers/${string}/invites/${string}/revoke` | "/invites/accept"; token: string; corpo: { code?: string } }
-  | { metodo: "GET"; caminho: "/auth/me" | "/auth/me/profile" | "/servers" | `/servers/${string}/invites`; token: string }
+  | {
+      metodo: "POST";
+      caminho: `/servers/${string}/invites` | `/servers/${string}/invites/${string}/revoke` | "/invites/accept" | `/servers/${string}/channels`;
+      token: string;
+      corpo: { code?: string; name?: string };
+    }
+  | { metodo: "GET"; caminho: "/auth/me" | "/auth/me/profile" | "/servers" | `/servers/${string}/invites` | `/servers/${string}/channels`; token: string }
   | { metodo: "PATCH"; caminho: "/auth/me/profile"; token: string; campos: AlteracaoPerfil };
 
 type Falhou = { ok: false; falha: Falha };
@@ -313,7 +377,7 @@ function montarCorpo(pedido: Pedido): { headers: Record<string, string>; body?: 
   switch (pedido.metodo) {
     case "POST":
       if ("corpo" in pedido) {
-        // Convites: {} para gerar e revogar, { code } para entrar.
+        // Convites: {} para gerar e revogar, { code } para entrar; canais: { name }.
         return {
           headers: { Authorization: `Bearer ${pedido.token}`, "Content-Type": "application/json" },
           body: JSON.stringify(pedido.corpo),
@@ -407,6 +471,20 @@ function servidorValido(valor: unknown): Servidor | null {
   if (!dataValida(createdAt)) return null;
   if (typeof isOwner !== "boolean") return null;
   return { id, name, createdAt, isOwner };
+}
+
+// { id, serverId, name, createdAt }: UUIDs, o servidor pedido, o nome nas
+// regras de @sapazana/shared (já sem espaços nas pontas) e a data ISO real.
+// Campos a mais não são copiados.
+function canalValido(valor: unknown, serverIdPedido: string): Canal | null {
+  if (!ehObjeto(valor)) return null;
+  const { id, serverId, name, createdAt } = valor;
+  if (typeof id !== "string" || !FORMATO_UUID.test(id)) return null;
+  if (serverId !== serverIdPedido) return null;
+  if (typeof name !== "string" || problemaNoNomeDoCanal(name) !== null) return null;
+  if (limparNomeDoCanal(name) !== name) return null;
+  if (!dataValida(createdAt)) return null;
+  return { id, serverId: serverIdPedido, name, createdAt };
 }
 
 // { id, createdAt, expiresAt }: UUID e datas ISO reais. Campos a mais não são copiados.

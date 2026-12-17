@@ -73,6 +73,10 @@ jobs:
         if: ${{ !cancelled() && steps.instalar.outcome == 'success' }}
         run: npm run rust:clippy
 
+      - name: Testes Rust sem hardware
+        if: ${{ !cancelled() && steps.instalar.outcome == 'success' }}
+        run: cargo test --locked --manifest-path apps/desktop/src-tauri/Cargo.toml
+
       - name: Testes do servidor (npm run test:server)
         if: ${{ !cancelled() && steps.instalar.outcome == 'success' }}
         run: npm run test:server
@@ -87,6 +91,11 @@ jobs:
 
       # Relatório da dívida antiga de estilo: mostra os problemas sem bloquear.
       # Roda só no Linux para não contar finais de linha do Windows como diferença.
+      - name: Auditoria de produção
+        if: ${{ !cancelled() && steps.instalar.outcome == 'success' && runner.os == 'Linux' }}
+        continue-on-error: true
+        run: npm audit --omit=dev
+
       - name: Relatório · Biome lint (não bloqueia)
         if: ${{ !cancelled() && steps.instalar.outcome == 'success' && runner.os == 'Linux' }}
         continue-on-error: true

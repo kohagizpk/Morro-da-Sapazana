@@ -27,10 +27,10 @@ Revisão da versão local 1.1c.5. A [validação da 1.1c.6](TESTE_1_1C_6.md) foi
 
 ## Publicação e sessões longas
 
-- [ ] **Edição do perfil (antes da 1.5).** Limitar PATCH /auth/me/profile por conta autenticada, incluindo tentativas que recebem 409. Testar 429, Retry-After, recuperação e isolamento entre contas. Preservar o rascunho e informar o prazo no desktop.
-- [ ] **Servidores por conta (antes da 1.5).** Definir limite de criações por intervalo e de servidores por dono. Aplicar no backend e testar criações simultâneas. Avaliar paginação da lista de comunidades.
-- [ ] **Canais de texto (antes da 1.5).** Definir limite por servidor e por intervalo de criação. Testar concorrência e listas grandes. Restringir a consulta de canais no próprio SQL ao vínculo de membro. Hoje a API responde 404 a terceiros, mas o lote também carrega a lista antes de descartar o resultado.
-- [ ] **Propriedade na exclusão de conta.** A chave estrangeira impede apagar a conta de um dono. Antes de liberar a exclusão, definir transferência ou exclusão explícita da comunidade e testar que outros membros não perdem dados por acidente.
+- [x] **Limites iniciais e privacidade local.** [Escopo, decisões e verificações](TESTE_PRIVACIDADE.md). Limites por conta para perfil, servidores, canais e exclusão. Tetos transacionais de comunidades próprias, canais e membros. Consulta de canais restrita ao vínculo.
+- [ ] **Antes do piloto.** Medir e ajustar limites e paginação, definir capacidade de convites, validar credenciais e proteção contra tentativas distribuídas. Completar transferência de propriedade com aceite do sucessor, saída, remoção e banimento de membros. Validar restauração sem reintroduzir exclusões.
+- [ ] **Antes do histórico de mensagens.** Definir acesso às mensagens anteriores à entrada, retenção, exclusão e conteúdo da cópia. Atualizar o aviso antes de armazenar mensagens. Na 1.3.4 testar ping/pong, expiração, remoção e reconexão com os prazos reais do proxy.
+- [ ] **Manutenção.** Separar o estado de canais, servidores e convites do gerenciador de sessão após estabilizar a 1.3.2. Avaliar nomes visualmente confundíveis e migração antes de mudar a comparação exata. Medir cache de CI, avaliar atualizações automáticas e resolver alertas de estilo sem alterações em massa.
 - [ ] **Ferramentas de desenvolvimento.** Na revisão da 1.2.1, o npm apontou quatro alertas moderados na árvore de desenvolvimento (drizzle-kit, @esbuild-kit e esbuild). Reavaliar atualizações compatíveis e testar migrações antes de publicar. A auditoria sem dependências de desenvolvimento retornou zero alertas.
 
 - [ ] **14 · Configurar ambientes na 1.5.** Revisar `HOST`, `PORT` e `JWT_SECRET` no servidor e `VITE_API_URL` no desktop. Manter o segredo só no servidor. Preservar o padrão local. Conferir URL de produção, CORS e `connect-src` da CSP no aplicativo compilado.
