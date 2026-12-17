@@ -136,6 +136,89 @@ describe("1.4.1 · Solicitações de amizade", () => {
     await temporaria.remover();
   });
 
+  it("1.4.3 · só a dupla aceita lê e escreve, mesmo conhecendo o id", async () => {
+    const ana = await conta("ana_teste");
+    const bia = await conta("bia_teste");
+    const caio = await conta("caio_teste");
+    const { id } = await pedido(ana, "bia_teste");
+    const url = `/friends/${id}/messages`;
+    const payload = { text: "oi 🐸", clientMessageId: randomUUID() };
+    const ler = (c: Conta) => app.inject({ method: "GET", url, headers: { authorization: c.bearer } });
+    const enviar = (c: Conta) => app.inject({ method: "POST", url, headers: { authorization: c.bearer }, payload });
+    assert.equal((await app.inject({ method: "GET", url })).statusCode, 401);
+    assert.equal((await ler(ana)).statusCode, 404);
+    assert.equal((await enviar(bia)).statusCode, 404);
+    assert.equal((await agir(bia, id, "accept")).statusCode, 204);
+    assert.equal((await enviar(ana)).statusCode, 201);
+    assert.equal((await enviar(ana)).statusCode, 200);
+    payload.text = "mudou";
+    assert.equal((await enviar(ana)).statusCode, 409);
+    assert.equal((await ler(caio)).statusCode, 404);
+    assert.equal((await enviar(caio)).statusCode, 404);
+    const headers = { authorization: bia.bearer };
+    assert.equal((await app.inject({ method: "POST", url, headers, payload: { ...payload, author: ana.id } })).statusCode, 400);
+    const mensagens = (await ler(bia)).json().messages;
+    assert.equal(mensagens.length, 1);
+    assert.equal(mensagens[0].author.id, ana.id);
+    assert.equal(mensagens[0].text, "oi 🐸");
+    assert.equal((await app.inject({ method: "GET", url: `/servers/${randomUUID()}/channels/${id}/messages`, headers })).statusCode, 404);
+  });
+
+  it("1.4.3 · paginação, isolamento entre duplas, retenção e exclusão da conta", async () => {
+    const ana = await conta("ana_teste");
+    const bia = await conta("bia_teste");
+    const caio = await conta("caio_teste");
+    const { id } = await pedido(ana, "bia_teste");
+    const outro = await pedido(ana, "caio_teste");
+    assert.equal((await agir(bia, id, "accept")).statusCode, 204);
+    assert.equal((await agir(caio, outro.id, "accept")).statusCode, 204);
+    const headers = { authorization: ana.bearer };
+    const url = `/friends/${id}/messages`;
+    const ler = (rota: string) => app.inject({ method: "GET", url: rota, headers });
+    const enviar = (text: string) => app.inject({ method: "POST", url, headers, payload: { text, clientMessageId: randomUUID() } });
+    assert.equal((await enviar("primeira")).statusCode, 201);
+    relogio += 1000;
+    assert.equal((await enviar("segunda")).statusCode, 201);
+    const pagina = (await ler(`${url}?limit=1`)).json();
+    assert.equal(pagina.messages[0].text, "segunda");
+    assert.equal((await ler(`${url}?before=${pagina.nextCursor}`)).json().messages[0].text, "primeira");
+    const outra = `/friends/${outro.id}/messages`;
+    assert.deepEqual((await ler(outra)).json().messages, []);
+    assert.equal((await ler(`${outra}?before=${pagina.nextCursor}`)).statusCode, 400);
+    relogio = INICIO + 30 * 86_400_000;
+    assert.equal((await ler(url)).json().messages.length, 1);
+    await app.close();
+    app = await abrir();
+    await app.ready();
+    const total = () => sqlite((b) => b.prepare("SELECT * FROM direct_messages").all().length);
+    assert.equal(total(), 1);
+    sqlite((b) => b.prepare("DELETE FROM users WHERE id = ?").run(bia.id));
+    assert.equal(total(), 0);
+    assert.equal((await ler(url)).statusCode, 404);
+  });
+
+  it("1.4.3 · migração 0007 preserva a amizade aceita e inicia a conversa vazia", async () => {
+    await app.close();
+    await temporaria.remover();
+    temporaria = await criarPastaTemporaria();
+    const id = randomUUID();
+    const contas = ["ana_antiga", "bia_antiga"].map((username) => ({
+      id: randomUUID(), username, createdAt: new Date(INICIO).toISOString(),
+    }));
+    await bancoComMigracoes(temporaria.caminhoBanco, 7, contas);
+    sqlite((b) => {
+      b.exec("UPDATE users SET display_name = username");
+      b.prepare("INSERT INTO friendships (id, requester_id, addressee_id, status, created_at, accepted_at) VALUES (?, ?, ?, 'accepted', ?, ?)")
+        .run(id, contas[0].id, contas[1].id, contas[0].createdAt, contas[1].createdAt);
+    });
+    app = await abrir();
+    const ana = await login("ana_antiga");
+    assert.equal((await amigos(ana))[0].id, id);
+    const r = await app.inject({ method: "GET", url: `/friends/${id}/messages`, headers: { authorization: ana.bearer } });
+    assert.equal(r.statusCode, 200);
+    assert.deepEqual(r.json(), { messages: [], nextCursor: null });
+  });
+
   it("migração 0006 sobre um banco da 0005 com dados preserva tudo e continua após reabrir", async () => {
     await app.close();
     await temporaria.remover();
@@ -147,8 +230,7 @@ describe("1.4.1 · Solicitações de amizade", () => {
       b.prepare("INSERT INTO server_members (server_id, user_id) VALUES (?, ?)").run(id, id);
     });
     app = await abrir();
-    assert.equal(totalDeMigracoes(), 7);
-    assert.equal(contarMigracoesAplicadas(temporaria.caminhoBanco), 7);
+    assert.equal(contarMigracoesAplicadas(temporaria.caminhoBanco), totalDeMigracoes());
     const ana = await login("ana_antiga");
     assert.deepEqual(await pendentes(ana), { incoming: [], outgoing: [] });
     assert.deepEqual(await amigos(ana), []);
@@ -159,7 +241,7 @@ describe("1.4.1 · Solicitações de amizade", () => {
     // Reabrir não reaplica a migração e mantém o pedido.
     await app.close();
     app = await abrir();
-    assert.equal(contarMigracoesAplicadas(temporaria.caminhoBanco), 7);
+    assert.equal(contarMigracoesAplicadas(temporaria.caminhoBanco), totalDeMigracoes());
     assert.deepEqual((await pendentes(await login("bia_teste"))).incoming.map((x) => x.id), [p.id]);
     const indices = sqlite((b) =>
       b.prepare("SELECT name FROM sqlite_master WHERE tbl_name = 'friendships' AND type = 'index'").all(),

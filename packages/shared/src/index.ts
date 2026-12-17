@@ -292,6 +292,9 @@ export type ComandoWs =
   | { type: "unsubscribe" };
 
 export type EventoWs =
+  // Apenas invalida as listas privadas. Dados vêm dos GET autenticados.
+  | { type: "friends.changed" }
+  | { type: "direct.changed"; channelId: string }
   | { type: "auth.ok" }
   | { type: "subscribe.ok"; serverId: string; channelId: string }
   // Mesmo erro para canal inexistente, de outro servidor ou sem acesso.

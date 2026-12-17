@@ -1,0 +1,25 @@
+# Prompt 33 · 1.4.2 · Amigos no desktop
+
+Leia RULES.md, ARCHITECTURE.md, ROADMAP.md, PRIVACIDADE.md, docs/PENDENCIAS.md, docs/TESTE_1_4_1.md e docs/TESTE_1_3_5.md. Confira git status -sb e git log -3 --oneline. Preserve a API 1.4.1 revisada, ainda que esteja sem commit. Preserve os documentos e modificações anteriores, inclusive a proposta local de hospedagem. Trabalhe somente na 1.4.2.
+
+## Experiência
+
+Ana envia uma solicitação para @bia_teste. Bia abre Amigos, atualiza a lista e aceita. Quando Ana atualiza a lista, ambas veem a amizade. Caio não vê o pedido nem a amizade. O fluxo deve funcionar mesmo sem participação em servidores.
+
+1. Examine TelaServidores, Convites, Canais, App, sessao, api, componentes de perfil e CSS existentes. Acrescente um botão Amigos com ícone Lucide e nome acessível no topo da faixa de servidores, separado das bolinhas. Indique seleção, preserve a tela inicial atual, os controles da conta e os canais do servidor. Ao entrar em Amigos, retire a seleção visual do servidor e feche a inscrição no canal pelo fluxo existente. Voltar aos servidores deve continuar fácil. Sem duplicar a lista de nomes de servidores.
+2. Em Amigos, mostre Todos, Recebidas e Enviadas, com quantidades e ações Adicionar amigo e Atualizar. Use o espaço da coluna de canais para a navegação contextual, adaptando os controles ao painel principal quando estreito. Sem controles duplicados visíveis. Mostre inicial, nome de exibição e @ atual. Mantenha a identidade roxa, tipografia, temas claro e escuro, contraste, movimento reduzido e foco visível. Sem status online inventado, botões inativos de chat ou conteúdo de exemplo.
+3. Campo com rótulo visível de nome de usuário. Aceite bia_teste e @bia_teste. Remova no máximo um @ inicial após aparar espaços externos. Rejeite espaço depois do @, caractere Kelvin, acentos e formato inválido antes de converter caixa. Use nomeCanonico do shared. Envie só {username} canônico. Bloqueie pedido para si. Sem pesquisa incremental nem consulta ao digitar. Enter envia uma vez. Em Recebidas, Aceitar e Recusar. Em Enviadas, Cancelar solicitação. Distinga nomes iguais pelo @. Trate nomes extensos e texto como texto. Não exiba UUID.
+4. Estados de carregamento, vazio, falha, repetição manual e confirmação acessíveis em português. Garanta foco após remoção de uma linha, navegação por teclado, retorno da navegação e funcionamento a 320 px. Exiba claramente que uma atualização busca novidades. Não faça polling.
+
+## Integração
+
+- Siga os tipos de packages/shared e os seis contratos de docs/TESTE_1_4_1.md. Preserve JWT privado em GerenciadorSessao, AbortController, limite de tempo, no-store e padrão HTTP atual. Valide respostas em execução, UUIDs, datas, username, nome de exibição e listas. Ações usam o id da solicitação. Envie {} e trate 204 sem tentar ler JSON. Não envie null. Sem tokens, @ ou dados de perfil em URL, logs ou armazenamento.
+- Leia ao abrir, atualizar e após ações bem-sucedidas. Não use WebSocket para amizades. Evite resultados contraditórios entre listas, respostas atrasadas e efeitos duplicados no StrictMode. Trave cliques duplos e operações concorrentes na mesma solicitação. Ignore respostas da sessão ou tela anterior, inclusive após sair, trocar de conta, perder acesso ou expirar. Limpe dados privados. Não interrompa o chat ao abrir o app.
+- Trate 401 pelo fluxo da sessão. Diferencie 404 ao enviar e ao agir. Se o pedido já foi resolvido, sincronize. Trate 400, 403 (teto de pendentes), 409 (sem aceite automático), 429 com Retry-After por conta e sem bloquear outras funções. Erros em português, sem repassar texto cru da API. Em timeout, falha de rede ou resultado incerto, permita conferir listas antes de tentar outra vez. Nunca repita POST sozinho.
+
+## Provas e entrega
+
+- Testes de cliente HTTP, estado da sessão e integração com app.inject ou servidor temporário em porta 0. Contas e banco fictícios isolados, limpeza em finally. Cubra Ana, Bia e Caio, amizade sem servidor comum, troca do @, pedidos cruzados, aceitar, recusar, cancelar, conflito, conta trocada, 204, 401, 403, 404, 409, 429, evento atrasado, clique duplo, dados inválidos e perda de resposta. Sem usar banco pessoal ou encerrar processos alheios.
+- Verifique dois temas, teclado, nomes longos, 320 px e 1024 × 720. Se testar interface, isole API e Vite da sessão da criadora. Registre em docs/TESTE_1_4_2.md comandos copiáveis para um PC usando docs/servidor-teste-1-3-3b.mjs com dados fictícios, app Tauri e navegador. Separe resultados simulados, integração, Chromium, Tauri Linux e Windows.
+- Rode npm run typecheck, npm run test:desktop, npm run test:server, npm run build, Biome nos arquivos alterados e git diff --check. Base de 345 testes servidor e 373 desktop. Relate falhas e limitações.
+- Sem alterar servidor, contrato, dependências, lockfile, scripts, Rust, CSP, permissões ou infraestrutura. Sem mensagens privadas, presença, bloqueio ou remoção de amigos. Pare ao fim da 1.4.2 para revisão, sem marcar roadmap, commit ou push.

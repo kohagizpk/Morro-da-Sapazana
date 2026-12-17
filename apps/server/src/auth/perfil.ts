@@ -14,6 +14,7 @@ import {
 } from "@sapazana/shared";
 import { eq } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
+import { contatosDaConta } from "../amizades.ts";
 import type { Banco } from "../db/banco.ts";
 import { users } from "../db/schema.ts";
 import { ehNomeRepetido } from "./cadastro.ts";
@@ -98,7 +99,7 @@ export function lerAlteracaoDePerfil(corpo: unknown): LeituraPerfil {
   return { ok: true, campos };
 }
 
-export function registrarRotasPerfil(app: FastifyInstance, opcoes: { db: Banco }): void {
+export function registrarRotasPerfil(app: FastifyInstance, opcoes: { db: Banco; aoMudar(ids: string[]): void }): void {
   const { db } = opcoes;
   const respostas = { 200: ESQUEMA_PERFIL, "4xx": ESQUEMA_ERRO };
 
@@ -130,6 +131,9 @@ export function registrarRotasPerfil(app: FastifyInstance, opcoes: { db: Banco }
 
       // Um único UPDATE: ou tudo muda, ou nada. O UNIQUE do banco decide o @
       // mesmo com pedidos simultâneos.
+      const contatos = leitura.campos.username !== undefined || leitura.campos.displayName !== undefined
+        ? await contatosDaConta(db, idConta)
+        : [];
       let atualizado: Perfil | undefined;
       try {
         [atualizado] = await db.update(users).set(leitura.campos).where(eq(users.id, idConta)).returning(COLUNAS_PERFIL);
@@ -142,6 +146,7 @@ export function registrarRotasPerfil(app: FastifyInstance, opcoes: { db: Banco }
       if (atualizado === undefined) {
         return sessaoInvalida(resposta); // conta apagada ou inexistente
       }
+      if (contatos.length) opcoes.aoMudar(contatos);
       return resposta.code(200).send({ profile: atualizado });
     },
   );

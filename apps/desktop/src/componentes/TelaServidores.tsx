@@ -4,8 +4,11 @@ import { NOME_SERVIDOR_MAXIMO } from "@sapazana/shared";
 import type { AlteracaoPerfil, Canal, Servidor } from "../api";
 import { formatarDataDaConta, inicialDoNome } from "../mensagens";
 import type { EstadoConversa } from "../conversa";
+import type { EstadoAmizades } from "../amizades";
+import { NavegacaoAmigos, PainelAmigos, type AbaAmigos, type AcoesAmizades } from "./Amigos";
 import type { EstadoTempoReal } from "../tempoReal";
-import type { AcoesConversa } from "./Conversa";
+import { DIRETA } from "../api";
+import Conversa, { type AcoesConversa } from "./Conversa";
 import type { EstadoCanais, EstadoPerfil, EstadoServidores, EstadoSessao, GerenciadorSessao, ResultadoCriarServidor, ResultadoSalvar } from "../sessao";
 import {
   contarCaracteres,
@@ -43,6 +46,9 @@ interface Props {
   bloqueioEnvio: number | null;
   tempoReal: EstadoTempoReal;
   aoReconectar: () => void;
+  acoesAmizades: AcoesAmizades;
+  amizades: EstadoAmizades;
+  bloqueioAmizade: number | null;
   // Qualquer estado com sessão (nunca "fora": aí o App mostra o login).
   sessao: Exclude<EstadoSessao, { fase: "fora" }>;
   perfil: EstadoPerfil;
@@ -57,7 +63,7 @@ interface Props {
   aoSair: () => void;
 }
 
-type Visao = "servidores" | "conta";
+type Visao = "servidores" | "conta" | "amigos";
 
 // Tela principal depois da confirmação da sessão: faixa de servidores à
 // esquerda, coluna de canais e Minha conta no rodapé, e a área de conteúdo.
@@ -72,6 +78,9 @@ export default function TelaServidores({
   bloqueioEnvio,
   tempoReal,
   aoReconectar,
+  acoesAmizades,
+  amizades,
+  bloqueioAmizade,
   sessao,
   perfil,
   servidores,
@@ -90,6 +99,8 @@ export default function TelaServidores({
     if (!usuario) setPainel(null);
   }, [usuario]);
   const [visao, setVisao] = useState<Visao>("servidores");
+  const [abaAmigos, setAbaAmigos] = useState<AbaAmigos>("todos");
+  const mostrarAmigos = visao === "amigos" && usuario !== null;
   const [selecionado, setSelecionado] = useState<string | null>(null);
   const [criando, setCriando] = useState(false);
   // Depois de um envio sem resposta, o próximo envio só com a lista atualizada.
@@ -123,12 +134,27 @@ export default function TelaServidores({
     else acoesCanais.fecharCanais();
   }, [acoesCanais, idAtivo]);
 
-  // Uma conversa só, a do canal escolhido. Trocar de canal, servidor ou conta lê de novo.
-  const idCanal = canalAtivo?.id ?? null;
+  // Um histórico aberto por vez. O destino privado vem da lista de amizades aceitas.
+  const [dmId, setDmId] = useState<string | null>(null);
+  const amigo = mostrarAmigos ? amizades.amigos.find((a) => a.id === dmId) : undefined;
+  const diretaId = amigo?.id;
+  function escolherAba(aba: AbaAmigos) {
+    setDmId(null);
+    setAbaAmigos(aba);
+  }
+  const idCanal = mostrarAmigos ? null : (canalAtivo?.id ?? null);
   useEffect(() => {
-    if (idAtivo && idCanal) acoesConversa.abrir(idAtivo, idCanal);
+    if (diretaId) acoesConversa.abrir(DIRETA, diretaId);
+    else if (idAtivo && idCanal) acoesConversa.abrir(idAtivo, idCanal);
     else acoesConversa.fechar();
-  }, [acoesConversa, idAtivo, idCanal]);
+  }, [acoesConversa, diretaId, idAtivo, idCanal]);
+
+  // Só sincroniza as listas enquanto Amigos está aberto.
+  useEffect(() => {
+    if (!mostrarAmigos) return;
+    acoesAmizades.abrir();
+    return () => acoesAmizades.fechar();
+  }, [acoesAmizades, mostrarAmigos]);
 
   // Quando chega uma resposta nova da lista depois de um envio incerto, libera
   // o envio. Só reage à troca do estado (não ao clique), por isso não depende de "atualizando".
@@ -182,6 +208,15 @@ export default function TelaServidores({
     setCriando(false);
     setCriandoCanal(false);
     setVisao("conta");
+    setAnuncio("");
+  }
+
+  function abrirAmigos() {
+    setDmId(null);
+    acionador.current = null;
+    setCriando(false);
+    setCriandoCanal(false);
+    setVisao("amigos");
     setAnuncio("");
   }
 
@@ -263,7 +298,16 @@ export default function TelaServidores({
   }
 
   const mostrarConta = visao === "conta" || usuario === null;
-  const tituloDaArea = criando || !ativo ? "Meus servidores" : canalAtivo && !criandoCanal ? canalAtivo.name : "Visão geral";
+  const tituloDaArea = mostrarAmigos
+    ? amigo ? amigo.user.displayName : "Amigos"
+    : criando || !ativo
+      ? "Meus servidores"
+      : canalAtivo && !criandoCanal
+        ? canalAtivo.name
+        : "Visão geral";
+  const navegacaoAmigos = (
+    <NavegacaoAmigos estado={amizades} aba={abaAmigos} aoEscolher={escolherAba} />
+  );
   const repetidos = nomesRepetidos(lista);
   const listaCanais: ReactNode = ativo && (
     <ListaCanais
@@ -280,12 +324,24 @@ export default function TelaServidores({
   return (
     <div className="servidores">
       <nav className="servidores__faixa" aria-label="Servidores">
+        <button
+          type="button"
+          className="servidores__amigos"
+          aria-label="Amigos"
+          title="Amigos"
+          aria-current={mostrarAmigos ? "page" : undefined}
+          disabled={usuario === null}
+          onClick={abrirAmigos}
+        >
+          <Users aria-hidden="true" focusable="false" size={21} strokeWidth={2} />
+        </button>
+        <span className="servidores__separador" aria-hidden="true" />
         <ul className="servidores__lista-faixa">
           {lista.map((servidor) => (
             <li key={servidor.id}>
               <BotaoServidorFaixa
                 servidor={servidor}
-                ativo={!mostrarConta && servidor.id === ativo?.id}
+                ativo={!mostrarConta && !mostrarAmigos && servidor.id === ativo?.id}
                 posicao={repetidos.has(servidor.name) ? posicaoEntreHomonimos(lista, servidor) : null}
                 aoEscolher={() => escolherServidor(servidor)}
               />
@@ -328,16 +384,16 @@ export default function TelaServidores({
         </div>
       </nav>
 
-      <aside className="servidores__secundaria" aria-label="Canais do servidor">
-        <p className="servidores__cabeca" title={ativo?.name}>
-          {ativo?.name ?? "Morro da Sapazana"}
+      <aside className="servidores__secundaria" aria-label={mostrarAmigos ? "Navegação de amigos" : "Canais do servidor"}>
+        <p className="servidores__cabeca" title={mostrarAmigos ? "Amigos" : ativo?.name}>
+          {mostrarAmigos ? "Amigos" : (ativo?.name ?? "Morro da Sapazana")}
         </p>
         <div className="servidores__painel-canais">
-          {!estreita && listaCanais}
+          {!estreita && (mostrarAmigos ? navegacaoAmigos : listaCanais)}
         </div>
         {usuario !== null && (
           <button type="button" className="servidores__conta" title="Minha conta"
-            aria-label={`Minha conta, ${perfil.fase === "pronto" ? perfil.perfil.displayName + ", " : ""}@${usuario.username}`}
+            aria-label={`Minha conta, ${perfil.fase === "pronto" ? `${perfil.perfil.displayName}, ` : ""}@${usuario.username}`}
             onClick={abrirConta} aria-current={mostrarConta ? "page" : undefined}>
             <span className="servidores__avatar" aria-hidden="true">
               {inicialDoNome(usuario.username)}
@@ -377,6 +433,55 @@ export default function TelaServidores({
               aoCarregarPerfil={aoCarregarPerfil}
               aoSalvarPerfil={aoSalvarPerfil}
               aoSair={aoSair}
+            />
+          </div>
+        ) : amigo && usuario ? (
+          <div className="servidores__conteudo servidores__conteudo--conversa">
+            <Conversa
+              key={`dm/${amigo.id}`}
+              privada
+              canal={{ id: amigo.id, name: `@${amigo.user.username}` }}
+              estado={conversa}
+              bloqueio={bloqueioEnvio}
+              idConta={usuario.id}
+              acoes={acoesConversa}
+              tempoReal={tempoReal}
+              aoReconectar={aoReconectar}
+              barra={(atualizar, lendo) => (
+                <div className="conversa__barra">
+                  <p className="canais__origem"><span>Conversa privada com <strong>@{amigo.user.username}</strong></span></p>
+                  {tempoReal.fase === "pausado" && (
+                    <button type="button" className="botao-conta" disabled={lendo} onClick={atualizar}>Atualizar</button>
+                  )}
+                  <button type="button" className="botao-conta" onClick={() => {
+                    escolherAba("todos");
+                    requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-amizade="${amigo.id}"]`)?.focus());
+                  }}>Voltar aos amigos</button>
+                </div>
+              )}
+            />
+          </div>
+        ) : mostrarAmigos ? (
+          <div className="servidores__conteudo">
+            {estreita && navegacaoAmigos}
+            {tempoReal.fase === "reconectando" && <p role="status">Reconectando…</p>}
+            {tempoReal.fase === "pausado" && (
+              <div className="amigos__problema">
+                <p role="status">A sincronização de amigos está pausada.</p>
+                <button type="button" className="botao-conta" onClick={aoReconectar}>Reconectar</button>
+              </div>
+            )}
+            <PainelAmigos
+              aoConversar={(id) => {
+                setDmId(id);
+                requestAnimationFrame(() => titulo.current?.focus());
+              }}
+              key={usuario?.id}
+              estado={amizades}
+              aba={abaAmigos}
+              bloqueio={bloqueioAmizade}
+              acoes={acoesAmizades}
+              aoEscolher={escolherAba}
             />
           </div>
         ) : criando ? (

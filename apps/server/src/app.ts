@@ -165,8 +165,8 @@ export async function construirApp(opcoes: OpcoesApp): Promise<FastifyInstance> 
       hashFicticio,
     });
     registrarRotaConta(app, { db: conexao.db });
-    registrarExclusao(app, conexao.db);
-    registrarRotasPerfil(app, { db: conexao.db });
+    registrarExclusao(app, conexao.db, avisar.amizades);
+    registrarRotasPerfil(app, { db: conexao.db, aoMudar: avisar.amizades });
     registrarRotasServidores(app, { db: conexao.db });
     registrarRotasCanais(app, { db: conexao.db });
     registrarRotasConvites(app, {
@@ -179,9 +179,11 @@ export async function construirApp(opcoes: OpcoesApp): Promise<FastifyInstance> 
       db: conexao.db,
       agora: opcoes.agora ?? Date.now,
       limiteEnvio: opcoes.limiteEnvioMensagens ?? LIMITE_ENVIO_MENSAGENS_PADRAO,
-      aoGravar: avisar,
+      aoGravar: avisar.mensagem,
+      aoGravarDireta: avisar.direta,
     });
     registrarRotasAmizades(app, {
+      aoMudar: avisar.amizades,
       db: conexao.db,
       agora: opcoes.agora ?? Date.now,
       limiteEnvio: opcoes.limiteSolicitacoesAmizade ?? LIMITE_SOLICITACOES_AMIZADE_PADRAO,

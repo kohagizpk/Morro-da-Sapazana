@@ -38,6 +38,8 @@ export interface PortaTempoReal {
   autenticar(enviar: (texto: string) => void): boolean;
   inscrito(alvo: Alvo): void;
   novidade(alvo: Alvo): void;
+  sincronizarAmigos(): void;
+  sincronizarDireta?(channelId?: string): void;
   semAcesso(alvo: Alvo): void;
   // A conexão não está disponível (falhou, travou ou foi desligada).
   indisponivel(): void;
@@ -97,6 +99,9 @@ export function lerEventoWs(dados: unknown): EventoWs | null {
   const o = valor as Record<string, unknown>;
   const alvo = uuid(o.serverId) && uuid(o.channelId);
   switch (o.type) {
+    case "direct.changed":
+      return exatas(o, ["type", "channelId"]) && uuid(o.channelId) ? { type: o.type, channelId: o.channelId } : null;
+    case "friends.changed":
     case "auth.ok":
     case "unsubscribe.ok":
       return exatas(o, ["type"]) ? { type: o.type } : null;
@@ -278,10 +283,18 @@ export class ClienteTempoReal {
       this.#autenticado = true;
       this.#desarmarPrazo();
       this.#mudar({ fase: "ligado" });
+      this.#porta.sincronizarAmigos();
+      this.#porta.sincronizarDireta?.();
       this.#bombear();
       return;
     }
     switch (evento.type) {
+      case "direct.changed":
+        this.#porta.sincronizarDireta?.(evento.channelId);
+        return;
+      case "friends.changed":
+        this.#porta.sincronizarAmigos();
+        return;
       case "auth.ok":
         this.#pausar("invalido");
         return;

@@ -70,7 +70,7 @@ const PARAMS = {
   properties: { serverId: { type: "string" }, channelId: { type: "string" } },
 } as const;
 
-type Params = { serverId: string; channelId: string };
+type Params = { serverId?: string; channelId: string };
 
 export interface OpcoesMensagens {
   db: Banco;
@@ -78,6 +78,7 @@ export interface OpcoesMensagens {
   // Envios por conta (padrão: 30 por minuto).
   limiteEnvio: LimiteTentativas;
   // Chamado só depois de uma gravação nova (201), para os avisos em tempo real.
+  aoGravarDireta?: (channelId: string) => void;
   aoGravar?: (aviso: { serverId: string; channelId: string; messageId: string }) => void;
 }
 
@@ -127,11 +128,14 @@ function paraMensagem([, id, channelId, text, createdAt, autorId, username, disp
 const COLUNAS = sql`m.seq, m.id, m.channel_id, m.text, m.created_at, u.id, u.username, u.display_name`;
 
 export function registrarRotasMensagens(app: FastifyInstance, opcoes: OpcoesMensagens): void {
-  const { db, agora, limiteEnvio } = opcoes;
-  const contaDaSessao = consultarSessao(app, db);
+  const { db, agora } = opcoes;
   const corte = () => new Date(agora() - RETENCAO_MENSAGENS_MS).toISOString();
 
-  const limpar = () => db.run(sql`DELETE FROM channel_messages WHERE created_at <= ${corte()}`);
+  const limpar = async () => {
+    const prazo = corte();
+    await db.run(sql`DELETE FROM channel_messages WHERE created_at <= ${prazo}`);
+    await db.run(sql`DELETE FROM direct_messages WHERE created_at <= ${prazo}`);
+  };
   app.addHook("onReady", async () => {
     await limpar();
   });
@@ -143,17 +147,31 @@ export function registrarRotasMensagens(app: FastifyInstance, opcoes: OpcoesMens
     clearInterval(rotina);
   });
 
+  registrarConversa(app, opcoes, corte, "canal");
+  registrarConversa(app, opcoes, corte, "direta");
+}
+
+function registrarConversa(app: FastifyInstance, opcoes: OpcoesMensagens, corte: () => string, tipo: "canal" | "direta") {
+  const { db, agora, limiteEnvio } = opcoes;
+  const contaDaSessao = consultarSessao(app, db);
+  const direta = tipo === "direta";
+  const tabela = sql.identifier(direta ? "direct_messages" : "channel_messages");
+  const caminho = direta ? "/friends/:channelId/messages" : "/servers/:serverId/channels/:channelId/messages";
+  const params = direta ? { type: "object", required: ["channelId"], properties: { channelId: { type: "string" } } } : PARAMS;
   // Vínculo, canal e servidor conferidos juntos. Usado dentro de cada consulta.
-  const autorizado = (serverId: string, channelId: string, idConta: string) => sql`EXISTS (
+  const autorizado = (serverId: string, channelId: string, idConta: string) => direta
+    ? sql`EXISTS (SELECT 1 FROM friendships f WHERE f.id = ${channelId} AND f.status = 'accepted'
+        AND (f.requester_id = ${idConta} OR f.addressee_id = ${idConta}))`
+    : sql`EXISTS (
     SELECT 1 FROM server_channels c JOIN server_members sm ON sm.server_id = c.server_id
     WHERE c.id = ${channelId} AND c.server_id = ${serverId} AND sm.user_id = ${idConta})`;
 
   app.get<{ Params: Params }>(
-    "/servers/:serverId/channels/:channelId/messages",
+    caminho,
     {
       onRequest: semCache,
       schema: {
-        params: PARAMS,
+        params,
         response: {
           200: {
             type: "object",
@@ -171,8 +189,8 @@ export function registrarRotasMensagens(app: FastifyInstance, opcoes: OpcoesMens
     async (requisicao, resposta) => {
       const idConta = await contaDaSessao(requisicao.headers.authorization);
       if (idConta === null) return sessaoInvalida(resposta);
-      const { serverId, channelId } = requisicao.params;
-      if (!FORMATO_UUID.test(serverId) || !FORMATO_UUID.test(channelId)) return resposta.code(400).send(ERRO_ID);
+      const { serverId = "", channelId } = requisicao.params;
+      if ((!direta && !FORMATO_UUID.test(serverId)) || !FORMATO_UUID.test(channelId)) return resposta.code(400).send(ERRO_ID);
       const consulta = lerConsulta(requisicao.query);
       if (!consulta.ok)
         return resposta.code(400).send({ erro: "Use limit de 1 a 50 e before com o id de uma mensagem." });
@@ -183,7 +201,7 @@ export function registrarRotasMensagens(app: FastifyInstance, opcoes: OpcoesMens
       // O cursor só vale se for uma mensagem não vencida DESTE canal.
       let antes = Number.MAX_SAFE_INTEGER;
       if (consulta.antes !== null) {
-        const linha = (await db.get(sql`SELECT seq FROM channel_messages
+        const linha = (await db.get(sql`SELECT seq FROM ${tabela}
           WHERE id = ${consulta.antes} AND channel_id = ${channelId} AND created_at > ${limiteCorte}`)) as
           | [number]
           | undefined;
@@ -191,7 +209,7 @@ export function registrarRotasMensagens(app: FastifyInstance, opcoes: OpcoesMens
         antes = linha[0];
       }
       // Uma a mais que o limite só para saber se há páginas anteriores.
-      const linhas = (await db.all(sql`SELECT ${COLUNAS} FROM channel_messages m JOIN users u ON u.id = m.author_id
+      const linhas = (await db.all(sql`SELECT ${COLUNAS} FROM ${tabela} m JOIN users u ON u.id = m.author_id
         WHERE m.channel_id = ${channelId} AND m.seq < ${antes} AND m.created_at > ${limiteCorte}
         AND ${autorizado(serverId, channelId, idConta)}
         ORDER BY m.seq DESC LIMIT ${consulta.limite + 1}`)) as Linha[];
@@ -202,7 +220,7 @@ export function registrarRotasMensagens(app: FastifyInstance, opcoes: OpcoesMens
   );
 
   app.post<{ Params: Params }>(
-    "/servers/:serverId/channels/:channelId/messages",
+    caminho,
     {
       config: {
         rateLimit: {
@@ -214,13 +232,13 @@ export function registrarRotasMensagens(app: FastifyInstance, opcoes: OpcoesMens
       },
       bodyLimit: LIMITE_CORPO_MENSAGEM_BYTES,
       onRequest: semCache,
-      schema: { params: PARAMS, response: { 200: RESPOSTA_MENSAGEM, 201: RESPOSTA_MENSAGEM, "4xx": ESQUEMA_ERRO } },
+      schema: { params, response: { 200: RESPOSTA_MENSAGEM, 201: RESPOSTA_MENSAGEM, "4xx": ESQUEMA_ERRO } },
     },
     async (requisicao, resposta) => {
       const idConta = await contaDaSessao(requisicao.headers.authorization);
       if (idConta === null) return sessaoInvalida(resposta);
-      const { serverId, channelId } = requisicao.params;
-      if (!FORMATO_UUID.test(serverId) || !FORMATO_UUID.test(channelId)) return resposta.code(400).send(ERRO_ID);
+      const { serverId = "", channelId } = requisicao.params;
+      if ((!direta && !FORMATO_UUID.test(serverId)) || !FORMATO_UUID.test(channelId)) return resposta.code(400).send(ERRO_ID);
       const leitura = lerNovaMensagem(requisicao.body);
       if (!leitura.ok) return resposta.code(400).send({ erro: leitura.mensagem });
       const { text, clientMessageId } = leitura;
@@ -228,14 +246,14 @@ export function registrarRotasMensagens(app: FastifyInstance, opcoes: OpcoesMens
       // Permissão e escrita num único comando. Sem linha devolvida: não
       // autorizado, ou o clientMessageId já existe (o índice único decide).
       const gravada = await db.get(sql`
-        INSERT INTO channel_messages (id, channel_id, author_id, client_message_id, text, created_at)
+        INSERT INTO ${tabela} (id, channel_id, author_id, client_message_id, text, created_at)
         SELECT ${randomUUID()}, ${channelId}, ${idConta}, ${clientMessageId}, ${text}, ${new Date(agora()).toISOString()}
         WHERE ${autorizado(serverId, channelId, idConta)}
         ON CONFLICT (author_id, channel_id, client_message_id) DO NOTHING
         RETURNING seq`);
 
       // Lê a mensagem (nova ou repetida) com o autor atual, sob a mesma autorização.
-      const linha = (await db.get(sql`SELECT ${COLUNAS} FROM channel_messages m JOIN users u ON u.id = m.author_id
+      const linha = (await db.get(sql`SELECT ${COLUNAS} FROM ${tabela} m JOIN users u ON u.id = m.author_id
         WHERE m.author_id = ${idConta} AND m.channel_id = ${channelId} AND m.client_message_id = ${clientMessageId}
         AND ${autorizado(serverId, channelId, idConta)}`)) as Linha | undefined;
       if (linha === undefined) return resposta.code(404).send(ERRO_NAO_ENCONTRADO);
@@ -243,7 +261,8 @@ export function registrarRotasMensagens(app: FastifyInstance, opcoes: OpcoesMens
       if (gravada !== undefined) {
         // Um aviso que falhe nunca transforma a gravação em erro de envio.
         try {
-          opcoes.aoGravar?.({ serverId, channelId, messageId: mensagem.id });
+          if (direta) opcoes.aoGravarDireta?.(channelId);
+          else opcoes.aoGravar?.({ serverId, channelId, messageId: mensagem.id });
         } catch {
           console.error("Falha ao avisar a mensagem nova.");
         }

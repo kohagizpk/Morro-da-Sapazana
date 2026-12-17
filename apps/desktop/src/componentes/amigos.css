@@ -1,0 +1,283 @@
+/* ── Amigos (1.4.2) ──────────────────────────────────────────────────────
+   Botão na faixa, navegação na coluna (ou no topo do painel em janela
+   estreita) e listas. Só variáveis dos dois temas. */
+.servidores__amigos {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  width: 46px;
+  height: 46px;
+  padding: 0;
+  border: 0;
+  border-radius: 14px;
+  background: var(--seletor-ativo);
+  color: var(--seletor-inativo);
+  cursor: pointer;
+}
+
+.servidores__amigos:hover,
+.servidores__amigos[aria-current="page"] {
+  background: var(--acao);
+  color: var(--acao-texto);
+}
+
+.servidores__amigos[aria-current="page"]::before {
+  content: "";
+  position: absolute;
+  left: -14px;
+  top: 10px;
+  bottom: 10px;
+  width: 4px;
+  border-radius: 0 4px 4px 0;
+  background: var(--acao);
+}
+
+.servidores__amigos:focus-visible,
+.amigos__nav button:focus-visible,
+.amigos__titulo:focus-visible {
+  outline: 2px solid var(--destaque);
+  outline-offset: 2px;
+}
+
+.servidores__amigos:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* Separa Amigos das bolinhas dos servidores. */
+.servidores__separador {
+  flex: none;
+  width: 32px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--linha);
+}
+
+.amigos__nav {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+}
+
+.amigos__abas {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.amigos__aba {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 36px;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--texto-suave);
+  font: inherit;
+  font-size: 14px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.amigos__aba:hover {
+  background: var(--botao-conta-hover);
+  color: var(--texto);
+}
+
+.amigos__aba[aria-current="page"],
+.amigos__nav .botao-conta[aria-current="page"]:not(.botao-conta--principal) {
+  background: rgba(115, 55, 225, 0.2);
+  color: var(--texto);
+  font-weight: 700;
+}
+
+/* Adicionar amigo selecionado: contorno além do fundo roxo. */
+.amigos__nav .botao-conta--principal[aria-current="page"] {
+  box-shadow: 0 0 0 2px var(--fundo), 0 0 0 4px var(--acao);
+}
+
+.amigos__aba-nome {
+  flex: 1;
+  min-width: 0;
+}
+
+.amigos__contagem {
+  min-width: 22px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--seletor-fundo);
+  color: var(--texto);
+  font-size: 12px;
+  font-weight: 700;
+  text-align: center;
+}
+
+.amigos__nav-acoes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.amigos__nav-acoes .botao-conta {
+  flex: 1 1 auto;
+}
+
+.amigos .botao-conta:disabled,
+.amigos__nav .botao-conta:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.amigos__dica {
+  margin: 0;
+  color: var(--texto-suave);
+  font-size: 13px;
+  line-height: 18px;
+}
+
+/* No topo do painel (janela estreita), a navegação fica acima da lista. */
+.servidores__conteudo > .amigos__nav {
+  margin-bottom: 20px;
+  padding-bottom: 18px;
+  border-bottom: 1px solid var(--linha);
+}
+
+.servidores__conteudo > .amigos__nav .amigos__abas {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.amigos {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  max-width: 640px;
+}
+
+.amigos__ok {
+  display: flex;
+  gap: 9px;
+  align-items: flex-start;
+  margin: 0;
+  font-size: 15px;
+  line-height: 22px;
+  overflow-wrap: anywhere;
+}
+
+.amigos__ok svg {
+  flex: none;
+  margin-top: 2.5px;
+  color: var(--destaque);
+}
+
+.amigos .painel-sessao__alerta {
+  overflow-wrap: anywhere;
+}
+
+.amigos__problema {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.amigos__titulo {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--texto-suave);
+}
+
+.amigos__titulo:focus:not(:focus-visible) {
+  outline: none;
+}
+
+.amigos__vazio {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.amigos__vazio p {
+  margin: 0;
+}
+
+.amigos__lista {
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.amigos__linha {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  padding: 10px 4px;
+  border-top: 1px solid var(--linha);
+}
+
+.amigos__pessoa {
+  display: flex;
+  flex: 1 1 200px;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.amigos__pessoa .servidores__avatar {
+  flex: none;
+}
+
+.amigos__nomes {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+/* Nomes longos quebram em vez de empurrar os botões para fora. */
+.amigos__nome {
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.amigos__arroba {
+  color: var(--texto-suave);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.amigos__acoes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.amigos__formulario {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: 420px;
+}
+
+@media (max-width: 480px) {
+  .servidores__conteudo > .amigos__nav .amigos__abas {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .amigos__acoes,
+  .amigos__acoes .botao-conta {
+    flex: 1 1 auto;
+  }
+}

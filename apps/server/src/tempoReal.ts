@@ -74,12 +74,12 @@ interface Conexao {
 
 const chave = (serverId: string, channelId: string) => `${serverId}/${channelId}`;
 
-// Registra o plugin e /ws. Devolve avisar(), chamado depois de uma gravação nova.
+// Registra o plugin e /ws. Os avisos são emitidos após a gravação.
 export async function registrarTempoReal(
   app: FastifyInstance,
   db: Banco,
   opcoes: OpcoesTempoReal,
-): Promise<(aviso: AvisoMensagem) => void> {
+) {
   const conexoes = new Set<Conexao>();
   const porCanal = new Map<string, Set<Conexao>>();
 
@@ -329,7 +329,7 @@ export async function registrarTempoReal(
   }
 
   // Depois de uma gravação nova. Nunca lança: o POST já foi confirmado.
-  return (aviso) => {
+  function mensagem(aviso: AvisoMensagem) {
     try {
       const inscritos = porCanal.get(chave(aviso.serverId, aviso.channelId));
       if (inscritos === undefined) return;
@@ -359,5 +359,30 @@ export async function registrarTempoReal(
     } catch {
       console.error("Falha ao preparar avisos de tempo real.");
     }
-  };
+  }
+
+  // Não depende do canal inscrito. Envia só às sessões das contas afetadas.
+  function avisarContas(ids: string[], evento: EventoWs): void {
+    const destino = new Set(ids);
+    for (const conexao of conexoes) {
+      if (conexao.conta && destino.has(conexao.conta)) {
+        enfileirar(conexao, async () => enviar(conexao, evento));
+      }
+    }
+  }
+
+  function amizades(ids: string[]): void {
+    avisarContas(ids, { type: "friends.changed" });
+  }
+
+  // A conversa privada nunca entra nas inscrições dos canais de servidor.
+  // Só a dupla recebe o aviso. Ler o conteúdo exige uma nova autorização HTTP.
+  function direta(channelId: string): void {
+    void db.get(sql`SELECT requester_id, addressee_id FROM friendships
+      WHERE id = ${channelId} AND status = 'accepted'`).then((ids) => {
+      if (ids) avisarContas(ids as [string, string], { type: "direct.changed", channelId });
+    }).catch(() => console.error("Falha ao avisar a conversa privada."));
+  }
+
+  return { mensagem, amizades, direta };
 }

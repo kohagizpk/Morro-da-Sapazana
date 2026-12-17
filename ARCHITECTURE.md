@@ -11,6 +11,26 @@ A foto de perfil, o banner, a bio, o nome de exibição e o @ são editáveis. O
 
 Só o titular autenticado edita o perfil. Verificar conflitos de @, tamanho e formato real das imagens no servidor. Gerar versões otimizadas sem metadados pessoais. Exibir uma prévia antes de salvar e permitir remover as imagens. Nunca expor dados de autenticação no perfil público.
 
+### Conversas privadas entre amigos
+
+A API usa GET e POST em `/friends/:channelId/messages`. O identificador da amizade aceita funciona como canal privado. Cada leitura e escrita verifica a participação na dupla. A tabela `direct_messages` mantém o histórico separado dos canais de comunidade. A exclusão do vínculo apaga a conversa inteira. Validação, paginação, reenvio seguro e retenção de 30 dias seguem as regras dos canais.
+
+O WebSocket envia `direct.changed` com o identificador da conversa apenas às sessões da dupla. A conversa aberta consulta a API após o aviso e após reconectar. O marcador interno `dm` do desktop fica fora das URLs e das inscrições de canais. A instalação pode ler o banco. Não há criptografia de ponta a ponta.
+
+### Convidar pelo servidor e receber por DM (planejado para 1.4.7)
+
+No servidor aberto, **Convites → Convidar amigo** mostra de imediato a lista de amigos com foto ou inicial, nome de exibição e @. Cada linha oferece **Convidar**. É possível escolher alguém sem digitar nada. O servidor já vem escolhido e permanece aberto após o envio. Mostrar **Enviado** e impedir duplicatas enquanto o convite estiver ativo. Identificar quem já participa e excluir contatos bloqueados do seletor. Manter a opção de gerar um código compartilhável no mesmo painel.
+
+A barra de pesquisa é opcional. A cada letra digitada ou apagada, filtrar localmente a lista por qualquer trecho do nome de exibição ou do nome de usuário, ignorando maiúsculas e minúsculas. Aceitar o símbolo @ inicial como opcional. Por exemplo, digitar `bi` encontra tanto `Bia` quanto `@robin`, sem precisar apertar Enter. Limpar a busca restaura a lista completa. A busca se limita aos amigos e não faz uma requisição por letra.
+
+Como atalho, **Convidar para servidor** na DM já seleciona o amigo e permite escolher a comunidade. Os dois caminhos usam a mesma operação e respeitam a permissão de gerar convites, hoje restrita ao dono.
+
+O destinatário recebe na DM um cartão com o nome da comunidade e **Entrar no servidor**. Só ele pode aceitar. Abrir a DM não adiciona ninguém. Após o aceite, o servidor aparece na faixa lateral e o cartão oferece **Abrir servidor**.
+
+Guardar na mensagem uma referência ao convite vinculado ao UUID do destinatário. O código reutilizável dos convites comuns fica fora do histórico, das notificações e dos eventos WebSocket. A API confirma a identidade pela sessão e verifica amizade, bloqueios e permissão no envio e no aceite. Validar a vigência de 24 horas, a revogação e o destinatário na mesma transação que registra a entrada como membro. Cliques repetidos não duplicam o vínculo. Um terceiro não pode usar a referência copiada.
+
+Atualizar o cartão nas duas janelas e ao reconectar. Mostrar quando o convite expirou, foi revogado ou a pessoa já participa. Expirar ou revogar o convite não remove membros.
+
 ### Voz e dispositivos
 
 Nas configurações de voz e na própria call, separar entrada (microfone) e saída (fones ou caixas). Incluir a opção Padrão do sistema para ambas. Guardar as escolhas por máquina. Ao perder um dispositivo, avisar e oferecer a troca sem encerrar a call. Não abrir outro microfone automaticamente nem desfazer o mute.

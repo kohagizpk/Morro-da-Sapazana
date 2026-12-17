@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useState, useSyncExternalStore } from "react";
-import { URL_TEMPO_REAL, enviarMensagem, listarMensagens, excluirConta, aceitarConvite, gerarConvite, listarConvites, revogarConvite, alterarPerfil, criarCanal, listarCanais, consultarConta, consultarPerfil, criarServidor, listarServidores } from "./api";
+import { URL_TEMPO_REAL, listarAmigos, listarSolicitacoesAmizade, enviarSolicitacaoAmizade, responderSolicitacaoAmizade, enviarMensagem, listarMensagens, excluirConta, aceitarConvite, gerarConvite, listarConvites, revogarConvite, alterarPerfil, criarCanal, listarCanais, consultarConta, consultarPerfil, criarServidor, listarServidores } from "./api";
 import FormularioCredenciais, { TELAS, type Aviso, type Modo } from "./componentes/FormularioCredenciais";
 import TelaServidores from "./componentes/TelaServidores";
 import TelaEntrada from "./componentes/TelaEntrada";
@@ -47,6 +47,7 @@ export default function App() {
         listarConvites, gerarConvite, revogarConvite, aceitarConvite,
         listarCanais, criarCanal,
         listarMensagens, enviarMensagem,
+        listarAmigos, listarSolicitacoesAmizade, enviarSolicitacaoAmizade, responderSolicitacaoAmizade,
         abrirSocket: (url) => new WebSocket(url),
         urlTempoReal: URL_TEMPO_REAL,
         aoEncerrar: (motivo) =>
@@ -65,6 +66,8 @@ export default function App() {
   const conversa = useSyncExternalStore(gerenciador.assinar, gerenciador.conversas.estado);
   const bloqueioEnvio = useSyncExternalStore(gerenciador.assinar, gerenciador.conversas.bloqueio);
   const tempoReal = useSyncExternalStore(gerenciador.assinar, gerenciador.tempoReal);
+  const amizades = useSyncExternalStore(gerenciador.assinar, gerenciador.amizades.estado);
+  const bloqueioAmizade = useSyncExternalStore(gerenciador.assinar, gerenciador.amizades.bloqueio);
   // Diagnóstico de mídia aberto? A cada retorno, o foco volta ao atalho.
   const [diagnostico, setDiagnostico] = useState({ aberto: false, retornos: 0 });
   const { modo } = entrada;
@@ -127,6 +130,9 @@ export default function App() {
         bloqueioEnvio={bloqueioEnvio}
         tempoReal={tempoReal}
         aoReconectar={() => gerenciador.reconectarTempoReal()}
+        acoesAmizades={gerenciador.amizades}
+        amizades={amizades}
+        bloqueioAmizade={bloqueioAmizade}
         sessao={sessao}
         perfil={perfil}
         servidores={servidores}

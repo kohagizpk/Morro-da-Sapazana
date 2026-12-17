@@ -44,13 +44,13 @@ function Dados({ usuario, perfil, servidores, aoExcluir }: Conta) {
     <details>
       <summary>Consultar e copiar meus dados</summary>
       {copia ? <>
-        <p>Última leitura da conta, perfil e comunidades. As mensagens ainda não entram nesta cópia. Selecione e copie para um arquivo privado. A área de transferência pode guardar uma cópia.</p>
+        <p>Última leitura da conta, perfil e comunidades. Mensagens, amizades e solicitações ainda não entram nesta cópia. Selecione e copie para um arquivo privado. A área de transferência pode guardar uma cópia.</p>
         <textarea aria-label="Meus dados em JSON" readOnly value={copia} onFocus={e => e.currentTarget.select()} />
       </> : <p>Carregue o perfil e a lista de servidores para consultar os dados.</p>}
     </details>
     {confirmar ? <section>
       <h3>Excluir minha conta</h3>
-      <p>Esta ação é permanente. Apaga seu perfil, as mensagens que você enviou em qualquer servidor, seus vínculos e seus servidores sem outros membros, incluindo canais, convites e o histórico desses canais. Se você for dono de algum servidor com outros membros, nada será apagado. Fale com Julia para resolver a propriedade.</p>
+      <p>Esta ação é permanente. Apaga seu perfil, as mensagens que você enviou em qualquer servidor, suas conversas privadas inteiras para os dois participantes, seus vínculos e seus servidores sem outros membros, incluindo canais, convites e o histórico desses canais. Se você for dono de algum servidor com outros membros, nada será apagado. Fale com Julia para resolver a propriedade.</p>
       <label>Senha atual<input ref={senha} disabled={enviando} type="password" autoComplete="current-password" /></label>
       <label>Digite EXCLUIR<input ref={texto} disabled={enviando} autoComplete="off" /></label>
       <p role="alert">{erro}</p>
@@ -80,6 +80,7 @@ export default function Privacidade({ conta }: { conta?: Conta }) {
       <p>Nesta versão local, a API roda neste computador. Quem administra a instalação pode acessar o banco. Julia não recebe sua conta automaticamente. Em outra instalação, procure também o responsável por ela.</p>
       <p>Para entrar e participar de comunidades, guardamos identificador, @, senha protegida por hash, data de cadastro, nome, bio, vínculos e dados dos servidores. A bio é opcional. Evite informações sensíveis. Edite seu perfil em Minha conta.</p>
       <p>Mensagens dos canais: o servidor guarda o texto, o canal, a data e quem enviou. Quem participa do servidor, inclusive quem entrar depois, lê as mensagens dos últimos 30 dias. Quem administra a instalação também pode ler: não há criptografia de ponta a ponta. Cada mensagem é apagada 30 dias após o envio. Use só dados fictícios neste teste.</p>
+      <p>Amigos e conversas privadas. Guardamos solicitações, amizades e mensagens com autor e data. Só os dois amigos podem conversar pelo app. Quem administra a instalação pode ler o conteúdo. Não há criptografia de ponta a ponta. As mensagens saem do histórico após 30 dias. Excluir uma das contas apaga a conversa dos dois.</p>
       <p>Os dados da conta permanecem até a exclusão. O servidor guarda a impressão digital dos convites e limpa os inativos há pelo menos sete dias ao iniciar e diariamente. Os vínculos continuam após o convite vencer.</p>
       <p>Usamos IP ou identificador em memória para limitar abusos. A sessão dura até 15 minutos. Só salvamos o tema nas preferências locais. Excluir a conta não apaga cópias externas já feitas.</p>
       {aberta && conta && <Dados {...conta} aoExcluir={async senha => {

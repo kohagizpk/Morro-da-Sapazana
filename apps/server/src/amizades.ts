@@ -50,7 +50,15 @@ const ESQUEMA_AMIZADE = {
 
 const PARAMS = { type: "object", required: ["id"], properties: { id: { type: "string" } } } as const;
 
+// Consulta antes de apagar uma conta, pois a cascata também apaga os vínculos.
+export async function contatosDaConta(db: Banco, id: string): Promise<string[]> {
+  const linhas = (await db.all(sql`SELECT CASE WHEN requester_id = ${id} THEN addressee_id ELSE requester_id END
+    FROM friendships WHERE requester_id = ${id} OR addressee_id = ${id}`)) as [string][];
+  return linhas.map(([outro]) => outro);
+}
+
 export interface OpcoesAmizades {
+  aoMudar(ids: string[]): void;
   db: Banco;
   agora: () => number;
   // Tentativas de envio por conta, válidas ou não (padrão: 20 por hora).
@@ -133,6 +141,7 @@ export function registrarRotasAmizades(app: FastifyInstance, opcoes: OpcoesAmiza
         RETURNING id`);
 
       if (gravado !== undefined) {
+        opcoes.aoMudar([eu, alvoId]);
         const linha = (await db.get(sql`SELECT f.id, f.created_at, u.id, u.username, u.display_name
           FROM friendships f JOIN users u ON u.id = f.addressee_id WHERE f.id = ${id}`)) as Linha | undefined;
         if (linha === undefined) return resposta.code(404).send(ERRO_CONTA);
@@ -227,11 +236,11 @@ export function registrarRotasAmizades(app: FastifyInstance, opcoes: OpcoesAmiza
   // Cada ação é um comando condicional: só a pessoa certa, só se ainda pendente.
   const acoes = {
     accept: (id: string, eu: string) => sql`UPDATE friendships SET status = 'accepted', accepted_at = ${new Date(agora()).toISOString()}
-      WHERE id = ${id} AND addressee_id = ${eu} AND status = 'pending' RETURNING id`,
+      WHERE id = ${id} AND addressee_id = ${eu} AND status = 'pending' RETURNING requester_id, addressee_id`,
     decline: (id: string, eu: string) =>
-      sql`DELETE FROM friendships WHERE id = ${id} AND addressee_id = ${eu} AND status = 'pending' RETURNING id`,
+      sql`DELETE FROM friendships WHERE id = ${id} AND addressee_id = ${eu} AND status = 'pending' RETURNING requester_id, addressee_id`,
     cancel: (id: string, eu: string) =>
-      sql`DELETE FROM friendships WHERE id = ${id} AND requester_id = ${eu} AND status = 'pending' RETURNING id`,
+      sql`DELETE FROM friendships WHERE id = ${id} AND requester_id = ${eu} AND status = 'pending' RETURNING requester_id, addressee_id`,
   };
 
   for (const [nome, comando] of Object.entries(acoes)) {
@@ -246,8 +255,9 @@ export function registrarRotasAmizades(app: FastifyInstance, opcoes: OpcoesAmiza
         if (requisicao.body === null || !corpoVazio(requisicao.body)) {
           return resposta.code(400).send(ERRO_CORPO_VAZIO);
         }
-        const feito = await db.get(comando(id, eu));
+        const feito = (await db.get(comando(id, eu))) as [string, string] | undefined;
         if (feito === undefined) return resposta.code(404).send(ERRO_PEDIDO);
+        opcoes.aoMudar(feito);
         return resposta.code(204).send();
       },
     );

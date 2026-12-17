@@ -153,3 +153,27 @@ export const friendships = sqliteTable(
     ),
   ],
 );
+
+// O canal privado é a amizade. Apagar o vínculo apaga a conversa dos dois.
+export const directMessages = sqliteTable(
+  "direct_messages",
+  {
+    seq: integer("seq").primaryKey({ autoIncrement: true }),
+    id: text("id").notNull().unique(),
+    channelId: text("channel_id")
+      .notNull()
+      .references(() => friendships.id, { onDelete: "cascade" }),
+    authorId: text("author_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    clientMessageId: text("client_message_id").notNull(),
+    text: text("text").notNull(),
+    // UTC em ISO 8601, gerado pelo backend. Base da retenção de 30 dias.
+    createdAt: text("created_at").notNull(),
+  },
+  (tabela) => [
+    uniqueIndex("direct_messages_author_channel_client_unique").on(tabela.authorId, tabela.channelId, tabela.clientMessageId),
+    index("direct_messages_channel_id_seq_idx").on(tabela.channelId, tabela.seq),
+    index("direct_messages_created_at_idx").on(tabela.createdAt),
+  ],
+);

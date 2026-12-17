@@ -1,3 +1,4 @@
+import { DIRETA } from "./api.ts";
 // Sessão do aplicativo (1.1c.5), só na memória.
 //
 // - O token do login fica num campo privado deste objeto: nunca vai para o
@@ -19,6 +20,7 @@
 // entrega a função de consulta (no app, consultarConta de api.ts). Assim ele
 // pode ser testado com um servidor simulado e um relógio controlado.
 import type {
+  AcaoAmizade,
   AlteracaoPerfil,
   Canal,
   Convite,
@@ -37,10 +39,14 @@ import type {
   ResultadoRevogacao,
   ResultadoServidor,
   ResultadoServidores,
+  ResultadoAmigos,
+  ResultadoSolicitacaoCriada,
+  ResultadoSolicitacoes,
   Servidor,
   SessaoDoLogin,
   Usuario,
 } from "./api";
+import { GerenciadorAmizades } from "./amizades.ts";
 import { GerenciadorConversa } from "./conversa.ts";
 import { ClienteTempoReal, type EstadoTempoReal, type SocketTempoReal } from "./tempoReal.ts";
 
@@ -214,6 +220,16 @@ export interface OpcoesSessao {
     nova: NovaMensagem,
     opcoes: { sinal: AbortSignal },
   ) => Promise<ResultadoEnvioMensagem>;
+  // Amizades (no app: as funções de mesmo nome em api.ts). Sem elas, nada é lido nem enviado.
+  listarAmigos?: (token: string, opcoes: { sinal: AbortSignal }) => Promise<ResultadoAmigos>;
+  listarSolicitacoesAmizade?: (token: string, opcoes: { sinal: AbortSignal }) => Promise<ResultadoSolicitacoes>;
+  enviarSolicitacaoAmizade?: (token: string, username: string, opcoes: { sinal: AbortSignal }) => Promise<ResultadoSolicitacaoCriada>;
+  responderSolicitacaoAmizade?: (
+    token: string,
+    requestId: string,
+    acao: AcaoAmizade,
+    opcoes: { sinal: AbortSignal },
+  ) => Promise<ResultadoRevogacao>;
   // Tempo real (no app: new WebSocket(url) em URL_TEMPO_REAL). Sem ela, a
   // conversa segue só pelo HTTP.
   abrirSocket?: (url: string) => SocketTempoReal;
@@ -311,6 +327,8 @@ export class GerenciadorSessao {
   readonly conversas: GerenciadorConversa;
   // Avisos do /ws (1.3.4b). Também não guarda o token: o auth sai daqui.
   readonly #tempoReal: ClienteTempoReal | null;
+  // Amigos e solicitações (1.4.2). Também não guarda o token.
+  readonly amizades: GerenciadorAmizades;
 
   constructor(opcoes: OpcoesSessao) {
     this.#consultar = opcoes.consultar;
@@ -340,15 +358,46 @@ export class GerenciadorSessao {
           : this.#comToken((token, s) => enviarMensagem(token, serverId, channelId, nova, { sinal: s })),
       conta: () => this.#idDaConta,
       agora: () => this.#relogio.agora(),
-      semAcesso: (serverId) => this.carregarCanais(serverId),
+      semAcesso: (serverId) => serverId === DIRETA ? this.amizades.novidade() : this.carregarCanais(serverId),
       avisar: () => this.#avisar(),
       inscrever: (alvo) => {
         const tempoReal = this.#tempoReal;
         if (tempoReal === null) return false;
+        if (alvo?.serverId === DIRETA) {
+          tempoReal.inscrever(null);
+          return false;
+        }
         return tempoReal.inscrever(alvo);
       },
       agendar: (acao, ms) => this.#relogio.agendar(acao, ms),
       cancelar: (id) => this.#relogio.cancelar(id),
+    });
+    const listarAmigos = opcoes.listarAmigos ?? null;
+    const listarSolicitacoes = opcoes.listarSolicitacoesAmizade ?? null;
+    const enviarSolicitacao = opcoes.enviarSolicitacaoAmizade ?? null;
+    const responderSolicitacao = opcoes.responderSolicitacaoAmizade ?? null;
+    this.amizades = new GerenciadorAmizades({
+      listarAmigos: (sinal) =>
+        listarAmigos === null ? Promise.resolve(null) : this.#comToken((token, s) => listarAmigos(token, { sinal: s }), sinal),
+      listarSolicitacoes: (sinal) =>
+        listarSolicitacoes === null
+          ? Promise.resolve(null)
+          : this.#comToken((token, s) => listarSolicitacoes(token, { sinal: s }), sinal),
+      enviar: (username) =>
+        enviarSolicitacao === null
+          ? Promise.resolve(null)
+          : this.#comToken((token, s) => enviarSolicitacao(token, username, { sinal: s })),
+      responder: (requestId, acao) =>
+        responderSolicitacao === null
+          ? Promise.resolve(null)
+          : this.#comToken((token, s) => responderSolicitacao(token, requestId, acao, { sinal: s })),
+      conta: () => {
+        const estado = this.#estado;
+        const usuario = estado.fase === "ativa" || estado.fase === "verificando" ? estado.usuario : null;
+        return usuario === null || this.#idDaConta === null ? null : { id: this.#idDaConta, username: usuario.username };
+      },
+      agora: () => this.#relogio.agora(),
+      avisar: () => this.#avisar(),
     });
     const abrirSocket = opcoes.abrirSocket ?? null;
     this.#tempoReal =
@@ -366,6 +415,13 @@ export class GerenciadorSessao {
               enviar(JSON.stringify({ type: "auth", token }));
               return true;
             },
+            sincronizarDireta: (id) => {
+              const atual = this.conversas.estado();
+              if (atual.fase !== "vazio" && atual.serverId === DIRETA && (!id || atual.channelId === id)) {
+                this.conversas.novidade(DIRETA, atual.channelId);
+              }
+            },
+            sincronizarAmigos: () => this.amizades.novidade(),
             inscrito: ({ serverId, channelId }) => this.conversas.inscrito(serverId, channelId),
             novidade: ({ serverId, channelId }) => this.conversas.novidade(serverId, channelId),
             semAcesso: ({ serverId, channelId }) => this.conversas.perdeuAcesso(serverId, channelId),
@@ -1005,6 +1061,7 @@ export class GerenciadorSessao {
     this.#canais = CANAIS_VAZIO;
     this.#canaisIncertos.clear();
     this.conversas.limpar();
+    this.amizades.limpar();
     this.#tempoReal?.desligar();
     if (this.#temporizador !== null) this.#relogio.cancelar(this.#temporizador);
     this.#temporizador = null;

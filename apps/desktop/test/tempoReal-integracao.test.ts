@@ -14,6 +14,7 @@ import {
   aceitarConvite,
   alterarPerfil,
   BASE_API,
+  DIRETA,
   cadastrarConta,
   consultarConta,
   consultarPerfil,
@@ -23,6 +24,10 @@ import {
   enviarMensagem,
   excluirConta,
   gerarConvite,
+  listarAmigos,
+  listarSolicitacoesAmizade,
+  enviarSolicitacaoAmizade,
+  responderSolicitacaoAmizade,
   listarCanais,
   listarMensagens,
   listarServidores,
@@ -67,6 +72,10 @@ async function entrar(username: string): Promise<GerenciadorSessao> {
     criarServidor: (t, nome, o) => criarServidor(t, nome, { ...opcoes, ...o }),
     gerarConvite: (t, id, o) => gerarConvite(t, id, { ...opcoes, ...o }),
     aceitarConvite: (t, codigo, o) => aceitarConvite(t, codigo, { ...opcoes, ...o }),
+    listarAmigos: (t, o) => listarAmigos(t, { ...opcoes, ...o }),
+    listarSolicitacoesAmizade: (t, o) => listarSolicitacoesAmizade(t, { ...opcoes, ...o }),
+    enviarSolicitacaoAmizade: (t, nome, o) => enviarSolicitacaoAmizade(t, nome, { ...opcoes, ...o }),
+    responderSolicitacaoAmizade: (t, id, acao, o) => responderSolicitacaoAmizade(t, id, acao, { ...opcoes, ...o }),
     listarCanais: (t, id, o) => listarCanais(t, id, { ...opcoes, ...o }),
     criarCanal: (t, id, nome, o) => criarCanal(t, id, nome, { ...opcoes, ...o }),
     listarMensagens: (t, s, c, antes, o) => {
@@ -105,7 +114,8 @@ const pronta = (g: GerenciadorSessao) => {
 describe("tempo real: desktop com servidor isolado", () => {
   before(async () => {
     pasta = await mkdtemp(path.join(os.tmpdir(), "sapazana-teste-"));
-    const app = await construirApp({ caminhoBanco: banco() });
+    // Quatro cenários compartilham o mesmo IP local.
+    const app = await construirApp({ caminhoBanco: banco(), limiteLogin: { maximo: 30, janelaMs: 60_000 } });
     await app.listen({ host: "127.0.0.1", port: 0 });
     const { port } = app.server.address() as AddressInfo;
     assert.notEqual(port, 3000);
@@ -252,6 +262,56 @@ describe("tempo real: desktop com servidor isolado", () => {
     assert.deepEqual(bia.tempoReal(), { fase: "desligado" });
     assert.deepEqual(bia.conversas.estado(), { fase: "vazio" });
     assert.equal(ana.tempoReal().fase, "ligado");
+  });
+
+  it("amizades sincronizam nas duas contas e após queda, sem avisar terceiros", async () => {
+    for (const username of ["ana_amiga", "bia_amiga", "caio_amigo"]) {
+      assert.ok((await cadastrarConta({ username, password: SENHA }, opcoes)).ok);
+    }
+    const ana = await entrar("ana_amiga");
+    const outra = await entrar("ana_amiga");
+    const bia = await entrar("bia_amiga");
+    const caio = await entrar("caio_amigo");
+    const terceiros: unknown[] = [];
+    socketsDe.get(caio)?.[0].addEventListener("message", (e) => terceiros.push(e.data));
+    const janelas = [ana, outra, bia, caio];
+    for (const g of janelas) g.amizades.abrir();
+    await ate(() => janelas.every((g) => g.amizades.estado().fase === "pronto"), "listas abertas");
+    for (const acao of ["decline", "cancel", "accept"] as const) {
+      if (acao === "accept") {
+        socketsDe.get(bia)?.[0].close();
+        await ate(() => bia.tempoReal().fase === "reconectando", "Bia desconectada");
+      }
+      const r = await ana.amizades.enviar("@bia_amiga");
+      assert.ok(r.tipo === "enviada");
+      const id = r.solicitacao.id;
+      await ate(() => bia.amizades.estado().recebidas[0]?.id === id && outra.amizades.estado().enviadas[0]?.id === id, "pedido sincronizado");
+      const autor = acao === "cancel" ? ana : bia;
+      assert.equal((await autor.amizades.responder(id, acao)).tipo, "feito");
+      await ate(() => [ana, outra, bia].every((g) => {
+        const e = g.amizades.estado();
+        return !e.lendo && !e.recebidas.length && !e.enviadas.length && e.amigos.length === (acao === "accept" ? 1 : 0);
+      }), acao);
+    }
+    assert.deepEqual(terceiros, []);
+    const amizade = ana.amizades.estado().amigos[0].id;
+    const dupla = [ana, outra, bia];
+    for (const g of dupla) g.conversas.abrir(DIRETA, amizade);
+    await ate(() => dupla.every(pronta), "DM aberta");
+    const eventos: string[] = [];
+    socketsDe.get(bia)?.at(-1)?.addEventListener("message", (e) => eventos.push(e.data));
+    assert.equal((await ana.conversas.enviar("conversa particular")).tipo, "enviada");
+    await ate(() => dupla.every((g) => textos(g).length === 1), "DM sincronizada");
+    assert.deepEqual(eventos.map((e) => JSON.parse(e)), [{ type: "direct.changed", channelId: amizade }]);
+    socketsDe.get(bia)?.at(-1)?.close();
+    await ate(() => bia.tempoReal().fase === "reconectando", "queda na DM");
+    assert.equal((await ana.conversas.enviar("durante a queda")).tipo, "enviada");
+    await ate(() => bia.tempoReal().fase === "ligado" && textos(bia).length === 2, "DM recuperada");
+    assert.equal((await bia.conversas.enviar("recebi")).tipo, "enviada");
+    await ate(() => dupla.every((g) => textos(g).length === 3), "resposta recebida");
+    for (const g of dupla) assert.deepEqual(textos(g), ["conversa particular", "durante a queda", "recebi"]);
+    assert.deepEqual(terceiros, []);
+    for (const g of janelas) g.sair();
   });
 
   // Separado: um servidor novo sorteia outra chave, e o token antigo deixa de valer.

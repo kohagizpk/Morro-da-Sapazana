@@ -17,7 +17,7 @@ import {
   tamanhoDaMensagem,
   type ProblemaTextoMensagem,
 } from "@sapazana/shared";
-import type { Canal, Mensagem } from "../api";
+import { DIRETA, type Canal, type Mensagem } from "../api";
 import type {
   Conversa as EstadoAberto,
   EstadoConversa,
@@ -89,8 +89,10 @@ export default function Conversa({
   tempoReal,
   aoReconectar,
   barra,
+  privada = false,
 }: {
-  canal: Canal;
+  privada?: boolean;
+  canal: Pick<Canal, "id" | "name">;
   estado: EstadoConversa;
   bloqueio: number | null;
   idConta: string;
@@ -100,7 +102,7 @@ export default function Conversa({
   // Origem, Atualizar e Voltar (de Canais.tsx), ligados ao Atualizar daqui.
   barra: (atualizar: () => void, lendo: boolean) => ReactNode;
 }) {
-  const deste: EstadoAberto | null = estado.fase !== "vazio" && estado.channelId === canal.id ? estado : null;
+  const deste: EstadoAberto | null = estado.fase !== "vazio" && estado.channelId === canal.id && (estado.serverId === DIRETA) === privada ? estado : null;
   const [rascunho, setRascunho] = useState("");
   const [erro, setErro] = useState<string | null>(null);
   const [anuncio, setAnuncio] = useState("");
@@ -376,7 +378,9 @@ export default function Conversa({
           </p>
         )}
         <p id="aviso-mensagens" className="conversa__aviso">
-          {AVISO_MENSAGENS}
+          {privada
+            ? "Use dados fictícios. Histórico de 30 dias. Só vocês dois têm acesso pelo app. Quem administra a instalação pode ler as mensagens. Não há criptografia de ponta a ponta."
+            : AVISO_MENSAGENS}
         </p>
       </form>
     </div>
@@ -393,7 +397,7 @@ function Historico({
 }: {
   deste: EstadoAberto | null;
   idConta: string;
-  canal: Canal;
+  canal: Pick<Canal, "id" | "name">;
   aoAnteriores: () => void;
   aoAtualizar: () => void;
   aoRecarregar: () => void;
@@ -410,7 +414,7 @@ function Historico({
     return (
       <p role="alert" className="painel-sessao__alerta">
         <CircleAlert aria-hidden="true" focusable="false" size={16} />
-        Canal indisponível ou sem permissão. A lista de canais foi atualizada.
+        Conversa indisponível ou sem permissão.
       </p>
     );
   }

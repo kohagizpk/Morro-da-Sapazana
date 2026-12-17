@@ -1,6 +1,6 @@
 // Cliente da API local. Fala só com as rotas de conta (/auth/...), de
-// servidores (/servers), de convites (1.2.4), de canais de texto (1.3.2) e de
-// mensagens (1.3.3b) do servidor deste computador.
+// servidores (/servers), de convites (1.2.4), de canais de texto (1.3.2), de
+// mensagens (1.3.3b) e de amizades (1.4.2) do servidor deste computador.
 //
 // Proteções:
 // - credenciais só no corpo JSON e o token só no cabeçalho Authorization
@@ -25,6 +25,10 @@ import {
   problemaNoNomeDoServidor,
   problemaNoTextoDaMensagem,
   WS_CAMINHO,
+  type Amizade,
+  type PessoaAmizade,
+  type SolicitacaoAmizade,
+  type SolicitacoesAmizade,
   type Canal,
   type Mensagem,
   type NovaMensagem,
@@ -37,7 +41,20 @@ import {
 
 // Credenciais, dados da conta (o id é interno: nunca vai para a tela) e
 // perfil têm o mesmo formato no servidor e no app.
-export type { Canal, Credenciais, Mensagem, NovaMensagem, PaginaMensagens, Perfil, Servidor, Usuario };
+export type {
+  Amizade,
+  Canal,
+  Credenciais,
+  Mensagem,
+  NovaMensagem,
+  PaginaMensagens,
+  Perfil,
+  PessoaAmizade,
+  Servidor,
+  SolicitacaoAmizade,
+  SolicitacoesAmizade,
+  Usuario,
+};
 
 export const BASE_API = "http://127.0.0.1:3000";
 export const PRAZO_MS = 10_000;
@@ -94,7 +111,13 @@ export type ResultadoCanais = { ok: true; canais: Canal[] } | { ok: false; falha
 export type ResultadoCanal = { ok: true; canal: Canal } | { ok: false; falha: Falha };
 export type ResultadoMensagens = { ok: true; pagina: PaginaMensagens } | { ok: false; falha: Falha };
 // criada: 201 (primeira gravação) ou 200 (repetição do mesmo clientMessageId).
+// Marcador interno de conversa privada. Nunca integra uma URL ou um evento.
+export const DIRETA = "dm";
 export type ResultadoEnvioMensagem = { ok: true; mensagem: Mensagem; criada: boolean } | { ok: false; falha: Falha };
+export type ResultadoAmigos = { ok: true; amigos: Amizade[] } | { ok: false; falha: Falha };
+export type ResultadoSolicitacoes = { ok: true; solicitacoes: SolicitacoesAmizade } | { ok: false; falha: Falha };
+export type ResultadoSolicitacaoCriada = { ok: true; solicitacao: SolicitacaoAmizade } | { ok: false; falha: Falha };
+export type AcaoAmizade = "accept" | "decline" | "cancel";
 
 // Só os campos que mudaram. Nunca vai vazio nem com o id da conta.
 export type AlteracaoPerfil = Partial<Perfil>;
@@ -307,10 +330,10 @@ export function listarMensagens(
   antes: string | null,
   opcoes: Opcoes = {},
 ): Promise<ResultadoMensagens> {
-  if (!FORMATO_UUID.test(serverId) || !FORMATO_UUID.test(channelId)) return Promise.resolve(ID_INVALIDO);
+  if ((serverId !== DIRETA && !FORMATO_UUID.test(serverId)) || !FORMATO_UUID.test(channelId)) return Promise.resolve(ID_INVALIDO);
   if (antes !== null && !FORMATO_UUID.test(antes)) return Promise.resolve(ID_INVALIDO);
   const consulta = antes === null ? "" : `?before=${antes}`;
-  const caminho = `/servers/${serverId}/channels/${channelId}/messages${consulta}` as const;
+  const caminho = serverId === DIRETA ? `/friends/${channelId}/messages${consulta}` as const : `/servers/${serverId}/channels/${channelId}/messages${consulta}` as const;
   return requisitar({ metodo: "GET", caminho, token }, opcoes, (status, corpo) => {
     if (status === 200) {
       const pagina = paginaValida(corpo, channelId);
@@ -331,11 +354,11 @@ export function enviarMensagem(
   nova: NovaMensagem,
   opcoes: Opcoes = {},
 ): Promise<ResultadoEnvioMensagem> {
-  if (!FORMATO_UUID.test(serverId) || !FORMATO_UUID.test(channelId) || !FORMATO_UUID.test(nova.clientMessageId)) {
+  if ((serverId !== DIRETA && !FORMATO_UUID.test(serverId)) || !FORMATO_UUID.test(channelId) || !FORMATO_UUID.test(nova.clientMessageId)) {
     return Promise.resolve(ID_INVALIDO);
   }
   const corpo = { text: nova.text, clientMessageId: nova.clientMessageId };
-  const caminho = `/servers/${serverId}/channels/${channelId}/messages` as const;
+  const caminho = serverId === DIRETA ? `/friends/${channelId}/messages` as const : `/servers/${serverId}/channels/${channelId}/messages` as const;
   return requisitar({ metodo: "POST", caminho, token, corpo }, opcoes, (status, resposta) => {
     if (status === 201 || status === 200) {
       const mensagem = ehObjeto(resposta) ? mensagemValida(resposta.message, channelId) : null;
@@ -345,6 +368,74 @@ export function enviarMensagem(
     if (status === 401) return SESSAO_INVALIDA;
     if (status === 404) return NAO_ENCONTRADO;
     if (status === 409) return { ok: false, falha: { tipo: "conflito" } };
+    return null;
+  });
+}
+
+// ── Amizades (1.4.2) ─────────────────────────────────────────────────────
+// Contrato da 1.4.1. O @ vai só no corpo; na URL só entra o UUID do pedido.
+
+// GET /friends: amizades aceitas. Qualquer desvio recusa a lista inteira.
+export function listarAmigos(token: string, opcoes: Opcoes = {}): Promise<ResultadoAmigos> {
+  return requisitar({ metodo: "GET", caminho: "/friends", token }, opcoes, (status, corpo) => {
+    if (status === 200) {
+      const amigos = ehObjeto(corpo) ? listaValida(corpo.friends, amizadeValida) : null;
+      return amigos === null ? INESPERADA : { ok: true, amigos };
+    }
+    if (status === 401) return SESSAO_INVALIDA;
+    return null;
+  });
+}
+
+// GET /friends/requests: pendentes recebidas e enviadas, sem id repetido entre elas.
+export function listarSolicitacoesAmizade(token: string, opcoes: Opcoes = {}): Promise<ResultadoSolicitacoes> {
+  return requisitar({ metodo: "GET", caminho: "/friends/requests", token }, opcoes, (status, corpo) => {
+    if (status === 200) {
+      if (!ehObjeto(corpo)) return INESPERADA;
+      const incoming = listaValida(corpo.incoming, solicitacaoValida);
+      const outgoing = listaValida(corpo.outgoing, solicitacaoValida);
+      if (incoming === null || outgoing === null) return INESPERADA;
+      if (new Set([...incoming, ...outgoing].map((s) => s.id)).size !== incoming.length + outgoing.length) return INESPERADA;
+      return { ok: true, solicitacoes: { incoming, outgoing } };
+    }
+    if (status === 401) return SESSAO_INVALIDA;
+    return null;
+  });
+}
+
+// POST /friends/requests com somente { username } canônico (sem "@"). 404: @
+// inexistente; 409: pedido repetido, inverso ou amizade; 403: teto de pendentes.
+// A resposta precisa ser da pessoa pedida. Não repete sozinho.
+export function enviarSolicitacaoAmizade(token: string, username: string, opcoes: Opcoes = {}): Promise<ResultadoSolicitacaoCriada> {
+  if (!FORMATO_USERNAME_CANONICO.test(username)) return Promise.resolve(ID_INVALIDO);
+  return requisitar({ metodo: "POST", caminho: "/friends/requests", token, corpo: { username } }, opcoes, (status, resposta) => {
+    if (status === 201) {
+      const solicitacao = ehObjeto(resposta) ? solicitacaoValida(resposta.request) : null;
+      if (solicitacao === null || solicitacao.user.username !== username) return INESPERADA;
+      return { ok: true, solicitacao };
+    }
+    if (status === 401) return SESSAO_INVALIDA;
+    if (status === 403) return { ok: false, falha: { tipo: "cota" } };
+    if (status === 404) return NAO_ENCONTRADO;
+    if (status === 409) return { ok: false, falha: { tipo: "conflito" } };
+    return null;
+  });
+}
+
+// POST /friends/requests/:id/accept | decline | cancel com corpo {}: 204 sem
+// corpo. 404: pedido ausente, já resolvido ou de outra pessoa.
+export function responderSolicitacaoAmizade(
+  token: string,
+  requestId: string,
+  acao: AcaoAmizade,
+  opcoes: Opcoes = {},
+): Promise<ResultadoRevogacao> {
+  if (!FORMATO_UUID.test(requestId) || !["accept", "decline", "cancel"].includes(acao)) return Promise.resolve(ID_INVALIDO);
+  const caminho = `/friends/requests/${requestId}/${acao}` as const;
+  return requisitar({ metodo: "POST", caminho, token, corpo: {} }, opcoes, (status) => {
+    if (status === 204) return { ok: true };
+    if (status === 401) return SESSAO_INVALIDA;
+    if (status === 404) return NAO_ENCONTRADO;
     return null;
   });
 }
@@ -388,18 +479,24 @@ type Pedido =
         | `/servers/${string}/invites/${string}/revoke`
         | "/invites/accept"
         | `/servers/${string}/channels`
-        | `/servers/${string}/channels/${string}/messages`;
+        | `/friends/${string}/messages`
+        | `/servers/${string}/channels/${string}/messages`
+        | "/friends/requests"
+        | `/friends/requests/${string}/${AcaoAmizade}`;
       token: string;
-      corpo: { code?: string; name?: string } | NovaMensagem;
+      corpo: { code?: string; name?: string; username?: string } | NovaMensagem;
     }
   | {
       metodo: "GET";
       caminho:
+        | "/friends"
+        | "/friends/requests"
         | "/auth/me"
         | "/auth/me/profile"
         | "/servers"
         | `/servers/${string}/invites`
         | `/servers/${string}/channels`
+        | `/friends/${string}/messages${string}`
         | `/servers/${string}/channels/${string}/messages${string}`;
       token: string;
     }
@@ -597,6 +694,44 @@ function paginaValida(corpo: unknown, channelId: string): PaginaMensagens | null
   const { nextCursor } = corpo;
   if (nextCursor !== null && (lista.length === 0 || nextCursor !== lista[0].id)) return null;
   return { messages: lista, nextCursor };
+}
+
+// Array em que todo item é válido e os ids não se repetem; senão null.
+function listaValida<T extends { id: string }>(valor: unknown, item: (v: unknown) => T | null): T[] | null {
+  if (!Array.isArray(valor)) return null;
+  const lista = valor.map(item);
+  if (lista.some((v) => v === null)) return null;
+  const validos = lista as T[];
+  return new Set(validos.map((v) => v.id)).size === validos.length ? validos : null;
+}
+
+// { id, username, displayName }: a outra pessoa, com o @ e o nome atuais.
+function pessoaValida(valor: unknown): PessoaAmizade | null {
+  if (!ehObjeto(valor)) return null;
+  const { id, username, displayName } = valor;
+  if (typeof id !== "string" || !FORMATO_UUID.test(id)) return null;
+  if (typeof username !== "string" || !FORMATO_USERNAME_CANONICO.test(username)) return null;
+  if (typeof displayName !== "string" || problemaNoNomeDeExibicao(displayName) !== null) return null;
+  if (limparNomeDeExibicao(displayName) !== displayName) return null;
+  return { id, username, displayName };
+}
+
+// { id, createdAt, user }. Campos a mais não são copiados.
+function solicitacaoValida(valor: unknown): SolicitacaoAmizade | null {
+  if (!ehObjeto(valor)) return null;
+  const { id, createdAt } = valor;
+  const user = pessoaValida(valor.user);
+  if (typeof id !== "string" || !FORMATO_UUID.test(id) || !dataValida(createdAt) || user === null) return null;
+  return { id, createdAt, user };
+}
+
+// { id, since, user }. Campos a mais não são copiados.
+function amizadeValida(valor: unknown): Amizade | null {
+  if (!ehObjeto(valor)) return null;
+  const { id, since } = valor;
+  const user = pessoaValida(valor.user);
+  if (typeof id !== "string" || !FORMATO_UUID.test(id) || !dataValida(since) || user === null) return null;
+  return { id, since, user };
 }
 
 // { id, createdAt, expiresAt }: UUID e datas ISO reais. Campos a mais não são copiados.
