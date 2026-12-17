@@ -1,5 +1,5 @@
-// Cliente da API local. Fala só com POST /auth/register, POST /auth/login e
-// GET /auth/me do servidor deste computador.
+// Cliente da API local. Fala só com POST /auth/register, POST /auth/login,
+// GET /auth/me e GET/PATCH /auth/me/profile do servidor deste computador.
 //
 // Proteções:
 // - credenciais só no corpo JSON e o token só no cabeçalho Authorization
@@ -12,11 +12,20 @@
 //
 // Este arquivo só importa as regras puras de @sapazana/shared, para poder ser
 // testado sozinho pelo Node.
-import { FORMATO_USERNAME_CANONICO, FORMATO_UUID, type Credenciais, type Usuario } from "@sapazana/shared";
+import {
+  FORMATO_USERNAME_CANONICO,
+  FORMATO_UUID,
+  limparNomeDeExibicao,
+  problemaNaBio,
+  problemaNoNomeDeExibicao,
+  type Credenciais,
+  type Perfil,
+  type Usuario,
+} from "@sapazana/shared";
 
-// Credenciais e dados da conta (o id é interno: nunca vai para a tela) têm o
-// mesmo formato no servidor e no app.
-export type { Credenciais, Usuario };
+// Credenciais, dados da conta (o id é interno: nunca vai para a tela) e
+// perfil têm o mesmo formato no servidor e no app.
+export type { Credenciais, Perfil, Usuario };
 
 export const BASE_API = "http://127.0.0.1:3000";
 export const PRAZO_MS = 10_000;
@@ -32,7 +41,7 @@ export interface SessaoDoLogin {
 export type Falha =
   | { tipo: "credenciais" } // 401 no login
   | { tipo: "sessao-invalida" } // 401 no /auth/me
-  | { tipo: "nome-indisponivel" } // 409 no cadastro
+  | { tipo: "nome-indisponivel" } // 409 no cadastro ou na troca do @
   | { tipo: "dados-invalidos" } // 400
   | { tipo: "grande-demais" } // 413
   | { tipo: "formato-recusado" } // 415
@@ -46,6 +55,10 @@ export type Falha =
 export type Resultado = { ok: true; username: string } | { ok: false; falha: Falha };
 export type ResultadoLogin = { ok: true; sessao: SessaoDoLogin } | { ok: false; falha: Falha };
 export type ResultadoConta = { ok: true; usuario: Usuario } | { ok: false; falha: Falha };
+export type ResultadoPerfil = { ok: true; perfil: Perfil } | { ok: false; falha: Falha };
+
+// Só os campos que mudaram. Nunca vai vazio nem com o id da conta.
+export type AlteracaoPerfil = Partial<Perfil>;
 
 export interface Opcoes {
   // Cancela a requisição (por exemplo, quando a tela é fechada).
@@ -102,6 +115,29 @@ export function consultarConta(token: string, opcoes: Opcoes = {}): Promise<Resu
   });
 }
 
+// GET /auth/me/profile: nome de exibição, @ e bio atuais da conta do token.
+export function consultarPerfil(token: string, opcoes: Opcoes = {}): Promise<ResultadoPerfil> {
+  return requisitar({ metodo: "GET", caminho: "/auth/me/profile", token }, opcoes, tratarPerfil);
+}
+
+// PATCH /auth/me/profile: envia só os campos recebidos. Devolve o perfil que
+// o servidor confirmou (é ele que a tela deve mostrar depois).
+export function alterarPerfil(token: string, campos: AlteracaoPerfil, opcoes: Opcoes = {}): Promise<ResultadoPerfil> {
+  return requisitar({ metodo: "PATCH", caminho: "/auth/me/profile", token, campos }, opcoes, (status, corpo) => {
+    if (status === 409) return { ok: false, falha: { tipo: "nome-indisponivel" } };
+    return tratarPerfil(status, corpo);
+  });
+}
+
+function tratarPerfil(status: number, corpo: unknown): ResultadoPerfil | null {
+  if (status === 200) {
+    const perfil = ehObjeto(corpo) ? perfilValido(corpo.profile) : null;
+    return perfil === null ? INESPERADA : { ok: true, perfil };
+  }
+  if (status === 401) return { ok: false, falha: { tipo: "sessao-invalida" } };
+  return null;
+}
+
 // Lê o Retry-After só quando ele vem em segundos inteiros e razoáveis.
 export function lerRetryAfter(valor: string | null): number | null {
   if (valor === null || !SO_SEGUNDOS.test(valor.trim())) return null;
@@ -111,7 +147,8 @@ export function lerRetryAfter(valor: string | null): number | null {
 
 type Pedido =
   | { metodo: "POST"; caminho: "/auth/register" | "/auth/login"; credenciais: Credenciais }
-  | { metodo: "GET"; caminho: "/auth/me"; token: string };
+  | { metodo: "GET"; caminho: "/auth/me" | "/auth/me/profile"; token: string }
+  | { metodo: "PATCH"; caminho: "/auth/me/profile"; token: string; campos: AlteracaoPerfil };
 
 type Falhou = { ok: false; falha: Falha };
 
@@ -135,13 +172,7 @@ async function requisitar<R extends { ok: boolean }>(
 
     const resposta = await buscar(`${BASE_API}${pedido.caminho}`, {
       method: pedido.metodo,
-      ...(pedido.metodo === "POST"
-        ? {
-            headers: { "Content-Type": "application/json" },
-            // Só os dois campos que a API aceita. A senha vai exatamente como digitada.
-            body: JSON.stringify({ username: pedido.credenciais.username, password: pedido.credenciais.password }),
-          }
-        : { headers: { Authorization: `Bearer ${pedido.token}` } }),
+      ...montarCorpo(pedido),
       credentials: "omit",
       cache: "no-store",
       redirect: "error",
@@ -163,6 +194,27 @@ async function requisitar<R extends { ok: boolean }>(
   } finally {
     clearTimeout(temporizador);
     opcoes.sinal?.removeEventListener("abort", cancelar);
+  }
+}
+
+function montarCorpo(pedido: Pedido): { headers: Record<string, string>; body?: string } {
+  switch (pedido.metodo) {
+    case "POST":
+      return {
+        headers: { "Content-Type": "application/json" },
+        // Só os dois campos que a API aceita. A senha vai exatamente como digitada.
+        body: JSON.stringify({ username: pedido.credenciais.username, password: pedido.credenciais.password }),
+      };
+    case "GET":
+      return { headers: { Authorization: `Bearer ${pedido.token}` } };
+    case "PATCH": {
+      // Copia só os três campos conhecidos que vieram (nada de id ou extras).
+      const { username, displayName, bio } = pedido.campos;
+      return {
+        headers: { Authorization: `Bearer ${pedido.token}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ username, displayName, bio }),
+      };
+    }
   }
 }
 
@@ -197,6 +249,18 @@ function usuarioValido(valor: unknown): Usuario | null {
   if (typeof username !== "string" || !FORMATO_USERNAME_CANONICO.test(username)) return null;
   if (!dataValida(createdAt)) return null;
   return { id, username, createdAt };
+}
+
+// { username, displayName, bio } nas regras de @sapazana/shared. O nome de
+// exibição já chega sem espaços nas pontas. Campos a mais não são copiados.
+function perfilValido(valor: unknown): Perfil | null {
+  if (!ehObjeto(valor)) return null;
+  const { username, displayName, bio } = valor;
+  if (typeof username !== "string" || !FORMATO_USERNAME_CANONICO.test(username)) return null;
+  if (typeof displayName !== "string" || problemaNoNomeDeExibicao(displayName) !== null) return null;
+  if (limparNomeDeExibicao(displayName) !== displayName) return null;
+  if (typeof bio !== "string" || problemaNaBio(bio) !== null) return null;
+  return { username, displayName, bio };
 }
 
 function dataValida(valor: unknown): valor is string {

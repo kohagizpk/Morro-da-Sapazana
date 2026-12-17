@@ -370,12 +370,12 @@ export default function FormularioCredenciais({
 }
 
 // Junta os ids da dica e do erro para o aria-describedby (ou nada).
-function descricao(...ids: (string | null | false)[]): string | undefined {
+export function descricao(...ids: (string | null | false)[]): string | undefined {
   const lista = ids.filter(Boolean).join(" ");
   return lista || undefined;
 }
 
-function Dica({ id, texto }: { id: string; texto: string }) {
+export function Dica({ id, texto }: { id: string; texto: string }) {
   return (
     <p id={id} className="campo__dica">
       {texto}
@@ -384,7 +384,7 @@ function Dica({ id, texto }: { id: string; texto: string }) {
 }
 
 // Erro junto ao campo: ícone + texto, para não depender só da cor.
-function MensagemErro({ id, texto }: { id: string; texto: string }) {
+export function MensagemErro({ id, texto }: { id: string; texto: string }) {
   return (
     <p id={id} className="campo__erro">
       <CircleAlert aria-hidden="true" focusable="false" size={15} strokeWidth={2} />

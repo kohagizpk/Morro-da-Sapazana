@@ -110,3 +110,16 @@ export function inicialDoNome(username: string): string {
   const letra = [...username].find((caractere) => caractere !== "_");
   return (letra ?? "@").toUpperCase();
 }
+
+// ── Perfil (1.1d.2) ──────────────────────────────────────────────────────
+
+export const PERFIL_CARREGANDO = "Carregando perfil…";
+export const PERFIL_FALHOU = "Não foi possível carregar o perfil. Confira se o servidor local está ligado e tente novamente.";
+export const PERFIL_SALVO = "Perfil salvo.";
+export const PERFIL_SEM_ALTERACAO = "Nenhuma alteração para salvar.";
+export const PERFIL_CANCELADO = "Edição cancelada. Nada foi alterado.";
+export const ARROBA_OCUPADO = "Esse @ já está em uso. Escolha outro.";
+export const PERFIL_RECUSADO = "O servidor recusou os dados. Confira os campos e tente de novo.";
+export const PERFIL_INCERTO =
+  "Não foi possível confirmar se o perfil foi salvo. A alteração pode ter sido aplicada. Consulte a situação antes de tentar de novo.";
+export const DICA_ARROBA = "Mudar o usuário muda o nome que você digita no próximo login. A senha continua a mesma.";

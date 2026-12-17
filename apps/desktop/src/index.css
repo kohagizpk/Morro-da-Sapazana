@@ -639,14 +639,172 @@ body {
   transition: border-color var(--duracao) ease;
 }
 
-/* Até 32 caracteres cabem; em janelas estreitas o @ quebra em vez de cortar. */
-.conta__nome {
+/* Nome de exibição e @ ao lado do avatar, abaixo da faixa. */
+.conta__nomes {
   min-width: 0;
-  margin: 51px 0 0;
+  margin-top: 51px;
+}
+
+/* Nomes longos (64 emojis, @ de 32) quebram em vez de cortar. */
+.conta__nome {
+  margin: 0;
   font-size: 22px;
   font-weight: 700;
   line-height: 28px;
   overflow-wrap: anywhere;
+}
+
+.conta__arroba {
+  margin: 2px 0 0;
+  color: var(--texto-suave);
+  font-size: 15px;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+
+/* ── Perfil (1.1d.2) ──────────────────────────────────────────────────── */
+.conta__perfil {
+  margin: 24px 28px 0;
+}
+
+.conta__secao {
+  margin: 0 0 6px;
+  color: var(--texto-suave);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 18px;
+}
+
+/* Texto simples: as quebras de linha da bio aparecem; nada é cortado. */
+.conta__bio {
+  margin: 0;
+  font-size: 15px;
+  line-height: 22px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.conta__bio--vazia {
+  color: var(--texto-suave);
+}
+
+.conta__anuncio {
+  margin: 16px 28px 0;
+  color: var(--texto-suave);
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.conta__anuncio:empty {
+  display: none;
+}
+
+.conta__acoes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.edicao {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  max-width: 560px;
+  margin: 24px 28px 0;
+}
+
+.edicao__titulo {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 22px;
+}
+
+.edicao[aria-busy="true"] .campo__caixa {
+  opacity: 0.7;
+}
+
+.campo__entrada--simples {
+  padding-left: 14px;
+}
+
+/* O @ fica dentro da caixa, mas fora do valor digitado. */
+.campo__prefixo {
+  position: absolute;
+  left: 14px;
+  color: var(--campo-dica);
+  font-size: 15px;
+  font-weight: 700;
+  pointer-events: none;
+}
+
+.campo__entrada--arroba {
+  padding-left: 32px;
+}
+
+.campo__caixa--area {
+  height: auto;
+  align-items: stretch;
+}
+
+.campo__area {
+  height: auto;
+  min-height: 112px;
+  padding-top: 12px;
+  padding-bottom: 12px;
+  line-height: 22px;
+  resize: vertical;
+  overflow-wrap: anywhere;
+}
+
+.campo__contador {
+  font-variant-numeric: tabular-nums;
+}
+
+.campo__contador[data-acima] {
+  color: var(--erro-campo);
+}
+
+.edicao__status {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  margin: 0;
+  color: var(--texto-suave);
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.edicao__status svg {
+  flex: none;
+  margin-top: 2px;
+}
+
+.edicao__status--alerta {
+  color: var(--erro-campo);
+}
+
+/* Vazias, não ocupam espaço (mas continuam na página para o leitor de tela). */
+.edicao__status:empty {
+  display: block;
+  height: 0;
+  margin-bottom: -20px;
+}
+
+.edicao__acoes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.botao-conta[aria-disabled="true"] {
+  cursor: not-allowed;
+  opacity: 0.7;
+}
+
+.botao-conta--principal[aria-disabled="true"]:hover {
+  border-color: var(--acao);
+  background: var(--acao);
 }
 
 .conta__rodape {
@@ -829,6 +987,25 @@ body {
 
   .conta__rodape {
     margin: 24px 0 0;
+  }
+
+  .conta__perfil,
+  .conta__anuncio,
+  .edicao {
+    margin-left: 0;
+    margin-right: 0;
+  }
+}
+
+/* Janela muito estreita: o nome vai para baixo do avatar e usa a largura toda. */
+@media (max-width: 360px) {
+  .conta__identidade {
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .conta__nomes {
+    margin-top: 0;
   }
 }
 

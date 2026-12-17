@@ -3,17 +3,24 @@
 // se o valor estiver certo. As regras são as mesmas do servidor e ficam em
 // @sapazana/shared (packages/shared); aqui ficam só as mensagens.
 import {
+  BIO_MAXIMO,
+  limparNomeDeExibicao,
+  NOME_EXIBICAO_MAXIMO,
   NOME_MAXIMO,
   NOME_MINIMO,
+  nomeCanonico,
+  problemaNaBio,
   problemaNaSenhaDeCadastro,
   problemaNoNome,
+  problemaNoNomeDeExibicao,
   SENHA_MAXIMO,
   SENHA_MINIMO,
   tamanhoDaSenha,
+  type Perfil,
   type ProblemaNome,
 } from "@sapazana/shared";
 
-export { FORMATO_USERNAME, SENHA_MAXIMO, SENHA_MINIMO } from "@sapazana/shared";
+export { BIO_MAXIMO, FORMATO_USERNAME, NOME_EXIBICAO_MAXIMO, SENHA_MAXIMO, SENHA_MINIMO } from "@sapazana/shared";
 
 const MENSAGENS_NOME: Record<ProblemaNome, string> = {
   vazio: "Digite o seu nome de usuário.",
@@ -48,4 +55,79 @@ export function validarSenhaCadastro(senha: string): string | null {
     case null:
       return null;
   }
+}
+
+// ── Perfil (1.1d.2) ─────────────────────────────────────────────────────────
+
+// O que está nos campos da edição, exatamente como digitado. Fica só na
+// memória da tela.
+export type RascunhoPerfil = Perfil;
+export type ErrosPerfil = Partial<Record<keyof RascunhoPerfil, string>>;
+
+// Conta como o servidor: pontos de código (um emoji simples vale 1; um emoji
+// composto conta cada parte). Nada é cortado.
+export function contarCaracteres(texto: string): number {
+  return [...texto].length;
+}
+
+export function validarNomeDeExibicao(digitado: string): string | null {
+  const nome = limparNomeDeExibicao(digitado);
+  switch (problemaNoNomeDeExibicao(digitado)) {
+    case "malformado":
+      return "O nome de exibição contém caracteres inválidos.";
+    case "controle":
+      return "Use uma linha só, com caracteres visíveis.";
+    case "tamanho":
+      return nome === ""
+        ? "Digite um nome de exibição."
+        : `O nome de exibição deve ter até ${NOME_EXIBICAO_MAXIMO} caracteres. Agora tem ${contarCaracteres(nome)}.`;
+    case null:
+      return null;
+  }
+}
+
+export function validarBio(bio: string): string | null {
+  switch (problemaNaBio(bio)) {
+    case "malformado":
+      return "A bio contém caracteres inválidos.";
+    case "controle":
+      return "A bio tem caracteres invisíveis que não são aceitos.";
+    case "tamanho":
+      return `A bio deve ter até ${BIO_MAXIMO} caracteres. Agora tem ${contarCaracteres(bio)}.`;
+    case null:
+      return null;
+  }
+}
+
+export function errosDoRascunho(rascunho: RascunhoPerfil): ErrosPerfil {
+  const erros: ErrosPerfil = {};
+  const nome = validarNomeDeExibicao(rascunho.displayName);
+  const usuario = validarNome(rascunho.username);
+  const bio = validarBio(rascunho.bio);
+  if (nome !== null) erros.displayName = nome;
+  if (usuario !== null) erros.username = usuario;
+  if (bio !== null) erros.bio = bio;
+  return erros;
+}
+
+// Quando o servidor atualiza o perfil durante a edição, preserve somente
+// as mudanças locais. Um @ antigo intocado não pode voltar no próximo PATCH.
+export function atualizarRascunho(base: Perfil, rascunho: RascunhoPerfil, atual: Perfil): RascunhoPerfil {
+  return {
+    username: nomeCanonico(rascunho.username) === base.username ? atual.username : rascunho.username,
+    displayName: limparNomeDeExibicao(rascunho.displayName) === base.displayName ? atual.displayName : rascunho.displayName,
+    bio: rascunho.bio === base.bio ? atual.bio : rascunho.bio,
+  };
+}
+
+// Só o que mudou em relação ao perfil confirmado, já no formato do servidor
+// (nome sem espaços nas pontas, @ em minúsculas). Chame com o rascunho válido.
+export function alteracoesDoRascunho(atual: Perfil, rascunho: RascunhoPerfil): Partial<Perfil> {
+  const campos: Partial<Perfil> = {};
+  const nome = limparNomeDeExibicao(rascunho.displayName);
+  const usuario = nomeCanonico(rascunho.username);
+  if (nome !== atual.displayName) campos.displayName = nome;
+  if (usuario !== null && usuario !== atual.username) campos.username = usuario;
+  if (rascunho.bio !== atual.bio) campos.bio = rascunho.bio;
+  return campos;
 }

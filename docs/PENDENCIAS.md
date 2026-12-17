@@ -15,11 +15,13 @@ Revisão da versão local 1.1c.5. A [validação da 1.1c.6](TESTE_1_1C_6.md) foi
 - [ ] **09 · Conferir foco no WebKitGTK de distribuições LTS.** Já substituímos os três seletores :has() por :focus-within e data-erro. O teste no Chromium confirmou o destaque do campo com erro e do botão de mostrar senha. Falta validar especificamente no WebKitGTK antigo, nos dois temas.
 - [ ] **10 · Medir o ganho do WebP transparente.** Comparar o PNG de 2.061.463 bytes com WebP no app. Manter o original em `docs/visual-v3`. Conferir transparência, bordas, detalhes do gato e abertura nos dois sistemas. Medir tamanho e memória separadamente. Os dois PNGs atuais têm o mesmo identificador de conteúdo no Git.
 
+- [ ] **Perfil no desktop** — repetir a [validação do perfil](TESTE_1_1D_2.md) no Windows, incluindo reabertura, teclado e edição em duas sessões.
+
 ## Antes dos servidores
 
 - [x] **11 · Integridade das relações.** O Node 26.15.0 já ativava as chaves estrangeiras. A configuração agora é explícita antes das migrações. Duas conexões com banco temporário rejeitaram vínculos órfãos e respeitaram ON DELETE CASCADE.
 - [x] **12 · Compilação do servidor.** O build limpa apenas apps/server/dist antes de compilar e os testes usam o mesmo comando. Um arquivo JS obsoleto de teste foi removido e a execução do servidor compilado foi validada.
-- [x] **13 · Ordem do perfil.** O perfil em texto vem após a prova de mídia. Fotos, banner e recorte passam para a 1.6, depois do chat e da publicação do servidor. Isso conclui a decisão de ordem. A implementação continua aberta.
+- [x] **13 · Ordem do perfil.** O perfil em texto vem após a prova de mídia. Fotos, banner e recorte passam para a 1.6, depois do chat e da publicação do servidor. O perfil em texto foi implementado.
 
 ## Publicação e sessões longas
 

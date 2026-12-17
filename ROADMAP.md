@@ -35,10 +35,14 @@ O MVP deve permitir conversar com amigos e compartilhar a tela com áudio sem re
     - [x] **1.1e.4a** [Live local testada nos dois sistemas](docs/TESTE_1_1E_4.md). Correção 17d verificada em ambiente isolado e retestada no Artix Wayland.
     - [x] **1.1e.4b** [Dois clientes Linux em rede virtual isolada no mesmo PC](docs/TESTE_1_1E_4B.md). Preservar a validação Linux e Windows nos dois sentidos em máquinas distintas como pendência separada (17c).
     - [ ] **1.1e.4c** Registrar as medições e escolher os componentes nativos necessários.
-- [ ] **1.1d** Perfil básico com imagem padrão.
+- [x] **1.1d** Perfil básico com imagem padrão.
   - [x] **1.1d.1** Persistir nome de exibição, @ único e bio. Preservar o UUID interno e testar conflitos e login com o novo @.
-  - [ ] **1.1d.2** Editar os campos no Desktop. Testar salvar, cancelar e reabrir a conta.
+  - [x] **1.1d.2** [Editar perfil, salvar, cancelar e reabrir a conta](docs/TESTE_1_1D_2.md). Validação no Windows pendente.
 - [ ] **1.2** Criar e entrar em servidores por convite.
+  - [ ] **1.2.1** Criar e listar servidores da conta pela API. Registrar o criador como dono e membro.
+  - [ ] **1.2.2** Mostrar a lista e criar servidores no desktop.
+  - [ ] **1.2.3** Gerar, revogar e aceitar convites pela API.
+  - [ ] **1.2.4** Convidar e entrar pelo desktop. Testar com duas contas.
 - [ ] **1.3** Implementar canais de texto e histórico com WebSocket autenticado. Testar permissões e reconexão.
 - [ ] **1.4** Mensagens diretas, amigos e presença.
 - [ ] **1.5** Publicar o servidor e validar uma conversa entre dois PCs pela internet.

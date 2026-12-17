@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useState, useSyncExternalStore } from "react";
-import { consultarConta } from "./api";
+import { alterarPerfil, consultarConta, consultarPerfil } from "./api";
 import FormularioCredenciais, { TELAS, type Aviso, type Modo } from "./componentes/FormularioCredenciais";
 import TelaConta from "./componentes/TelaConta";
 import TelaEntrada from "./componentes/TelaEntrada";
@@ -39,6 +39,8 @@ export default function App() {
     () =>
       new GerenciadorSessao({
         consultar: (token, { sinal }) => consultarConta(token, { sinal }),
+        consultarPerfil: (token, { sinal }) => consultarPerfil(token, { sinal }),
+        alterarPerfil: (token, campos, { sinal }) => alterarPerfil(token, campos, { sinal }),
         aoEncerrar: (motivo) =>
           setEntrada((atual) => ({
             modo: "login",
@@ -49,6 +51,7 @@ export default function App() {
       }),
   );
   const sessao = useSyncExternalStore(gerenciador.assinar, gerenciador.estado);
+  const perfil = useSyncExternalStore(gerenciador.assinar, gerenciador.perfil);
   // Diagnóstico de mídia aberto? A cada retorno, o foco volta ao atalho.
   const [diagnostico, setDiagnostico] = useState({ aberto: false, retornos: 0 });
   const { modo } = entrada;
@@ -103,9 +106,12 @@ export default function App() {
     return (
       <TelaConta
         sessao={sessao}
+        perfil={perfil}
         tema={tema}
         aoMudarTema={mudarTema}
         aoTentarNovamente={() => gerenciador.tentarNovamente()}
+        aoCarregarPerfil={() => gerenciador.carregarPerfil()}
+        aoSalvarPerfil={(campos) => gerenciador.salvarPerfil(campos)}
         aoSair={() => gerenciador.sair()}
       />
     );

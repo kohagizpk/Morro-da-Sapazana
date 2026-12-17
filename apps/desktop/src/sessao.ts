@@ -10,11 +10,15 @@
 //   consultas. Ao vencer, a sessão acaba e o app volta ao login.
 // - Cada nova sessão (ou saída) muda a "geração": respostas atrasadas de uma
 //   geração antiga são ignoradas.
+// - Perfil (1.1d.2): lido em GET /auth/me/profile depois da confirmação e
+//   alterado em PATCH pelo próprio gerenciador, que é quem guarda o token. Um
+//   PATCH cancela e ignora a leitura pendente; nenhuma alteração é reenviada
+//   sozinha. Nada do perfil ou do rascunho vai para o disco.
 //
 // Este arquivo não depende do React nem da rede: quem cria o gerenciador
 // entrega a função de consulta (no app, consultarConta de api.ts). Assim ele
 // pode ser testado com um servidor simulado e um relógio controlado.
-import type { Falha, ResultadoConta, SessaoDoLogin, Usuario } from "./api";
+import type { AlteracaoPerfil, Falha, Perfil, ResultadoConta, ResultadoPerfil, SessaoDoLogin, Usuario } from "./api";
 
 // Falhas que não dizem nada sobre o token: dá para tentar de novo.
 export type FalhaTemporaria = "sem-conexao" | "tempo-esgotado" | "erro-servidor";
@@ -29,6 +33,26 @@ export type EstadoSessao =
   | { fase: "ativa"; usuario: Usuario }
   // Não deu para confirmar agora (rede, prazo ou erro do servidor).
   | { fase: "falha"; falha: FalhaTemporaria };
+
+export type EstadoPerfil =
+  // Sessão ainda não confirmada (ou nenhuma).
+  | { fase: "vazio" }
+  | { fase: "carregando" }
+  // Último perfil confirmado pelo servidor.
+  | { fase: "pronto"; perfil: Perfil }
+  // A leitura falhou: dá para tentar de novo.
+  | { fase: "falha" };
+
+// Resultado de "Salvar". "incerto": a resposta se perdeu e a alteração pode
+// ter sido aplicada; a tela pede para consultar antes de repetir.
+export type ResultadoSalvar =
+  | { tipo: "salvo"; perfil: Perfil }
+  | { tipo: "sem-alteracao" }
+  | { tipo: "ocupado" }
+  | { tipo: "conflito" }
+  | { tipo: "recusado" }
+  | { tipo: "incerto" }
+  | { tipo: "encerrada" };
 
 // Por que a sessão acabou (para o aviso na tela de login).
 export type MotivoFim =
@@ -52,6 +76,9 @@ export const RELOGIO_DO_SISTEMA: Relogio = {
 export interface OpcoesSessao {
   // GET /auth/me com o token (no app: consultarConta).
   consultar: (token: string, opcoes: { sinal: AbortSignal }) => Promise<ResultadoConta>;
+  // GET e PATCH /auth/me/profile (no app: consultarPerfil e alterarPerfil).
+  consultarPerfil: (token: string, opcoes: { sinal: AbortSignal }) => Promise<ResultadoPerfil>;
+  alterarPerfil: (token: string, campos: AlteracaoPerfil, opcoes: { sinal: AbortSignal }) => Promise<ResultadoPerfil>;
   relogio?: Relogio;
   aoEncerrar?: (motivo: MotivoFim) => void;
 }
@@ -63,9 +90,13 @@ const ESPERA_MAXIMA_MS = 2 ** 31 - 1;
 const INTERVALO_REVALIDACAO_MS = 30_000;
 
 const FORA: EstadoSessao = { fase: "fora" };
+const PERFIL_VAZIO: EstadoPerfil = { fase: "vazio" };
+const SEM_CONEXAO = { ok: false, falha: { tipo: "sem-conexao" } } as const;
 
 export class GerenciadorSessao {
   readonly #consultar: OpcoesSessao["consultar"];
+  readonly #consultarPerfil: OpcoesSessao["consultarPerfil"];
+  readonly #alterarPerfil: OpcoesSessao["alterarPerfil"];
   readonly #relogio: Relogio;
   readonly #aoEncerrar: (motivo: MotivoFim) => void;
   readonly #ouvintes = new Set<() => void>();
@@ -78,15 +109,26 @@ export class GerenciadorSessao {
   #temporizador: unknown = null;
   #requisicao: AbortController | null = null;
   #geracao = 0;
+  #perfil: EstadoPerfil = PERFIL_VAZIO;
+  #leituraPerfil: AbortController | null = null;
+  #envioPerfil: AbortController | null = null;
+  // Muda a cada leitura e a cada envio: respostas de leituras antigas
+  // (inclusive um GET que ainda chegaria depois de um PATCH) são ignoradas.
+  #versaoPerfil = 0;
+  // Muda a cada envio: um /auth/me enviado antes dele pode trazer o @ antigo.
+  #envios = 0;
 
   constructor(opcoes: OpcoesSessao) {
     this.#consultar = opcoes.consultar;
+    this.#consultarPerfil = opcoes.consultarPerfil;
+    this.#alterarPerfil = opcoes.alterarPerfil;
     this.#relogio = opcoes.relogio ?? RELOGIO_DO_SISTEMA;
     this.#aoEncerrar = opcoes.aoEncerrar ?? (() => {});
   }
 
   // Para o React (useSyncExternalStore): funções fixas, sem "this" solto.
   readonly estado = (): EstadoSessao => this.#estado;
+  readonly perfil = (): EstadoPerfil => this.#perfil;
 
   readonly assinar = (ouvinte: () => void): (() => void) => {
     this.#ouvintes.add(ouvinte);
@@ -142,6 +184,99 @@ export class GerenciadorSessao {
     this.#estado = FORA;
   }
 
+  // Lê o perfil de novo: "Tentar novamente" ou "Consultar situação" depois de
+  // um envio sem resposta. Só com a sessão confirmada e sem envio pendente.
+  carregarPerfil(): void {
+    const token = this.#token;
+    const estado = this.#estado;
+    const confirmada = estado.fase === "ativa" || (estado.fase === "verificando" && estado.usuario !== null);
+    if (token === null || !confirmada) return;
+    if (this.#venceu()) {
+      this.#encerrar("expirou");
+      return;
+    }
+    if (this.#leituraPerfil !== null || this.#envioPerfil !== null) return;
+
+    const geracao = this.#geracao;
+    const versao = ++this.#versaoPerfil;
+    const controlador = new AbortController();
+    this.#leituraPerfil = controlador;
+    this.#mudarPerfil({ fase: "carregando" });
+
+    this.#consultarPerfil(token, { sinal: controlador.signal })
+      .catch((): ResultadoPerfil => SEM_CONEXAO)
+      .then((resultado) => {
+        if (geracao !== this.#geracao || versao !== this.#versaoPerfil || controlador.signal.aborted) return;
+        this.#leituraPerfil = null;
+        if (this.#venceu()) {
+          this.#encerrar("expirou");
+          return;
+        }
+        if (resultado.ok) {
+          this.#aceitarPerfil(resultado.perfil);
+          return;
+        }
+        if (resultado.falha.tipo === "sessao-invalida") {
+          this.#encerrar("recusada");
+          return;
+        }
+        this.#mudarPerfil({ fase: "falha" });
+      });
+  }
+
+  // Envia só os campos recebidos. Um envio por vez; nada é repetido sozinho.
+  async salvarPerfil(campos: AlteracaoPerfil): Promise<ResultadoSalvar> {
+    const token = this.#token;
+    if (token === null) return { tipo: "encerrada" };
+    if (this.#venceu()) {
+      this.#encerrar("expirou");
+      return { tipo: "encerrada" };
+    }
+    if (this.#envioPerfil !== null) return { tipo: "ocupado" };
+    const enviar = Object.fromEntries(Object.entries(campos).filter(([, valor]) => valor !== undefined));
+    if (Object.keys(enviar).length === 0) return { tipo: "sem-alteracao" };
+
+    // Uma leitura pendente traria dados de antes deste envio: cancela e ignora.
+    this.#versaoPerfil++;
+    this.#envios++;
+    this.#leituraPerfil?.abort();
+    this.#leituraPerfil = null;
+    const geracao = this.#geracao;
+    const controlador = new AbortController();
+    this.#envioPerfil = controlador;
+
+    const resultado = await this.#alterarPerfil(token, enviar, { sinal: controlador.signal }).catch(
+      (): ResultadoPerfil => SEM_CONEXAO,
+    );
+    // Saída, prazo ou outra conta durante o envio: nada é mostrado.
+    if (geracao !== this.#geracao) return { tipo: "encerrada" };
+    this.#envioPerfil = null;
+    if (this.#venceu()) {
+      this.#encerrar("expirou");
+      return { tipo: "encerrada" };
+    }
+    if (resultado.ok) {
+      this.#versaoPerfil++;
+      this.#aceitarPerfil(resultado.perfil);
+      return { tipo: "salvo", perfil: resultado.perfil };
+    }
+    switch (resultado.falha.tipo) {
+      case "sessao-invalida":
+        this.#encerrar("recusada");
+        return { tipo: "encerrada" };
+      case "nome-indisponivel":
+        return { tipo: "conflito" };
+      case "dados-invalidos":
+      case "grande-demais":
+      case "formato-recusado":
+      case "limite":
+        return { tipo: "recusado" };
+      default:
+        // Sem resposta confiável: o servidor pode ter aplicado a alteração.
+        return { tipo: "incerto" };
+    }
+  }
+
   // "Sair da conta": funciona sem servidor (a saída é só local).
   sair(): void {
     if (this.#token === null && this.#estado.fase === "fora") return;
@@ -153,6 +288,7 @@ export class GerenciadorSessao {
     if (token === null || this.#requisicao !== null) return;
 
     const geracao = this.#geracao;
+    const envios = this.#envios;
     const controlador = new AbortController();
     this.#requisicao = controlador;
     this.#mudar({ fase: "verificando", usuario: usuarioAtual });
@@ -163,11 +299,11 @@ export class GerenciadorSessao {
         // Resposta de uma sessão que já acabou (saída, prazo, outra conta): ignora.
         if (geracao !== this.#geracao || controlador.signal.aborted) return;
         this.#requisicao = null;
-        this.#tratar(resultado);
+        this.#tratar(resultado, envios !== this.#envios);
       });
   }
 
-  #tratar(resultado: ResultadoConta): void {
+  #tratar(resultado: ResultadoConta, perfilMudouDepois: boolean): void {
     // O prazo venceu enquanto esperava: não mostra nada.
     if (this.#venceu()) {
       this.#encerrar("expirou");
@@ -180,7 +316,14 @@ export class GerenciadorSessao {
         return;
       }
       this.#ultimaConfirmacao = this.#relogio.agora();
-      this.#mudar({ fase: "ativa", usuario: resultado.usuario });
+      const atual = this.#perfil.fase === "pronto" ? this.#perfil.perfil : null;
+      // Um envio começou depois desta consulta: o @ dela pode ser o antigo.
+      const username = perfilMudouDepois && atual !== null ? atual.username : resultado.usuario.username;
+      this.#mudar({ fase: "ativa", usuario: { ...resultado.usuario, username } });
+      // Primeira confirmação, leitura que falhou ou @ trocado em outro lugar.
+      if (this.#perfil.fase === "vazio" || this.#perfil.fase === "falha" || (atual !== null && atual.username !== username)) {
+        this.carregarPerfil();
+      }
       return;
     }
     const temporaria = falhaTemporaria(resultado.falha);
@@ -207,6 +350,22 @@ export class GerenciadorSessao {
     );
   }
 
+  // Perfil confirmado pelo servidor. O @ da sessão acompanha, sem novo login.
+  #aceitarPerfil(perfil: Perfil): void {
+    this.#perfil = { fase: "pronto", perfil };
+    const estado = this.#estado;
+    if ((estado.fase === "ativa" || estado.fase === "verificando") && estado.usuario !== null && estado.usuario.username !== perfil.username) {
+      this.#mudar({ ...estado, usuario: { ...estado.usuario, username: perfil.username } });
+      return;
+    }
+    this.#avisar();
+  }
+
+  #mudarPerfil(perfil: EstadoPerfil): void {
+    this.#perfil = perfil;
+    this.#avisar();
+  }
+
   #venceu(): boolean {
     return this.#relogio.agora() >= this.#expiraEm;
   }
@@ -223,6 +382,11 @@ export class GerenciadorSessao {
     this.#geracao++;
     this.#requisicao?.abort();
     this.#requisicao = null;
+    this.#leituraPerfil?.abort();
+    this.#leituraPerfil = null;
+    this.#envioPerfil?.abort();
+    this.#envioPerfil = null;
+    this.#perfil = PERFIL_VAZIO;
     if (this.#temporizador !== null) this.#relogio.cancelar(this.#temporizador);
     this.#temporizador = null;
     this.#token = null;
@@ -233,6 +397,10 @@ export class GerenciadorSessao {
 
   #mudar(estado: EstadoSessao): void {
     this.#estado = estado;
+    this.#avisar();
+  }
+
+  #avisar(): void {
     for (const ouvinte of [...this.#ouvintes]) ouvinte();
   }
 }

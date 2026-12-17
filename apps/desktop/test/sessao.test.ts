@@ -3,7 +3,7 @@
 // tempo é avançado à mão (sem encurtar o prazo do aplicativo).
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, describe, it } from "node:test";
-import type { ResultadoConta, SessaoDoLogin, Usuario } from "../src/api.ts";
+import type { AlteracaoPerfil, Perfil, ResultadoConta, ResultadoPerfil, SessaoDoLogin, Usuario } from "../src/api.ts";
 import { GerenciadorSessao, type MotivoFim, type Relogio } from "../src/sessao.ts";
 
 const PRAZO_MS = 900 * 1000;
@@ -51,18 +51,33 @@ interface Consulta {
   falhar: (erro: unknown) => void;
 }
 
+// Leituras (GET) e envios (PATCH) do perfil, também pendentes até o teste responder.
+interface PedidoPerfil {
+  token: string;
+  campos?: AlteracaoPerfil;
+  sinal: AbortSignal;
+  responder: (r: ResultadoPerfil) => void;
+  falhar: (erro: unknown) => void;
+}
+
 function montar() {
   const relogio = new RelogioFalso();
   const consultas: Consulta[] = [];
+  const leituras: PedidoPerfil[] = [];
+  const envios: PedidoPerfil[] = [];
   const fins: MotivoFim[] = [];
   const g = new GerenciadorSessao({
     relogio,
     consultar: (token, { sinal }) =>
       new Promise<ResultadoConta>((responder, falhar) => consultas.push({ token, sinal, responder, falhar })),
+    consultarPerfil: (token, { sinal }) =>
+      new Promise<ResultadoPerfil>((responder, falhar) => leituras.push({ token, sinal, responder, falhar })),
+    alterarPerfil: (token, campos, { sinal }) =>
+      new Promise<ResultadoPerfil>((responder, falhar) => envios.push({ token, campos, sinal, responder, falhar })),
     aoEncerrar: (motivo) => fins.push(motivo),
   });
   const login = (usuario = CONTA_A, token = TOKEN_A): SessaoDoLogin => ({ token, expiraEm: relogio.agora() + PRAZO_MS, usuario });
-  return { relogio, consultas, fins, g, login };
+  return { relogio, consultas, leituras, envios, fins, g, login };
 }
 
 const ok = (usuario: Usuario): ResultadoConta => ({ ok: true, usuario });
@@ -317,13 +332,14 @@ describe("sessão: sair", () => {
   it("os ouvintes (a tela) são avisados de cada mudança e podem sair", async () => {
     const { g, consultas, login } = montar();
     const vistos: string[] = [];
-    const parar = g.assinar(() => vistos.push(g.estado().fase));
+    const parar = g.assinar(() => vistos.push(`${g.estado().fase}/${g.perfil().fase}`));
     g.iniciar(login());
     consultas[0]?.responder(ok(CONTA_A));
     await tick();
     parar();
     g.sair();
-    assert.deepEqual(vistos, ["verificando", "ativa"]);
+    // A sessão confirmada já começa a ler o perfil.
+    assert.deepEqual(vistos, ["verificando/vazio", "ativa/vazio", "ativa/carregando"]);
   });
 });
 
@@ -442,5 +458,272 @@ describe("intervalo e desmontagem", () => {
     consultas[1]?.responder(ok(CONTA_A));
     await tick();
     assert.equal(g.estado().fase, "ativa");
+  });
+});
+
+// ── Perfil (1.1d.2) ────────────────────────────────────────────────────────
+
+const PERFIL_A: Perfil = { username: "conta_a", displayName: "Conta A 🐸", bio: "linha 1\nlinha 2" };
+const perfilOk = (perfil: Perfil): ResultadoPerfil => ({ ok: true, perfil });
+const perfilFalha = (tipo: "sem-conexao" | "tempo-esgotado" | "erro-servidor" | "sessao-invalida" | "resposta-inesperada" | "nome-indisponivel" | "dados-invalidos"): ResultadoPerfil => ({
+  ok: false,
+  falha: { tipo },
+});
+
+// Sessão confirmada e perfil carregado.
+async function comPerfil() {
+  const m = montar();
+  m.g.iniciar(m.login());
+  m.consultas[0]?.responder(ok(CONTA_A));
+  await tick();
+  m.leituras[0]?.responder(perfilOk(PERFIL_A));
+  await tick();
+  return m;
+}
+
+describe("perfil: leitura", () => {
+  it("só lê o perfil depois de o /auth/me confirmar a sessão, com o mesmo token", async () => {
+    const { g, consultas, leituras, login } = montar();
+    g.iniciar(login());
+    assert.deepEqual(g.perfil(), { fase: "vazio" });
+    assert.equal(leituras.length, 0);
+    consultas[0]?.responder(ok(CONTA_A));
+    await tick();
+    assert.deepEqual(g.perfil(), { fase: "carregando" });
+    assert.equal(leituras[0]?.token, TOKEN_A);
+    leituras[0]?.responder(perfilOk(PERFIL_A));
+    await tick();
+    assert.deepEqual(g.perfil(), { fase: "pronto", perfil: PERFIL_A });
+    assert.ok(!JSON.stringify(g.perfil()).includes(TOKEN_A));
+  });
+
+  it("leitura que falha permite tentar de novo, sem repetir sozinha", async () => {
+    const { g, consultas, leituras, login } = montar();
+    g.iniciar(login());
+    consultas[0]?.responder(ok(CONTA_A));
+    await tick();
+    leituras[0]?.responder(perfilFalha("sem-conexao"));
+    await tick();
+    assert.deepEqual(g.perfil(), { fase: "falha" });
+    assert.deepEqual(g.estado(), { fase: "ativa", usuario: CONTA_A }, "a sessão continua");
+    assert.equal(leituras.length, 1);
+    g.carregarPerfil();
+    g.carregarPerfil(); // clique repetido
+    assert.equal(leituras.length, 2);
+    leituras[1]?.responder(perfilOk(PERFIL_A));
+    await tick();
+    assert.deepEqual(g.perfil(), { fase: "pronto", perfil: PERFIL_A });
+  });
+
+  it("exceção na leitura vira falha temporária", async () => {
+    const { g, consultas, leituras, login } = montar();
+    g.iniciar(login());
+    consultas[0]?.responder(ok(CONTA_A));
+    await tick();
+    leituras[0]?.falhar(new Error("rede"));
+    await tick();
+    assert.deepEqual(g.perfil(), { fase: "falha" });
+  });
+
+  it("401 na leitura encerra a sessão", async () => {
+    const { g, consultas, leituras, fins, login } = montar();
+    g.iniciar(login());
+    consultas[0]?.responder(ok(CONTA_A));
+    await tick();
+    leituras[0]?.responder(perfilFalha("sessao-invalida"));
+    await tick();
+    assert.deepEqual(g.estado(), { fase: "fora" });
+    assert.deepEqual(g.perfil(), { fase: "vazio" });
+    assert.deepEqual(fins, ["recusada"]);
+  });
+
+  it("prazo vencido enquanto lê: encerra sem mostrar o perfil", async () => {
+    const { g, consultas, leituras, fins, relogio, login } = montar();
+    g.iniciar(login());
+    consultas[0]?.responder(ok(CONTA_A));
+    await tick();
+    relogio.pular(PRAZO_MS);
+    leituras[0]?.responder(perfilOk(PERFIL_A));
+    await tick();
+    assert.deepEqual(g.perfil(), { fase: "vazio" });
+    assert.deepEqual(fins, ["expirou"]);
+  });
+
+  it("sair e entrar com outra conta: a leitura antiga é cancelada e ignorada", async () => {
+    const { g, consultas, leituras, login } = montar();
+    g.iniciar(login());
+    consultas[0]?.responder(ok(CONTA_A));
+    await tick();
+    const antiga = leituras[0];
+    g.sair();
+    assert.equal(antiga?.sinal.aborted, true);
+    g.iniciar(login(CONTA_B, TOKEN_B));
+    antiga?.responder(perfilOk(PERFIL_A));
+    await tick();
+    assert.deepEqual(g.perfil(), { fase: "vazio" }, "nada da conta anterior");
+    consultas[1]?.responder(ok(CONTA_B));
+    await tick();
+    assert.equal(leituras[1]?.token, TOKEN_B);
+    const perfilB = { username: "conta_b", displayName: "B", bio: "" };
+    leituras[1]?.responder(perfilOk(perfilB));
+    await tick();
+    assert.deepEqual(g.perfil(), { fase: "pronto", perfil: perfilB });
+  });
+});
+
+describe("perfil: salvar", () => {
+  it("envia só os campos recebidos e mostra o perfil confirmado pelo servidor", async () => {
+    const { g, envios } = await comPerfil();
+    const salvar = g.salvarPerfil({ bio: "", displayName: undefined });
+    assert.deepEqual(envios[0]?.campos, { bio: "" }, "bio vazia apaga; undefined não vai");
+    assert.equal(envios[0]?.token, TOKEN_A);
+    const confirmado = { ...PERFIL_A, bio: "" };
+    envios[0]?.responder(perfilOk(confirmado));
+    assert.deepEqual(await salvar, { tipo: "salvo", perfil: confirmado });
+    assert.deepEqual(g.perfil(), { fase: "pronto", perfil: confirmado });
+  });
+
+  it("objeto vazio não é enviado", async () => {
+    const { g, envios } = await comPerfil();
+    assert.deepEqual(await g.salvarPerfil({}), { tipo: "sem-alteracao" });
+    assert.deepEqual(await g.salvarPerfil({ bio: undefined }), { tipo: "sem-alteracao" });
+    assert.equal(envios.length, 0);
+  });
+
+  it("bloqueia o envio duplicado", async () => {
+    const { g, envios } = await comPerfil();
+    const primeiro = g.salvarPerfil({ bio: "a" });
+    assert.deepEqual(await g.salvarPerfil({ bio: "b" }), { tipo: "ocupado" });
+    assert.equal(envios.length, 1);
+    envios[0]?.responder(perfilOk({ ...PERFIL_A, bio: "a" }));
+    assert.equal((await primeiro).tipo, "salvo");
+  });
+
+  it("trocar o @ sincroniza a sessão sem novo login, com o mesmo id e prazo", async () => {
+    const { g, envios, consultas } = await comPerfil();
+    const prazo = g.expiraEm;
+    const salvar = g.salvarPerfil({ username: "novo_nome" });
+    envios[0]?.responder(perfilOk({ ...PERFIL_A, username: "novo_nome" }));
+    await salvar;
+    assert.deepEqual(g.estado(), { fase: "ativa", usuario: { ...CONTA_A, username: "novo_nome" } });
+    assert.equal(g.expiraEm, prazo);
+    assert.equal(consultas.length, 1, "sem nova consulta nem novo login");
+  });
+
+  it("GET pendente que chega depois do PATCH é ignorado", async () => {
+    const { g, leituras, envios } = await comPerfil();
+    g.carregarPerfil();
+    const leitura = leituras[1];
+    const salvar = g.salvarPerfil({ displayName: "Novo" });
+    assert.equal(leitura?.sinal.aborted, true, "a leitura foi cancelada");
+    g.carregarPerfil(); // durante o envio não começa outra leitura
+    assert.equal(leituras.length, 2);
+    const novo = { ...PERFIL_A, displayName: "Novo" };
+    envios[0]?.responder(perfilOk(novo));
+    await salvar;
+    leitura?.responder(perfilOk(PERFIL_A));
+    await tick();
+    assert.deepEqual(g.perfil(), { fase: "pronto", perfil: novo });
+  });
+
+  it("/auth/me enviado antes do PATCH não traz o @ antigo de volta", async () => {
+    const { g, consultas, envios, relogio } = await comPerfil();
+    relogio.avancar(31_000);
+    g.retomar();
+    assert.equal(consultas.length, 2);
+    const salvar = g.salvarPerfil({ username: "novo_nome" });
+    envios[0]?.responder(perfilOk({ ...PERFIL_A, username: "novo_nome" }));
+    await salvar;
+    consultas[1]?.responder(ok(CONTA_A)); // resposta de antes da troca
+    await tick();
+    assert.deepEqual(g.estado(), { fase: "ativa", usuario: { ...CONTA_A, username: "novo_nome" } });
+  });
+
+  it("@ trocado em outro lugar: a nova conferência relê o perfil", async () => {
+    const { g, consultas, leituras, relogio } = await comPerfil();
+    relogio.avancar(31_000);
+    g.retomar();
+    consultas[1]?.responder(ok({ ...CONTA_A, username: "trocado" }));
+    await tick();
+    assert.equal(leituras.length, 2);
+    leituras[1]?.responder(perfilOk({ ...PERFIL_A, username: "trocado" }));
+    await tick();
+    assert.deepEqual(g.perfil(), { fase: "pronto", perfil: { ...PERFIL_A, username: "trocado" } });
+  });
+
+  it("409 vira conflito e mantém o perfil e a sessão", async () => {
+    const { g, envios } = await comPerfil();
+    const salvar = g.salvarPerfil({ username: "ocupado" });
+    envios[0]?.responder(perfilFalha("nome-indisponivel"));
+    assert.deepEqual(await salvar, { tipo: "conflito" });
+    assert.deepEqual(g.perfil(), { fase: "pronto", perfil: PERFIL_A });
+    assert.equal(g.estado().fase, "ativa");
+  });
+
+  it("400 vira recusado", async () => {
+    const { g, envios } = await comPerfil();
+    const salvar = g.salvarPerfil({ bio: "x" });
+    envios[0]?.responder(perfilFalha("dados-invalidos"));
+    assert.deepEqual(await salvar, { tipo: "recusado" });
+  });
+
+  for (const tipo of ["sem-conexao", "tempo-esgotado", "erro-servidor", "resposta-inesperada"] as const) {
+    it(`${tipo} no envio: incerto, sem reenviar sozinho`, async () => {
+      const { g, envios, leituras } = await comPerfil();
+      const salvar = g.salvarPerfil({ bio: "x" });
+      envios[0]?.responder(perfilFalha(tipo));
+      assert.deepEqual(await salvar, { tipo: "incerto" });
+      await tick();
+      assert.equal(envios.length, 1);
+      assert.equal(leituras.length, 1, "nem consulta sozinha");
+      g.carregarPerfil(); // "Consultar situação"
+      assert.equal(leituras.length, 2);
+    });
+  }
+
+  it("exceção no envio também é incerto", async () => {
+    const { g, envios } = await comPerfil();
+    const salvar = g.salvarPerfil({ bio: "x" });
+    envios[0]?.falhar(new Error("rede"));
+    assert.deepEqual(await salvar, { tipo: "incerto" });
+  });
+
+  it("401 no envio encerra a sessão", async () => {
+    const { g, envios, fins } = await comPerfil();
+    const salvar = g.salvarPerfil({ bio: "x" });
+    envios[0]?.responder(perfilFalha("sessao-invalida"));
+    assert.deepEqual(await salvar, { tipo: "encerrada" });
+    assert.deepEqual(g.estado(), { fase: "fora" });
+    assert.deepEqual(fins, ["recusada"]);
+  });
+
+  it("prazo vence durante o envio: encerra e não mostra o resultado", async () => {
+    const { g, envios, fins, relogio } = await comPerfil();
+    const salvar = g.salvarPerfil({ bio: "x" });
+    relogio.avancar(PRAZO_MS);
+    assert.equal(envios[0]?.sinal.aborted, true, "o envio foi cancelado");
+    envios[0]?.responder(perfilOk({ ...PERFIL_A, bio: "x" }));
+    assert.deepEqual(await salvar, { tipo: "encerrada" });
+    assert.deepEqual(g.perfil(), { fase: "vazio" });
+    assert.deepEqual(fins, ["expirou"]);
+  });
+
+  it("sessão vencida antes de salvar: não envia", async () => {
+    const { g, envios, fins, relogio } = await comPerfil();
+    relogio.pular(PRAZO_MS);
+    assert.deepEqual(await g.salvarPerfil({ bio: "x" }), { tipo: "encerrada" });
+    assert.equal(envios.length, 0);
+    assert.deepEqual(fins, ["expirou"]);
+  });
+
+  it("sair durante o envio cancela e ignora a resposta", async () => {
+    const { g, envios } = await comPerfil();
+    const salvar = g.salvarPerfil({ bio: "x" });
+    g.sair();
+    assert.equal(envios[0]?.sinal.aborted, true);
+    envios[0]?.responder(perfilOk({ ...PERFIL_A, bio: "x" }));
+    assert.deepEqual(await salvar, { tipo: "encerrada" });
+    assert.deepEqual(g.perfil(), { fase: "vazio" });
+    assert.deepEqual(await g.salvarPerfil({ bio: "y" }), { tipo: "encerrada" });
   });
 });
