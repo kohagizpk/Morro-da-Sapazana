@@ -78,7 +78,7 @@ Testar inicialmente até cinco pessoas em voz, quatro com câmera e uma Live sim
 - **[Identidade visual v3 aprovada](docs/visual-v3/README.md)** — escultura de gato formada por fileiras de garrafas PET transparentes na cabeça, no corpo, nas patas e na cauda, com olhos turquesa e roxo como destaque da interface. Somente temas claro e escuro.
 - **Tauri 2 + Rust** em `apps/desktop/src-tauri` desde a 0.3. A janela usa a [WebView do sistema](https://v2.tauri.app/reference/webview-versions/) (WebKitGTK no Linux e WebView2 no Windows). Isso evita distribuir um navegador completo com cada versão do aplicativo.
 - **Desempenho** — priorizar pacotes pequenos e baixo consumo de memória. Medir RAM e CPU em repouso e em chamada com a versão de produção, incluindo os processos da WebView. O tamanho do pacote por si só não demonstra o consumo em execução.
-- **Mídia** — na 1.1e, antes do perfil, validar em protótipo a separação do áudio da Live, WebRTC, codecs, permissões de microfone e câmera e captura de tela separadamente em cada sistema. Se uma WebView não oferecer o suporte necessário, avaliar uma implementação nativa em Rust para o recurso afetado. Manter o servidor leve e preferir conexão direta, conforme a seção 2.
+- **Mídia** — na 1.1e, validar em protótipo a separação do áudio da Live, WebRTC, codecs, permissões de microfone e câmera e captura de tela separadamente em cada sistema. Se uma WebView não oferecer o suporte necessário, avaliar uma implementação nativa em Rust para o recurso afetado. Manter o servidor leve e preferir conexão direta, conforme a seção 2.
 - **React + TypeScript + Vite** (interface moderna e fácil de manter com IAs).
 - **Tailwind CSS** (estilização rápida e consistente).
 

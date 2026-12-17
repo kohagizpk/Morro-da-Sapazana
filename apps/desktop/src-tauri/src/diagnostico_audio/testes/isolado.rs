@@ -8,6 +8,9 @@ use super::super::*;
 use std::io::Write;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+/// 1.1e.4b: dois clientes em redes virtuais (ignorado por padrão).
+mod rede;
+
 const CONF_PW: &str = r#"
 context.properties = { core.daemon = true core.name = pipewire-0 support.dbus = false default.clock.rate = 48000 }
 context.spa-libs = { audio.convert.* = audioconvert/libspa-audioconvert support.* = support/libspa-support }
@@ -19,6 +22,7 @@ context.modules = [
   { name = libpipewire-module-client-node }
   { name = libpipewire-module-adapter }
   { name = libpipewire-module-link-factory }
+  { name = libpipewire-module-profiler }
 ]
 context.objects = [
   { factory = spa-node-factory args = { factory.name = support.node.driver node.name = Dummy-Driver node.group = pipewire.dummy priority.driver = 20000 } }
@@ -398,35 +402,55 @@ fn ponte_com_portao_no_pipewire_isolado() {
 
     // 2. Monitor congelado durante uma ligação relâmpago da voz na captura,
     // com o jogo mudo: nada sai enquanto ele não lê os eventos, e ao voltar
-    // ele vê a ligação já desfeita e para tudo.
+    // ele vê a ligação já desfeita e para tudo. A conferência completa (a cada
+    // 100 ms) às vezes pega a ligação antes, o que também é seguro; repete até
+    // o monitor congelado ser o único a vê-la.
     jogo.mudo.store(true, Ordering::Relaxed);
-    thread::sleep(Duration::from_millis(500));
-    let desde = chegadas.lock().unwrap().len();
-    let congelou = ms_agora();
-    sinal_no_monitor(&medicao, "-STOP");
-    let objs = objetos(amb);
-    let voz_id = no_por_pid(&objs, voz.pid()).unwrap()["id"].as_u64().unwrap() as u32;
-    let cap_id = no_por_nome(&objs, "node.name", NOME_CAPTURA).unwrap()["id"].as_u64().unwrap() as u32;
-    let (saida, entrada) = (portas(&objs, voz_id, "out")[0].0, portas(&objs, cap_id, "in")[0].0);
-    assert!(amb.ligar(saida, entrada));
-    thread::sleep(Duration::from_millis(60));
-    assert!(amb.comando("pw-link").args(["-d", &saida.to_string(), &entrada.to_string()]).status().unwrap().success());
-    thread::sleep(Duration::from_millis(500));
-    let novos = chegados_depois(&chegadas.lock().unwrap(), congelou);
-    eprintln!("monitor congelado 560 ms com ligação relâmpago: {novos} blocos chegados depois do congelamento foram entregues");
-    assert_eq!(novos, 0, "com o monitor congelado, nada novo pode sair");
-    assert!(medicao.leitura().ativa, "o retrato limpo sozinho não percebe a ligação desfeita");
-    let retomado = Instant::now();
-    sinal_no_monitor(&medicao, "-CONT");
-    esperar(|| !medicao.leitura().ativa);
-    eprintln!("monitor retomado: parou em {} ms", retomado.elapsed().as_millis());
-    assert_eq!(medicao.leitura().motivo, Some("ligacao-estranha"));
-    let total = chegadas.lock().unwrap().len();
-    thread::sleep(Duration::from_millis(400));
-    let depois = chegadas.lock().unwrap().clone();
-    assert_eq!(depois.len(), total, "nada sai depois de parar");
-    let (_, pico) = nivel(&esquerdo(&depois[desde..]));
-    assert!(pico < 0.001, "som indevido chegou à ponte (pico {pico})");
+    let (mut medicao, mut chegadas) = (medicao, chegadas);
+    for tentativa in 1.. {
+        thread::sleep(Duration::from_millis(500));
+        let desde = chegadas.lock().unwrap().len();
+        let congelou = ms_agora();
+        sinal_no_monitor(&medicao, "-STOP");
+        let objs = objetos(amb);
+        let voz_id = no_por_pid(&objs, voz.pid()).unwrap()["id"].as_u64().unwrap() as u32;
+        let cap_id = no_por_nome(&objs, "node.name", NOME_CAPTURA).unwrap()["id"].as_u64().unwrap() as u32;
+        let (saida, entrada) = (portas(&objs, voz_id, "out")[0].0, portas(&objs, cap_id, "in")[0].0);
+        assert!(amb.ligar(saida, entrada));
+        thread::sleep(Duration::from_millis(60));
+        // Falha se a conferência já parou a captura (a ligação some com ela).
+        let desfeita = amb.comando("pw-link").args(["-d", &saida.to_string(), &entrada.to_string()]).status().unwrap().success();
+        thread::sleep(Duration::from_millis(500));
+        let novos = chegados_depois(&chegadas.lock().unwrap(), congelou);
+        assert_eq!(novos, 0, "com o monitor congelado, nada novo pode sair");
+        // Parada pela conferência: o monitor já foi encerrado junto.
+        let pela_conferencia = !medicao.leitura().ativa;
+        let retomado = Instant::now();
+        if !pela_conferencia {
+            sinal_no_monitor(&medicao, "-CONT");
+        }
+        esperar(|| !medicao.leitura().ativa);
+        assert_eq!(medicao.leitura().motivo, Some("ligacao-estranha"));
+        let total = chegadas.lock().unwrap().len();
+        thread::sleep(Duration::from_millis(400));
+        let depois = chegadas.lock().unwrap().clone();
+        assert_eq!(depois.len(), total, "nada sai depois de parar");
+        let (_, pico) = nivel(&esquerdo(&depois[desde..]));
+        assert!(pico < 0.001, "som indevido chegou à ponte (pico {pico})");
+        if !pela_conferencia {
+            assert!(desfeita);
+            eprintln!(
+                "tentativa {tentativa}: monitor congelado 560 ms com ligação relâmpago, 0 blocos entregues; retomado, parou em {} ms",
+                retomado.elapsed().as_millis()
+            );
+            break;
+        }
+        eprintln!("tentativa {tentativa}: a conferência completa pegou a ligação antes do monitor; 0 blocos entregues");
+        assert!(tentativa < 10, "a conferência sempre pegou a ligação antes");
+        chegadas = Arc::default();
+        medicao = Medicao::iniciar(amb, &alvo, ninguem, Some(ponte(&chegadas))).unwrap();
+        esperar(|| chegadas.lock().unwrap().len() >= 10);
+    }
 
     // 3. Monitor congelado por muito tempo: o envio para com aviso.
     jogo.mudo.store(false, Ordering::Relaxed);

@@ -143,7 +143,8 @@ export default function ProvaLiveLocal({ ponte }: { ponte: Ponte }) {
           {leitura && (
             <p className="diagnostico__nota" aria-live="off">
               Blocos do Rust: {leitura.ponte.recebidos} recebidos, {leitura.ponte.perdidos} perdidos · Atraso até a tela:{" "}
-              {Math.round(leitura.ponte.atrasoMs)} ms · Faltas na trilha: {leitura.ponte.faltas}, descartes: {leitura.ponte.descartes} ·
+              {Math.round(leitura.ponte.atrasoMs)} ms · Faltas na trilha: {leitura.ponte.faltas} (
+              {Math.round(leitura.ponte.faltaMs)} ms, a maior {Math.round(leitura.ponte.maiorFaltaMs)} ms), descartes: {leitura.ponte.descartes} ·
               Buffer do WebRTC: {leitura.bufferMs === null ? "—" : `${Math.round(leitura.bufferMs)} ms`}, pacotes perdidos:{" "}
               {leitura.perdidosRtp ?? "—"}
             </p>

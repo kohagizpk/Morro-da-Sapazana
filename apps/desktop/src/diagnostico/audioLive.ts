@@ -50,6 +50,11 @@ export interface Metricas {
   atrasoMs: number;
   faltas: number;
   descartes: number;
+  // Duração somada e a maior falta de dados na trilha (17e), não silêncio da fonte.
+  faltaMs: number;
+  maiorFaltaMs: number;
+  // Som esperando na fila da trilha, em média no último segundo.
+  filaMs: number;
 }
 
 export class Contador {

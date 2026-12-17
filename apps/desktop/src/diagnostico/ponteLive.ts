@@ -26,7 +26,7 @@ export async function abrirPonte(): Promise<Ponte> {
   const destino = contexto.createMediaStreamDestination();
   no.connect(destino);
   const contador = new Contador();
-  let extra = { faltas: 0, descartes: 0 };
+  let extra = { faltas: 0, descartes: 0, faltaMs: 0, maiorFaltaMs: 0, filaMs: 0 };
   no.port.onmessage = (e: MessageEvent) => {
     extra = e.data as typeof extra;
   };

@@ -328,7 +328,7 @@ function ponteFalsa() {
   const ponte: Ponte = {
     canal: "canal-1",
     trilha: {} as MediaStreamTrack,
-    metricas: () => ({ recebidos: 0, perdidos: 0, atrasoMs: 0, faltas: 0, descartes: 0 }),
+    metricas: () => ({ recebidos: 0, perdidos: 0, atrasoMs: 0, faltas: 0, descartes: 0, faltaMs: 0, maiorFaltaMs: 0, filaMs: 0 }),
     fechar: () => void p.fechada++,
   };
   return { ponte, p };

@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Sapazana · cliente de teste 1.1e.4b</title>
+    <script>
+      // Imita o canal do Tauri: o teste em Rust entrega cada bloco da ponte
+      // chamando __quadro, como o Tauri chamaria o callback do Channel.
+      const callbacks = new Map();
+      const indices = new Map();
+      let proximo = 1;
+      window.__TAURI_INTERNALS__ = {
+        transformCallback(cb) {
+          callbacks.set(proximo, cb);
+          return proximo++;
+        },
+        unregisterCallback(id) {
+          callbacks.delete(id);
+        },
+        invoke: () => Promise.reject("sem-tauri"),
+      };
+      window.__quadro = (id, base64) => {
+        const bin = atob(base64);
+        const bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        const indice = indices.get(id) ?? 0;
+        indices.set(id, indice + 1);
+        callbacks.get(id)?.({ index: indice, message: bytes.buffer });
+      };
+    </script>
+  </head>
+  <body>
+    <script type="module" src="./cliente.ts"></script>
+  </body>
+</html>
