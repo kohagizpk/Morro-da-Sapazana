@@ -32,6 +32,9 @@ O MVP deve permitir conversar com amigos e compartilhar a tela com áudio sem re
   - [ ] **1.1e.2** Isolar som de aplicativo e voz recebida no Linux. Testar PipeWire, portal no Wayland e captura no X11. [Áudio local validado no Wayland e Xvfb. Vídeo em Xorg real pendente](docs/TESTE_1_1E_2.md).
   - [x] **1.1e.3** Repetir no Windows, registrando versão, fonte e suporte à captura por processo. [Medidor validado no Windows 10 21H2, build 19044](docs/TESTE_1_1E_3.md).
   - [ ] **1.1e.4** Validar entre dois PCs nos dois sentidos, incluindo microfone, troca de saída e perda da fonte. Registrar a decisão sobre os componentes nativos necessários.
+    - [x] **1.1e.4a** [Live local testada nos dois sistemas](docs/TESTE_1_1E_4.md). Correção 17d verificada em ambiente isolado e retestada no Artix Wayland.
+    - [ ] **1.1e.4b** Primeiro testar dois clientes independentes em rede virtual isolada no mesmo PC. Preservar a validação Linux e Windows nos dois sentidos em máquinas distintas como pendência separada (17c).
+    - [ ] **1.1e.4c** Registrar as medições e escolher os componentes nativos necessários.
 - [ ] **1.1d** Perfil básico com imagem padrão.
   - [ ] **1.1d.1** Persistir nome de exibição, @ único e bio. Preservar o UUID interno e testar conflitos e login com o novo @.
   - [ ] **1.1d.2** Editar os campos no Desktop. Testar salvar, cancelar e reabrir a conta.

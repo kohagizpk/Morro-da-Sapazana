@@ -1,8 +1,10 @@
 // Seção "Áudio da Live" do diagnóstico (1.1e.2 no Linux, 1.1e.3 no Windows).
 import { useEffect, useId, useState, useSyncExternalStore } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { Check, Circle, ListMusic, Square, Volume2, X } from "lucide-react";
+import { Check, Circle, ListMusic, Radio, Square, Volume2, X } from "lucide-react";
 import { AudioLive, DURACAO_SOM_MS, FREQUENCIA_SOM, textoAviso, tocarComWebAudio } from "./audioLive";
+import { abrirPonte } from "./ponteLive";
+import ProvaLiveLocal from "./ProvaLiveLocal";
 
 function textoNivel(rms: number): string {
   // Abaixo de cerca de -80 dBFS, chamamos de silêncio.
@@ -11,7 +13,7 @@ function textoNivel(rms: number): string {
 }
 
 export default function SecaoAudioLive() {
-  const [audio] = useState(() => new AudioLive((comando, argumentos) => invoke(comando, argumentos), tocarComWebAudio));
+  const [audio] = useState(() => new AudioLive((comando, argumentos) => invoke(comando, argumentos), tocarComWebAudio, undefined, abrirPonte));
   const e = useSyncExternalStore(audio.assinar, audio.estado);
   const id = useId();
 
@@ -31,8 +33,7 @@ export default function SecaoAudioLive() {
     <section className="diagnostico__bloco" aria-labelledby={`${id}-titulo`}>
       <h2 id={`${id}-titulo`} className="diagnostico__subtitulo">Áudio da Live</h2>
       <p className="diagnostico__aviso">
-        Mede o som de um aplicativo escolhido, como ele iria para a Live. O som continua normal nos seus fones. Nada é
-        gravado, enviado ou guardado: só o nível chega a esta tela. A janela escolhida no seletor de tela não define este
+        Mede o som de um aplicativo escolhido, como ele iria para a Live. O som continua nos fones. Na Live local, o áudio chega ao receptor neste computador. Nada é gravado. A janela escolhida no seletor de tela não define este
         som. No Windows, entram também os programas abertos pelo aplicativo escolhido: num navegador, todas as abas com
         som.
       </p>
@@ -110,6 +111,10 @@ export default function SecaoAudioLive() {
               <Check aria-hidden="true" focusable="false" size={16} strokeWidth={2} />
               Medir agora
             </button>
+            <button type="button" className="botao-conta" aria-describedby={`${id}-pergunta`} onClick={() => void audio.confirmar(true)}>
+              <Radio aria-hidden="true" focusable="false" size={16} strokeWidth={2} />
+              Medir e enviar pela Live local
+            </button>
           </div>
         )}
         {medindo && (
@@ -128,6 +133,7 @@ export default function SecaoAudioLive() {
           <span aria-live="off">{textoNivel(e.rms)}</span>
         </div>
       )}
+      {e.fase === "ativa" && e.ponte !== null && <ProvaLiveLocal ponte={e.ponte} />}
 
       <h3 className="diagnostico__subtitulo diagnostico__espaco">Som de teste (faz o papel da voz recebida)</h3>
       <div className="diagnostico__captura" data-ativa={e.som !== "parado"}>

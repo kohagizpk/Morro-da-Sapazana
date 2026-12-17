@@ -3,13 +3,18 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   AudioLive,
+  estatisticasRecebidas,
+  Contador,
   DURACAO_SOM_MS,
+  lerQuadro,
   FREQUENCIA_SOM,
   lerOpcoes,
   textoAviso,
   TEXTOS_AVISO,
   VOLUME_SOM,
+  type AbrirPonte,
   type Chamar,
+  type Ponte,
 } from "../src/diagnostico/audioLive.ts";
 import type { Relogio } from "../src/diagnostico/midia.ts";
 
@@ -36,11 +41,12 @@ const LISTA = [
   { opcao: 1, nome: "Duvidoso", recusa: "processo-desconhecido" },
 ];
 
-function montar(respostas: Partial<Record<string, (args?: Record<string, unknown>) => unknown>> = {}) {
+function montar(respostas: Partial<Record<string, (args?: Record<string, unknown>) => unknown>> = {}, abrirPonte?: AbrirPonte) {
   const chamadas: [string, Record<string, unknown> | undefined][] = [];
   const padrao: Record<string, (args?: Record<string, unknown>) => unknown> = {
     audio_live_listar: () => LISTA,
     audio_live_iniciar: () => null,
+    audio_live_transmitir: () => null,
     audio_live_estado: () => ({ ativa: true, rms: 0.2, pico: 0.3, motivo: null }),
     audio_live_parar: () => null,
   };
@@ -58,6 +64,7 @@ function montar(respostas: Partial<Record<string, (args?: Record<string, unknown
       return { parar: () => void (tom.parado = true) };
     },
     relogio,
+    abrirPonte,
   );
   const comandos = () => chamadas.map(([c]) => c);
   return { audio, chamadas, comandos, tons, relogio };
@@ -106,6 +113,8 @@ describe("lista de fontes", () => {
       "canais", "sem-pipewire", "opcao-invalida", "origem-invalida",
       // Windows (1.1e.3)
       "webview-alheia", "inclui-o-sapazana", "sem-suporte", "sem-com", "sem-sessoes", "sem-processos",
+      // Ponte da Live (1.1e.4a e 15A)
+      "ponte-fechou", "monitor-sumiu", "monitor-atrasado", "monitor-invalido",
     ]) {
       assert.ok(TEXTOS_AVISO[codigo], codigo);
     }
@@ -275,4 +284,151 @@ it("selecionar nomes repetidamente não inicia o WASAPI nem consulta o Rust de n
     assert.equal(t.audio.estado().fase, "escolhendo");
   }
   assert.deepEqual(t.comandos(), ["audio_live_listar"]);
+});
+
+// ── 1.1e.4a · Ponte da trilha da Live ──
+
+function bloco(seq: number, ms: number, amostras: number[]): ArrayBuffer {
+  const dados = new ArrayBuffer(16 + amostras.length * 4);
+  const v = new DataView(dados);
+  v.setBigUint64(0, BigInt(seq), true);
+  v.setFloat64(8, ms, true);
+  amostras.forEach((a, i) => v.setFloat32(16 + i * 4, a, true));
+  return dados;
+}
+
+describe("blocos da ponte", () => {
+  it("lê sequência, hora e amostras estéreo", () => {
+    const q = lerQuadro(bloco(7, 1000.5, [0.25, -0.5]));
+    assert.equal(q?.seq, 7);
+    assert.equal(q?.ms, 1000.5);
+    assert.deepEqual([...q!.amostras], [0.25, -0.5]);
+  });
+
+  it("recusa bloco curto, vazio, ímpar ou de outro tipo", () => {
+    assert.equal(lerQuadro(new ArrayBuffer(16)), null);
+    assert.equal(lerQuadro(new ArrayBuffer(20)), null, "só um canal");
+    assert.equal(lerQuadro(new Uint8Array(24)), null);
+    assert.equal(lerQuadro("x"), null);
+  });
+
+  it("conta perdidos pela sequência e calcula o atraso", () => {
+    const c = new Contador();
+    c.registrar(10, 1000, 1170);
+    c.registrar(11, 1020, 1190);
+    c.registrar(14, 1080, 1250);
+    assert.equal(c.recebidos, 3);
+    assert.equal(c.perdidos, 2);
+    assert.equal(Math.round(c.atrasoMs), 170);
+  });
+});
+
+function ponteFalsa() {
+  const p = { fechada: 0 };
+  const ponte: Ponte = {
+    canal: "canal-1",
+    trilha: {} as MediaStreamTrack,
+    metricas: () => ({ recebidos: 0, perdidos: 0, atrasoMs: 0, faltas: 0, descartes: 0 }),
+    fechar: () => void p.fechada++,
+  };
+  return { ponte, p };
+}
+
+async function enviar(t: ReturnType<typeof montar>) {
+  await t.audio.listar();
+  t.audio.escolher(0);
+  t.audio.pedirConfirmacao();
+  await t.audio.confirmar(true);
+}
+
+describe("envio pela Live local", () => {
+  it("abre a ponte e entrega o canal ao Rust junto com a posição", async () => {
+    const { ponte, p } = ponteFalsa();
+    const t = montar({}, async () => ponte);
+    await enviar(t);
+    assert.deepEqual(t.chamadas.at(-1), ["audio_live_transmitir", { opcao: 0, canal: "canal-1" }]);
+    assert.equal(t.audio.estado().fase, "ativa");
+    assert.equal(t.audio.estado().ponte, ponte);
+    assert.ok(!t.comandos().includes("audio_live_iniciar"));
+    t.audio.parar();
+    assert.equal(p.fechada, 1);
+    assert.equal(t.audio.estado().ponte, null);
+  });
+
+  it("medir sem enviar não abre a ponte", async () => {
+    let abertas = 0;
+    const t = montar({}, async () => (abertas++, ponteFalsa().ponte));
+    await ativar(t);
+    assert.equal(abertas, 0);
+    assert.equal(t.audio.estado().ponte, null);
+  });
+
+  it("fecha a ponte quando o Rust recusa", async () => {
+    const { ponte, p } = ponteFalsa();
+    const t = montar({ audio_live_transmitir: () => Promise.reject("fonte-sumiu") }, async () => ponte);
+    await enviar(t);
+    assert.equal(p.fechada, 1);
+    assert.equal(t.audio.estado().aviso, "fonte-sumiu");
+  });
+
+  it("ponte indisponível não chama o Rust", async () => {
+    const t = montar({}, () => Promise.reject("taxa-diferente"));
+    await enviar(t);
+    assert.equal(t.audio.estado().aviso, "taxa-diferente");
+    assert.ok(!t.comandos().includes("audio_live_transmitir"));
+  });
+
+  it("parar enquanto a ponte abre: fecha a ponte e não transmite", async () => {
+    const { ponte, p } = ponteFalsa();
+    let abrir!: (x: Ponte) => void;
+    const t = montar({}, () => new Promise((r) => (abrir = r)));
+    await t.audio.listar();
+    t.audio.escolher(0);
+    t.audio.pedirConfirmacao();
+    const pedido = t.audio.confirmar(true);
+    t.audio.parar();
+    abrir(ponte);
+    await pedido;
+    assert.equal(p.fechada, 1);
+    assert.ok(!t.comandos().includes("audio_live_transmitir"));
+  });
+
+  it("parar enquanto o Rust liga: fecha a ponte uma vez e pede parada", async () => {
+    const { ponte, p } = ponteFalsa();
+    let ligar!: () => void;
+    const t = montar({ audio_live_transmitir: () => new Promise<void>((r) => (ligar = r)) }, async () => ponte);
+    await t.audio.listar();
+    t.audio.escolher(0);
+    t.audio.pedirConfirmacao();
+    const pedido = t.audio.confirmar(true);
+    await esperar();
+    t.audio.parar();
+    ligar();
+    await pedido;
+    assert.equal(p.fechada, 1);
+    assert.equal(t.comandos().filter((c) => c === "audio_live_parar").length, 2);
+    assert.equal(t.audio.estado().fase, "parado");
+  });
+
+  it("fonte perdida durante o envio fecha a ponte e avisa", async () => {
+    const { ponte, p } = ponteFalsa();
+    const t = montar({ audio_live_estado: () => ({ ativa: false, motivo: "ligacao-estranha" }) }, async () => ponte);
+    await enviar(t);
+    t.relogio.passo();
+    await esperar();
+    await esperar();
+    assert.equal(p.fechada, 1);
+    assert.equal(t.audio.estado().aviso, "ligacao-estranha");
+    assert.equal(t.audio.estado().ponte, null);
+  });
+});
+
+it("distingue estatísticas ausentes de zero pacotes perdidos", () => {
+  const relatorio = new Map<string, Record<string, unknown>>();
+  assert.deepEqual(estatisticasRecebidas(relatorio), { bufferMs: null, perdidosRtp: null });
+  relatorio.set("voz", { type: "outbound-rtp", packetsLost: 5 });
+  relatorio.set("live", { type: "inbound-rtp", packetsLost: 0 });
+  assert.deepEqual(estatisticasRecebidas(relatorio), { bufferMs: null, perdidosRtp: 0 });
+  relatorio.set("live", { type: "inbound-rtp", jitterBufferDelay: 0.5, jitterBufferEmittedCount: 10 });
+  assert.deepEqual(estatisticasRecebidas(relatorio), { bufferMs: 50, perdidosRtp: null });
 });

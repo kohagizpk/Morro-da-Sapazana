@@ -72,7 +72,10 @@ fn montar() -> Option<Isolado> {
         eprintln!("PipeWire ausente: teste isolado pulado");
         return None;
     }
-    let pasta = std::env::temp_dir().join(format!("sapazana-pw-{}", std::process::id()));
+    // Uma pasta por teste: os testes isolados podem rodar ao mesmo tempo.
+    static CONTADOR: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let n = CONTADOR.fetch_add(1, Ordering::Relaxed);
+    let pasta = std::env::temp_dir().join(format!("sapazana-pw-{}-{n}", std::process::id()));
     let _ = std::fs::remove_dir_all(&pasta);
     let conf_wp = pasta.join("casa/.config/wireplumber/wireplumber.conf.d");
     for p in [pasta.join("run"), pasta.join("casa/.local/state"), conf_wp.clone()] {
@@ -251,7 +254,7 @@ fn captura_seletiva_no_pipewire_isolado() {
     let ninguem = |_: u32| Some(false);
 
     // 3. A captura recebe só o jogo.
-    let medicao = Medicao::iniciar(amb, &alvo, ninguem).unwrap();
+    let medicao = Medicao::iniciar(amb, &alvo, ninguem, None).unwrap();
     let l = ler_estavel(&medicao);
     eprintln!("captura com os dois tons: 440 Hz = {:.3}, 880 Hz = {:.4}, RMS = {:.3}", l.tons[0], l.tons[1], l.rms);
     assert!(l.ativa && (l.tons[0] - 0.3).abs() < 0.03 && l.tons[1] < 0.005);
@@ -288,7 +291,7 @@ fn captura_seletiva_no_pipewire_isolado() {
     esperar(|| no_por_pid(&objetos(amb), novo.pid()).is_some_and(|n| !destinos(&objetos(amb), n["id"].as_u64().unwrap()).is_empty()));
     let objs = objetos(amb);
     assert!(no_por_nome(&objs, "node.name", NOME_CAPTURA).is_none(), "a captura não pode continuar");
-    assert_eq!(Medicao::iniciar(amb, &alvo, ninguem).err(), Some("fonte-sumiu"), "identidade antiga não vale para o novo fluxo");
+    assert_eq!(Medicao::iniciar(amb, &alvo, ninguem, None).err(), Some("fonte-sumiu"), "identidade antiga não vale para o novo fluxo");
 
     // 7. Parar limpa a captura e preserva as ligações e padrões do sistema.
     let alvo_novo = candidatos(&amb.dump().unwrap(), ninguem)
@@ -296,7 +299,7 @@ fn captura_seletiva_no_pipewire_isolado() {
         .find(|c| c.identidade.pid == Some(novo.pid()))
         .unwrap()
         .identidade;
-    let medicao = Medicao::iniciar(amb, &alvo_novo, ninguem).unwrap();
+    let medicao = Medicao::iniciar(amb, &alvo_novo, ninguem, None).unwrap();
     assert!(ler_estavel(&medicao).ativa);
     medicao.parar();
     assert!(!medicao.leitura().ativa && medicao.leitura().motivo.is_none());
@@ -307,4 +310,160 @@ fn captura_seletiva_no_pipewire_isolado() {
     assert_eq!(destinos(&objs, novo_id), [fones_id]);
     assert_eq!(destinos(&objs, voz_id), [fones_id]);
     assert_eq!(metadado_padrao(amb), padrao_antes);
+}
+
+/// 1.1e.4a · Blocos entregues à ponte, com a hora da entrega (ms desde 1970).
+type Chegadas = Arc<Mutex<Vec<(f64, Vec<u8>)>>>;
+
+fn ms_agora() -> f64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs_f64() * 1000.0
+}
+
+fn ponte(chegadas: &Chegadas) -> Envio {
+    let c = chegadas.clone();
+    Box::new(move |b| {
+        c.lock().unwrap().push((ms_agora(), b));
+        true
+    })
+}
+
+fn esquerdo(blocos: &[(f64, Vec<u8>)]) -> Vec<f32> {
+    blocos
+        .iter()
+        .flat_map(|(_, b)| b[16..].chunks_exact(8).map(|a| f32::from_le_bytes([a[0], a[1], a[2], a[3]])))
+        .collect()
+}
+
+/// Congela ou retoma o monitor da medição (processo filho dela).
+fn sinal_no_monitor(m: &Medicao, sinal: &str) {
+    let pid = travar(&m.0.monitor).as_ref().expect("monitor").id();
+    assert!(Command::new("kill").args([sinal, &pid.to_string()]).status().unwrap().success());
+}
+
+fn atrasos(blocos: &[(f64, Vec<u8>)]) -> Vec<f64> {
+    let mut a: Vec<f64> = blocos.iter().map(|(t, b)| t - f64::from_le_bytes(b[8..16].try_into().unwrap())).collect();
+    a.sort_by(f64::total_cmp);
+    a
+}
+
+/// Blocos entregues que chegaram ao Rust depois de `ms`.
+fn chegados_depois(blocos: &[(f64, Vec<u8>)], ms: f64) -> usize {
+    blocos.iter().filter(|(_, b)| f64::from_le_bytes(b[8..16].try_into().unwrap()) > ms).count()
+}
+
+fn seqs_continuas(blocos: &[(f64, Vec<u8>)]) -> bool {
+    let s: Vec<u64> = blocos.iter().map(|(_, b)| u64::from_le_bytes(b[..8].try_into().unwrap())).collect();
+    s.windows(2).all(|w| w[1] == w[0] + 1)
+}
+
+fn so_jogo(blocos: &[(f64, Vec<u8>)]) {
+    for janela in esquerdo(blocos).chunks_exact(4800) {
+        let (a440, a880) = (amplitude(janela, 440.0), amplitude(janela, 880.0));
+        assert!((a440 - 0.3).abs() < 0.03 && a880 < 0.005, "440 Hz = {a440:.3}, 880 Hz = {a880:.4}");
+    }
+}
+
+#[test]
+fn ponte_com_portao_no_pipewire_isolado() {
+    let Some(iso) = montar() else { return };
+    let amb = &iso.amb;
+    let mut jogo = Tom::tocar(amb, 440.0, "Jogo de teste");
+    let voz = Tom::tocar(amb, 880.0, "Voz recebida");
+    esperar(|| {
+        let objs = objetos(amb);
+        [jogo.pid(), voz.pid()]
+            .iter()
+            .all(|&p| no_por_pid(&objs, p).is_some_and(|n| !destinos(&objs, n["id"].as_u64().unwrap()).is_empty()))
+    });
+    let lista = candidatos(&amb.dump().unwrap(), |pid| descende_de(pid, voz.pid()));
+    let alvo = lista[0].identidade.clone();
+    let ninguem = |_: u32| Some(false);
+
+    // 1. Grafo estável: o som autorizado segue contínuo, só com o jogo.
+    let chegadas: Chegadas = Arc::default();
+    let medicao = Medicao::iniciar(amb, &alvo, ninguem, Some(ponte(&chegadas))).unwrap();
+    thread::sleep(Duration::from_millis(3000));
+    let blocos = chegadas.lock().unwrap().clone();
+    assert!(blocos.len() >= 120, "poucos blocos em 3 s: {}", blocos.len());
+    assert!(seqs_continuas(&blocos), "blocos fora de ordem ou perdidos");
+    let a = atrasos(&blocos);
+    eprintln!(
+        "grafo estável: {} blocos em 3 s; atraso do portão min {:.0} ms, mediana {:.0} ms, máx {:.0} ms",
+        blocos.len(),
+        a[0],
+        a[a.len() / 2],
+        a[a.len() - 1]
+    );
+    so_jogo(&blocos[blocos.len() - 100..]);
+
+    // 2. Monitor congelado durante uma ligação relâmpago da voz na captura,
+    // com o jogo mudo: nada sai enquanto ele não lê os eventos, e ao voltar
+    // ele vê a ligação já desfeita e para tudo.
+    jogo.mudo.store(true, Ordering::Relaxed);
+    thread::sleep(Duration::from_millis(500));
+    let desde = chegadas.lock().unwrap().len();
+    let congelou = ms_agora();
+    sinal_no_monitor(&medicao, "-STOP");
+    let objs = objetos(amb);
+    let voz_id = no_por_pid(&objs, voz.pid()).unwrap()["id"].as_u64().unwrap() as u32;
+    let cap_id = no_por_nome(&objs, "node.name", NOME_CAPTURA).unwrap()["id"].as_u64().unwrap() as u32;
+    let (saida, entrada) = (portas(&objs, voz_id, "out")[0].0, portas(&objs, cap_id, "in")[0].0);
+    assert!(amb.ligar(saida, entrada));
+    thread::sleep(Duration::from_millis(60));
+    assert!(amb.comando("pw-link").args(["-d", &saida.to_string(), &entrada.to_string()]).status().unwrap().success());
+    thread::sleep(Duration::from_millis(500));
+    let novos = chegados_depois(&chegadas.lock().unwrap(), congelou);
+    eprintln!("monitor congelado 560 ms com ligação relâmpago: {novos} blocos chegados depois do congelamento foram entregues");
+    assert_eq!(novos, 0, "com o monitor congelado, nada novo pode sair");
+    assert!(medicao.leitura().ativa, "o retrato limpo sozinho não percebe a ligação desfeita");
+    let retomado = Instant::now();
+    sinal_no_monitor(&medicao, "-CONT");
+    esperar(|| !medicao.leitura().ativa);
+    eprintln!("monitor retomado: parou em {} ms", retomado.elapsed().as_millis());
+    assert_eq!(medicao.leitura().motivo, Some("ligacao-estranha"));
+    let total = chegadas.lock().unwrap().len();
+    thread::sleep(Duration::from_millis(400));
+    let depois = chegadas.lock().unwrap().clone();
+    assert_eq!(depois.len(), total, "nada sai depois de parar");
+    let (_, pico) = nivel(&esquerdo(&depois[desde..]));
+    assert!(pico < 0.001, "som indevido chegou à ponte (pico {pico})");
+
+    // 3. Monitor congelado por muito tempo: o envio para com aviso.
+    jogo.mudo.store(false, Ordering::Relaxed);
+    let chegadas: Chegadas = Arc::default();
+    let medicao = Medicao::iniciar(amb, &alvo, ninguem, Some(ponte(&chegadas))).unwrap();
+    esperar(|| chegadas.lock().unwrap().len() >= 10);
+    let congelou = ms_agora();
+    sinal_no_monitor(&medicao, "-STOP");
+    esperar(|| !medicao.leitura().ativa);
+    assert_eq!(medicao.leitura().motivo, Some("monitor-atrasado"));
+    assert_eq!(chegados_depois(&chegadas.lock().unwrap(), congelou), 0);
+
+    // 4. Monitor encerrado: para e avisa.
+    let chegadas: Chegadas = Arc::default();
+    let medicao = Medicao::iniciar(amb, &alvo, ninguem, Some(ponte(&chegadas))).unwrap();
+    esperar(|| chegadas.lock().unwrap().len() >= 10);
+    sinal_no_monitor(&medicao, "-KILL");
+    esperar(|| !medicao.leitura().ativa);
+    assert_eq!(medicao.leitura().motivo, Some("monitor-sumiu"));
+
+    // 5. Nova autorização depois das falhas: volta a enviar só o jogo.
+    let chegadas: Chegadas = Arc::default();
+    let medicao = Medicao::iniciar(amb, &alvo, ninguem, Some(ponte(&chegadas))).unwrap();
+    thread::sleep(Duration::from_millis(1500));
+    let blocos = chegadas.lock().unwrap().clone();
+    assert!(blocos.len() >= 50 && seqs_continuas(&blocos));
+    so_jogo(&blocos[blocos.len() - 50..]);
+
+    // 6. Fechar a fonte durante o envio: para, avisa e não entrega mais nada.
+    jogo.fechar();
+    esperar(|| !medicao.leitura().ativa);
+    assert_eq!(medicao.leitura().motivo, Some("fonte-sumiu"));
+    let total = chegadas.lock().unwrap().len();
+    thread::sleep(Duration::from_millis(400));
+    assert_eq!(chegadas.lock().unwrap().len(), total);
+    esperar(|| no_por_nome(&objetos(amb), "node.name", NOME_CAPTURA).is_none());
+    let clientes = |nome: &str| objetos(amb).iter().filter(|o| o["type"] == CLIENTE && props(o)["application.name"] == nome).count();
+    assert_eq!(clientes("pw-dump"), 1, "só o pw-dump desta consulta");
+    assert_eq!(clientes("pw-cli"), 0, "nenhum monitor ficou aberto");
 }

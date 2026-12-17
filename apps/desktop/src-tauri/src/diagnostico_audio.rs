@@ -6,8 +6,10 @@
 //! isso nunca cai na mistura dos fones. O áudio fica neste processo: só o
 //! nível agregado (RMS e pico) sai daqui. Nada é gravado ou registrado.
 
+use crate::diagnostico_midia::{quadro, Envio};
 use serde_json::Value;
-use std::io::Read;
+use std::collections::VecDeque;
+use std::io::{BufRead, BufReader, Read};
 use std::process::{Child, ChildStdout, Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -35,7 +37,16 @@ impl Ambiente {
     }
 
     pub fn dump(&self) -> Result<Value, &'static str> {
-        let saida = self.comando("pw-dump").output().map_err(|_| "sem-pipewire")?;
+        Self::ler_dump(self.iniciar_dump()?)
+    }
+
+    /// O pid do `pw-dump` serve de marcador para o portão (1.1e.4a).
+    fn iniciar_dump(&self) -> Result<Child, &'static str> {
+        self.comando("pw-dump").stdout(Stdio::piped()).spawn().map_err(|_| "sem-pipewire")
+    }
+
+    fn ler_dump(filho: Child) -> Result<Value, &'static str> {
+        let saida = filho.wait_with_output().map_err(|_| "sem-pipewire")?;
         if !saida.status.success() {
             return Err("sem-pipewire");
         }
@@ -172,7 +183,8 @@ fn no_da_captura(objetos: &[Value], pid: u32) -> Option<&Value> {
 }
 
 /// Confere, num retrato do grafo, que a captura ainda escuta só a fonte certa.
-pub fn conferir(dump: &Value, alvo: &Identidade, pid_captura: u32) -> Result<(), &'static str> {
+/// Devolve os ids da fonte e da captura, para o monitor do grafo.
+pub fn conferir(dump: &Value, alvo: &Identidade, pid_captura: u32) -> Result<(u64, u64), &'static str> {
     let objetos = dump.as_array().ok_or("sem-pipewire")?;
     let fonte = objetos
         .iter()
@@ -195,7 +207,7 @@ pub fn conferir(dump: &Value, alvo: &Identidade, pid_captura: u32) -> Result<(),
     if ligadas == 0 {
         return Err("sem-ligacao");
     }
-    Ok(())
+    Ok((id_fonte.ok_or("fonte-sumiu")?, id_captura.ok_or("captura-sumiu")?))
 }
 
 // ── Medição ─────────────────────────────────────────────────────────────────
@@ -231,17 +243,212 @@ pub fn amplitude(amostras_mono: &[f32], freq: f32) -> f32 {
     (a * a + b * b - c * a * b).max(0.0).sqrt() * 2.0 / amostras_mono.len() as f32
 }
 
-pub struct Medicao {
-    filho: Arc<Mutex<Child>>,
-    leitura: Arc<Mutex<Leitura>>,
+// ── Portão da ponte (1.1e.4a, corrigido na 15A) ─────────────────────────────
+
+/// Blocos de 20 ms para a trilha da Live.
+const BLOCO_QUADROS: usize = TAXA / 50;
+/// Conferência completa do grafo enquanto envia (só medindo, 500 ms).
+const CONFERENCIA_ENVIO: Duration = Duration::from_millis(100);
+/// 2 s sem cobertura: a vigia atrasou demais e o envio para.
+const MAX_PENDENTES: usize = 100;
+
+/// Cada conferência completa é também um marcador: o `pw-dump` dela entra no
+/// PipeWire como um cliente novo, que o monitor vê na ordem dos eventos.
+struct Marcador {
+    pid: u32,
+    inicio: Instant,
+    conferido: bool,
+    visto: bool,
 }
+
+/// Segura os blocos até uma barreira ordenada os cobrir: uma conferência
+/// começada depois do bloco passou, e o monitor já leu o cliente dela. Como o
+/// PipeWire entrega os eventos em ordem, ler o marcador prova que toda
+/// ligação criada antes dele, mesmo desfeita depois, já foi examinada.
+/// Nenhuma espera por tempo. Fechado, descarta tudo e não abre mais.
+#[derive(Default)]
+pub struct Portao {
+    pendentes: VecDeque<(Instant, Vec<u8>)>,
+    marcadores: VecDeque<Marcador>,
+    coberto_ate: Option<Instant>,
+    fechado: bool,
+}
+
+impl Portao {
+    /// Devolve `false` quando a fila encheu sem cobertura.
+    pub fn chegou(&mut self, quando: Instant, bloco: Vec<u8>) -> bool {
+        if self.fechado {
+            return true;
+        }
+        if self.pendentes.len() >= MAX_PENDENTES {
+            return false;
+        }
+        self.pendentes.push_back((quando, bloco));
+        true
+    }
+
+    /// Uma conferência vai começar; `inicio` é anterior ao processo dela.
+    pub fn marcar(&mut self, pid: u32, inicio: Instant) {
+        self.marcadores.push_back(Marcador { pid, inicio, conferido: false, visto: false });
+    }
+
+    /// O retrato daquela conferência estava limpo.
+    pub fn conferido(&mut self, pid: u32) {
+        if let Some(m) = self.marcadores.iter_mut().find(|m| m.pid == pid) {
+            m.conferido = true;
+        }
+        self.avancar();
+    }
+
+    /// O monitor leu o cliente `pid`: tudo que veio antes dele também.
+    pub fn visto(&mut self, pid: u32) {
+        if let Some(i) = self.marcadores.iter().position(|m| m.pid == pid) {
+            self.marcadores.iter_mut().take(i + 1).for_each(|m| m.visto = true);
+        }
+        self.avancar();
+    }
+
+    fn avancar(&mut self) {
+        if let Some(c) = self.marcadores.iter().rev().find(|m| m.visto && m.conferido).map(|m| m.inicio) {
+            self.coberto_ate = self.coberto_ate.max(Some(c));
+            self.marcadores.retain(|m| m.inicio > c);
+        }
+    }
+
+    pub fn fechar(&mut self) {
+        self.fechado = true;
+        self.pendentes.clear();
+        self.marcadores.clear();
+    }
+
+    /// Um bloco coberto por vez: quem envia solta a trava antes de enviar.
+    pub fn proximo(&mut self) -> Option<Vec<u8>> {
+        let &(quando, _) = self.pendentes.front()?;
+        if self.fechado || self.coberto_ate.is_none_or(|c| quando >= c) {
+            return None;
+        }
+        self.pendentes.pop_front().map(|(_, b)| b)
+    }
+}
+
+/// Entrega os blocos cobertos, um a um, sem segurar o portão durante o envio.
+/// Devolve `false` se o destino fechou.
+fn entregar(portao: &Mutex<Portao>, enviar: &mut Envio) -> bool {
+    loop {
+        let proximo = travar(portao).proximo();
+        let Some(bloco) = proximo else { return true };
+        if !enviar(bloco) {
+            return false;
+        }
+    }
+}
+
+/// Lê o `pw-cli --monitor`, que imprime cada objeto criado ou removido com as
+/// propriedades do próprio aviso do PipeWire, na ordem, mesmo que o objeto já
+/// tenha sumido. (O `pw-dump --monitor` e o `pw-mon` perdem ligações
+/// transitórias quando atrasam.)
+#[derive(Default)]
+pub struct Vigia {
+    alvo: Option<(u64, u64)>,
+    /// Ligações vistas antes de a fonte e a captura serem conhecidas.
+    anteriores: Vec<(Option<u64>, Option<u64>)>,
+    evento: Option<Evento>,
+}
+
+struct Evento {
+    criado: bool,
+    id: u64,
+    tipo: String,
+    saida: Option<u64>,
+    entrada: Option<u64>,
+}
+
+fn aspas(v: &str) -> &str {
+    v.trim().trim_matches('"')
+}
+
+impl Vigia {
+    /// Uma linha do monitor. Devolve o pid de um cliente criado (marcador) ou
+    /// o motivo para parar. Uma ligação é julgada quando o evento seguinte
+    /// começa, com todas as propriedades lidas.
+    pub fn linha(&mut self, linha: &str) -> Result<Option<u32>, &'static str> {
+        let cabecalho = ["added global:", "removed global:"].iter().find_map(|m| linha.split_once(m).map(|(_, r)| (*m, r)));
+        if let Some((marca, resto)) = cabecalho {
+            self.fechar_evento()?;
+            let resto = resto.trim();
+            let id = resto.strip_prefix("id ").and_then(|r| r.split(',').next()).and_then(|n| n.trim().parse().ok());
+            let tipo = resto.split_once("type ").map(|(_, t)| t.split('/').next().unwrap_or("").to_owned());
+            let (Some(id), Some(tipo)) = (id, tipo) else { return Err("monitor-invalido") };
+            self.evento = Some(Evento { criado: marca == "added global:", id, tipo, saida: None, entrada: None });
+            return Ok(None);
+        }
+        if let (Some(ev), Some((chave, valor))) = (self.evento.as_mut(), linha.trim().split_once(" = ")) {
+            match chave {
+                "link.output.node" => ev.saida = aspas(valor).parse().ok(),
+                "link.input.node" => ev.entrada = aspas(valor).parse().ok(),
+                // Os eventos anteriores já foram examinados quando o
+                // cabeçalho deste cliente chegou: o marcador vale agora.
+                "pipewire.sec.pid" if ev.criado && ev.tipo == CLIENTE => return Ok(aspas(valor).parse().ok()),
+                _ => {}
+            }
+        }
+        Ok(None)
+    }
+
+    fn fechar_evento(&mut self) -> Result<(), &'static str> {
+        let Some(ev) = self.evento.take() else { return Ok(()) };
+        if ev.tipo == LIGACAO && ev.criado {
+            match self.alvo {
+                Some(alvo) => ligacao_segura(ev.saida, ev.entrada, alvo)?,
+                None => self.anteriores.push((ev.saida, ev.entrada)),
+            }
+        }
+        if let (false, Some((fonte, captura))) = (ev.criado, self.alvo) {
+            if ev.id == fonte {
+                return Err("fonte-sumiu");
+            }
+            if ev.id == captura {
+                return Err("captura-sumiu");
+            }
+        }
+        Ok(())
+    }
+
+    /// Fonte e captura conhecidas: confere também o que veio antes.
+    pub fn alvo(&mut self, fonte: u64, captura: u64) -> Result<(), &'static str> {
+        self.alvo = Some((fonte, captura));
+        std::mem::take(&mut self.anteriores).into_iter().try_for_each(|(s, e)| ligacao_segura(s, e, (fonte, captura)))
+    }
+}
+
+/// Uma ligação nova só pode entrar na captura vindo da fonte. Sem saber o
+/// destino, recusa.
+fn ligacao_segura(saida: Option<u64>, entrada: Option<u64>, (fonte, captura): (u64, u64)) -> Result<(), &'static str> {
+    match entrada {
+        None => Err("ligacao-estranha"),
+        Some(e) if e == captura && saida != Some(fonte) => Err("ligacao-estranha"),
+        _ => Ok(()),
+    }
+}
+
+// ── Medição e envio ─────────────────────────────────────────────────────────
+
+struct Partes {
+    filho: Mutex<Child>,
+    monitor: Mutex<Option<Child>>,
+    leitura: Mutex<Leitura>,
+    portao: Mutex<Portao>,
+    vigia: Mutex<Vigia>,
+}
+
+pub struct Medicao(Arc<Partes>);
 
 fn travar<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-fn encerrar(filho: &Mutex<Child>, leitura: &Mutex<Leitura>, motivo: Option<&'static str>) {
-    let mut l = travar(leitura);
+fn encerrar(p: &Partes, motivo: Option<&'static str>) {
+    let mut l = travar(&p.leitura);
     if l.ativa {
         l.ativa = false;
         l.motivo = motivo;
@@ -249,14 +456,26 @@ fn encerrar(filho: &Mutex<Child>, leitura: &Mutex<Leitura>, motivo: Option<&'sta
         l.pico = 0.0;
     }
     drop(l);
-    let mut f = travar(filho);
-    let _ = f.kill();
-    let _ = f.wait();
+    travar(&p.portao).fechar();
+    let matar = |f: &mut Child| {
+        let _ = f.kill();
+        let _ = f.wait();
+    };
+    matar(&mut travar(&p.filho));
+    if let Some(m) = travar(&p.monitor).as_mut() {
+        matar(m);
+    }
 }
 
 impl Medicao {
-    /// `do_sapazana` repete a checagem da lista no momento de ligar.
-    pub fn iniciar(amb: &Ambiente, alvo: &Identidade, do_sapazana: impl Fn(u32) -> Option<bool>) -> Result<Self, &'static str> {
+    /// `do_sapazana` repete a checagem da lista no momento de ligar. Com
+    /// `envio`, os blocos de áudio passam pelo portão e seguem para a ponte.
+    pub fn iniciar(
+        amb: &Ambiente,
+        alvo: &Identidade,
+        do_sapazana: impl Fn(u32) -> Option<bool>,
+        envio: Option<Envio>,
+    ) -> Result<Self, &'static str> {
         let escolhido = |dump: &Value| -> Result<Candidato, &'static str> {
             let c = candidatos(dump, &do_sapazana)
                 .into_iter()
@@ -269,19 +488,53 @@ impl Medicao {
         };
         escolhido(&amb.dump()?)?;
 
-        let mut filho = amb
+        // Ao enviar, o monitor liga antes de a captura existir: toda ligação
+        // feita nela aparece entre os eventos dele.
+        let mut monitor = None;
+        if envio.is_some() {
+            let mut filho = amb.comando("pw-cli").arg("--monitor").stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().map_err(|_| "sem-pipewire")?;
+            let mut leitor = BufReader::new(filho.stdout.take().ok_or("sem-pipewire")?);
+            let mut primeira = String::new();
+            if leitor.read_line(&mut primeira).unwrap_or(0) == 0 {
+                let _ = filho.kill();
+                let _ = filho.wait();
+                return Err("sem-pipewire");
+            }
+            monitor = Some((filho, leitor, primeira));
+        }
+
+        let captura = amb
             .comando("pw-cat")
             .args(["--record", "--raw", "--format", "f32", "--channels", "2", "--rate", "48000", "--target", "0"])
             .args(["-P", &format!("{{ node.name = {NOME_CAPTURA} node.autoconnect = false node.dont-reconnect = true }}")])
             .arg("-")
             .stdout(Stdio::piped())
-            .spawn()
-            .map_err(|_| "sem-pipewire")?;
+            .spawn();
+        let mut filho = match captura {
+            Ok(f) => f,
+            Err(_) => {
+                if let Some((mut m, _, _)) = monitor {
+                    let _ = m.kill();
+                    let _ = m.wait();
+                }
+                return Err("sem-pipewire");
+            }
+        };
         let pid = filho.id();
         let saida = filho.stdout.take();
-        let filho = Arc::new(Mutex::new(filho));
-        let leitura = Arc::new(Mutex::new(Leitura { ativa: true, ..Leitura::default() }));
-        let medicao = Medicao { filho, leitura };
+        let medicao = Medicao(Arc::new(Partes {
+            filho: Mutex::new(filho),
+            monitor: Mutex::new(None),
+            leitura: Mutex::new(Leitura { ativa: true, ..Leitura::default() }),
+            portao: Mutex::new(Portao::default()),
+            vigia: Mutex::new(Vigia::default()),
+        }));
+        let enviando = monitor.is_some();
+        if let Some((filho, leitor, primeira)) = monitor {
+            *travar(&medicao.0.monitor) = Some(filho);
+            let p = medicao.0.clone();
+            thread::spawn(move || vigiar(leitor, primeira, &p));
+        }
 
         // Espera a captura aparecer, liga só a fonte e confere o resultado.
         let limite = Instant::now() + Duration::from_secs(3);
@@ -305,32 +558,50 @@ impl Medicao {
             }
         }
         // Os ids podem ter sido reaproveitados entre o retrato e a ligação.
-        conferir(&amb.dump()?, alvo, pid)?;
+        let (fonte, captura) = conferir(&amb.dump()?, alvo, pid)?;
+        travar(&medicao.0.vigia).alvo(fonte, captura)?;
+        if !travar(&medicao.0.leitura).ativa {
+            return Err(travar(&medicao.0.leitura).motivo.unwrap_or("monitor-sumiu"));
+        }
 
         if let Some(saida) = saida {
-            let (f, l) = (medicao.filho.clone(), medicao.leitura.clone());
-            thread::spawn(move || ler(saida, &f, &l));
+            let p = medicao.0.clone();
+            thread::spawn(move || ler(saida, &p, envio));
         }
-        let (f, l, amb, alvo) = (medicao.filho.clone(), medicao.leitura.clone(), amb.clone(), alvo.clone());
+        let (p, amb, alvo) = (medicao.0.clone(), amb.clone(), alvo.clone());
+        let intervalo = if enviando { CONFERENCIA_ENVIO } else { INTERVALO_CONFERENCIA };
         thread::spawn(move || loop {
-            thread::sleep(INTERVALO_CONFERENCIA);
-            if !travar(&l).ativa {
+            thread::sleep(intervalo);
+            if !travar(&p.leitura).ativa {
                 break;
             }
-            if let Err(motivo) = amb.dump().and_then(|d| conferir(&d, &alvo, pid)) {
-                encerrar(&f, &l, Some(motivo));
-                break;
+            let resultado = if enviando {
+                let inicio = Instant::now();
+                amb.iniciar_dump().and_then(|filho| {
+                    let marca = filho.id();
+                    travar(&p.portao).marcar(marca, inicio);
+                    Ambiente::ler_dump(filho).and_then(|d| conferir(&d, &alvo, pid)).map(|_| marca)
+                })
+            } else {
+                amb.dump().and_then(|d| conferir(&d, &alvo, pid)).map(|_| 0)
+            };
+            match resultado {
+                Ok(marca) => travar(&p.portao).conferido(marca),
+                Err(motivo) => {
+                    encerrar(&p, Some(motivo));
+                    break;
+                }
             }
         });
         Ok(medicao)
     }
 
     pub fn leitura(&self) -> Leitura {
-        *travar(&self.leitura)
+        *travar(&self.0.leitura)
     }
 
     pub fn parar(&self) {
-        encerrar(&self.filho, &self.leitura, None);
+        encerrar(&self.0, None);
     }
 }
 
@@ -340,26 +611,61 @@ impl Drop for Medicao {
     }
 }
 
-fn ler(mut saida: ChildStdout, filho: &Mutex<Child>, leitura: &Mutex<Leitura>) {
-    let mut bytes = vec![0u8; JANELA_QUADROS * 2 * 4];
-    let mut amostras = vec![0f32; JANELA_QUADROS * 2];
-    while saida.read_exact(&mut bytes).is_ok() {
-        for (a, b) in amostras.iter_mut().zip(bytes.chunks_exact(4)) {
-            *a = f32::from_le_bytes([b[0], b[1], b[2], b[3]]);
+fn vigiar(mut leitor: BufReader<ChildStdout>, primeira: String, p: &Partes) {
+    let mut linha = primeira;
+    loop {
+        let resultado = travar(&p.vigia).linha(&linha);
+        match resultado {
+            Ok(Some(marca)) => travar(&p.portao).visto(marca),
+            Ok(None) => {}
+            Err(motivo) => {
+                encerrar(p, Some(motivo));
+                return;
+            }
         }
-        let (rms, pico) = nivel(&amostras);
-        let mut l = travar(leitura);
+        linha.clear();
+        if leitor.read_line(&mut linha).unwrap_or(0) == 0 {
+            encerrar(p, Some("monitor-sumiu"));
+            return;
+        }
+    }
+}
+
+fn ler(mut saida: ChildStdout, p: &Partes, mut envio: Option<Envio>) {
+    let mut bytes = vec![0u8; BLOCO_QUADROS * 2 * 4];
+    let mut janela: Vec<f32> = Vec::with_capacity(JANELA_QUADROS * 2);
+    let mut seq = 0u64;
+    while saida.read_exact(&mut bytes).is_ok() {
+        if let Some(enviar) = envio.as_mut() {
+            seq += 1;
+            if !travar(&p.portao).chegou(Instant::now(), quadro(seq, &bytes)) {
+                encerrar(p, Some("monitor-atrasado"));
+                return;
+            }
+            if !entregar(&p.portao, enviar) {
+                encerrar(p, Some("ponte-fechou"));
+                return;
+            }
+        }
+        janela.extend(bytes.chunks_exact(4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])));
+        if janela.len() < JANELA_QUADROS * 2 {
+            continue;
+        }
+        let (rms, pico) = nivel(&janela);
+        let mut l = travar(&p.leitura);
         if !l.ativa {
             return;
         }
         (l.rms, l.pico) = (rms, pico);
         #[cfg(test)]
         {
-            let esquerdo: Vec<f32> = amostras.iter().step_by(2).copied().collect();
+            let esquerdo: Vec<f32> = janela.iter().step_by(2).copied().collect();
             l.tons = [amplitude(&esquerdo, 440.0), amplitude(&esquerdo, 880.0)];
         }
+        drop(l);
+        janela.clear();
     }
-    encerrar(filho, leitura, Some("captura-sumiu"));
+    encerrar(p, Some("captura-sumiu"));
 }
 
 /// O processo `pid` é `raiz` ou descende dela? `None` se não der para saber.
@@ -385,6 +691,7 @@ pub fn descende_de(pid: u32, raiz: u32) -> Option<bool> {
 pub mod comandos {
     use super::*;
     use serde_json::json;
+    use tauri::ipc::{Channel, InvokeResponseBody};
     use tauri::{Manager, Webview};
 
     #[derive(Default)]
@@ -420,17 +727,27 @@ pub mod comandos {
             .collect::<Vec<_>>()))
     }
 
-    #[tauri::command]
-    pub async fn audio_live_iniciar(webview: Webview, opcao: usize) -> Result<(), String> {
-        validar(&webview)?;
+    fn ligar(webview: &Webview, opcao: usize, envio: Option<Envio>) -> Result<(), String> {
+        validar(webview)?;
         let estado = webview.state::<Estado>();
         let alvo = travar(&estado.opcoes).get(opcao).cloned().ok_or("opcao-invalida")?;
         let mut atual = travar(&estado.medicao);
         if let Some(antiga) = atual.take() {
             antiga.parar();
         }
-        *atual = Some(Medicao::iniciar(&Ambiente::default(), &alvo, do_sapazana).map_err(str::to_owned)?);
+        *atual = Some(Medicao::iniciar(&Ambiente::default(), &alvo, do_sapazana, envio).map_err(str::to_owned)?);
         Ok(())
+    }
+
+    #[tauri::command]
+    pub async fn audio_live_iniciar(webview: Webview, opcao: usize) -> Result<(), String> {
+        ligar(&webview, opcao, None)
+    }
+
+    /// 1.1e.4a · Mede e entrega os blocos aprovados pelo portão à WebView.
+    #[tauri::command]
+    pub async fn audio_live_transmitir(webview: Webview, opcao: usize, canal: Channel) -> Result<(), String> {
+        ligar(&webview, opcao, Some(Box::new(move |b| canal.send(InvokeResponseBody::Raw(b)).is_ok())))
     }
 
     #[tauri::command]
@@ -568,7 +885,7 @@ mod testes {
     #[test]
     fn conferencia_aceita_so_a_fonte_escolhida() {
         let base = || vec![no(40, 400, Some(10), "Jogo", "Stream/Output/Audio"), captura(80, 99), ligacao(40, 80)];
-        assert_eq!(conferir(&json!(base()), &alvo(), 99), Ok(()));
+        assert_eq!(conferir(&json!(base()), &alvo(), 99), Ok((40, 80)));
 
         // Fonte fechou.
         assert_eq!(conferir(&json!([captura(80, 99)]), &alvo(), 99), Err("fonte-sumiu"));
@@ -606,6 +923,174 @@ mod testes {
         assert_eq!(descende_de(eu, 1), Some(true));
         assert_eq!(descende_de(1, eu), Some(false));
         assert_eq!(descende_de(u32::MAX - 1, eu), None);
+    }
+
+    // ── Portão e vigia (pendência 17d) ──
+
+    fn ligacao_vista(id: u64, de: u64, para: u64) -> Vec<String> {
+        vec![
+            format!("remote 0 added global: \tid {id}, type PipeWire:Interface:Link/3"),
+            "\tproperties:".into(),
+            format!("\t\tlink.output.node = \"{de}\""),
+            format!("\t\tlink.input.node = \"{para}\""),
+        ]
+    }
+
+    fn removido(id: u64, tipo: &str) -> Vec<String> {
+        vec![format!("remote 0 removed global: \tid {id}, type PipeWire:Interface:{tipo}/3")]
+    }
+
+    fn cliente(id: u64, pid: u32) -> Vec<String> {
+        vec![format!("remote 0 added global: \tid {id}, type PipeWire:Interface:Client/3"), format!("\t\tpipewire.sec.pid = \"{pid}\"")]
+    }
+
+    /// Passa as linhas pela vigia e aplica marcadores e erros no portão.
+    fn monitor_le(v: &mut Vigia, p: &mut Portao, linhas: &[String]) -> Result<(), &'static str> {
+        for l in linhas {
+            match v.linha(l) {
+                Ok(Some(pid)) => p.visto(pid),
+                Ok(None) => {}
+                Err(e) => {
+                    p.fechar();
+                    return Err(e);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn em(t0: Instant) -> impl Fn(u64) -> Instant {
+        move |n| t0 + Duration::from_millis(n)
+    }
+
+    /// Cenário da Chefe: monitor em 0 ms, ligação indevida de 10 a 70 ms,
+    /// bloco em 40 ms, retrato limpo em 100 ms, liberação em 200 ms e os
+    /// eventos só chegam ao monitor em 250 ms. O portão antigo liberava o bloco.
+    #[test]
+    fn monitor_atrasado_nao_libera_bloco_da_ligacao_transitoria() {
+        let ms = em(Instant::now());
+        let (mut v, mut p) = (Vigia::default(), Portao::default());
+        v.alvo(40, 80).unwrap();
+        p.chegou(ms(40), vec![40]);
+        p.marcar(500, ms(100));
+        p.conferido(500); // o retrato não vê a ligação, já desfeita
+        assert_eq!(p.proximo(), None, "200 ms: sem o marcador lido, nada sai");
+        let atrasados: Vec<String> = [ligacao_vista(90, 55, 80), removido(90, "Link"), cliente(91, 500)].concat();
+        assert_eq!(monitor_le(&mut v, &mut p, &atrasados), Err("ligacao-estranha"));
+        assert_eq!(p.proximo(), None);
+        assert!(p.chegou(ms(300), vec![1]));
+        p.marcar(501, ms(400));
+        p.conferido(501);
+        p.visto(501);
+        assert_eq!(p.proximo(), None, "fechado não abre mais");
+    }
+
+    #[test]
+    fn grafo_estavel_libera_em_ordem_pelos_marcadores() {
+        let ms = em(Instant::now());
+        let (mut v, mut p) = (Vigia::default(), Portao::default());
+        v.alvo(40, 80).unwrap();
+        monitor_le(&mut v, &mut p, &ligacao_vista(90, 40, 80)).unwrap(); // a ligação legítima
+        p.chegou(ms(10), vec![10]);
+        p.chegou(ms(30), vec![30]);
+        p.marcar(500, ms(20));
+        monitor_le(&mut v, &mut p, &cliente(91, 500)).unwrap();
+        assert_eq!(p.proximo(), None, "visto, mas o retrato ainda não voltou");
+        p.conferido(500);
+        assert_eq!(p.proximo(), Some(vec![10]));
+        assert_eq!(p.proximo(), None, "o bloco de 30 ms chegou depois do marcador");
+        p.chegou(ms(130), vec![130]);
+        p.marcar(501, ms(120));
+        p.conferido(501);
+        monitor_le(&mut v, &mut p, &[removido(91, "Client"), cliente(91, 501), removido(91, "Client")].concat()).unwrap();
+        assert_eq!(p.proximo(), Some(vec![30]));
+        assert_eq!(p.proximo(), None);
+        p.visto(999); // cliente de outro programa não cobre nada
+        assert_eq!(p.proximo(), None);
+    }
+
+    #[test]
+    fn monitor_congelado_nao_libera_e_enche_a_fila() {
+        let ms = em(Instant::now());
+        let mut p = Portao::default();
+        for i in 0..MAX_PENDENTES as u64 {
+            assert!(p.chegou(ms(i * 20), vec![1]));
+            p.marcar(1000 + i as u32, ms(i * 20 + 10));
+            p.conferido(1000 + i as u32);
+        }
+        assert_eq!(p.proximo(), None, "retratos limpos sem o monitor não bastam");
+        assert!(!p.chegou(ms(5000), vec![1]), "fila cheia: o envio deve parar");
+    }
+
+    #[test]
+    fn vigia_recusa_eventos_invalidos_e_sumicos() {
+        let mut v = Vigia::default();
+        v.alvo(40, 80).unwrap();
+        assert_eq!(v.linha("lixo sem formato"), Ok(None));
+        assert_eq!(v.linha("remote 0 added global: \tid x, type PipeWire:Interface:Link/3"), Err("monitor-invalido"));
+        let mut v = Vigia::default();
+        v.alvo(40, 80).unwrap();
+        v.linha("remote 0 added global: \tid 9, type PipeWire:Interface:Link/3").unwrap();
+        v.linha("\t\tlink.output.node = \"55\"").unwrap();
+        assert_eq!(v.linha(&removido(9, "Link")[0]), Err("ligacao-estranha"), "sem destino conhecido, recusa");
+        let mut v = Vigia::default();
+        v.alvo(40, 80).unwrap();
+        v.linha(&removido(40, "Node")[0]).unwrap();
+        assert_eq!(v.linha(&cliente(1, 2)[0]), Err("fonte-sumiu"));
+        let mut v = Vigia::default();
+        v.alvo(40, 80).unwrap();
+        v.linha(&removido(80, "Node")[0]).unwrap();
+        assert_eq!(v.linha(&cliente(1, 2)[0]), Err("captura-sumiu"));
+        let mut v = Vigia::default();
+        for l in [ligacao_vista(9, 40, 80), ligacao_vista(10, 55, 70), cliente(11, 7)].concat() {
+            v.linha(&l).unwrap();
+        }
+        assert_eq!(v.alvo(40, 80), Ok(()), "ligações de outros programas não importam");
+        let mut v = Vigia::default();
+        for l in [ligacao_vista(9, 55, 80), cliente(11, 7)].concat() {
+            v.linha(&l).unwrap();
+        }
+        assert_eq!(v.alvo(40, 80), Err("ligacao-estranha"), "a ligação anterior aos ids também conta");
+    }
+
+    #[test]
+    fn nova_autorizacao_comeca_um_portao_novo() {
+        let ms = em(Instant::now());
+        let mut velho = Portao::default();
+        velho.fechar();
+        assert!(velho.chegou(ms(1), vec![1]));
+        assert_eq!(velho.proximo(), None);
+        let mut novo = Portao::default();
+        novo.chegou(ms(1), vec![1]);
+        novo.marcar(7, ms(2));
+        novo.conferido(7);
+        novo.visto(7);
+        assert_eq!(novo.proximo(), Some(vec![1]));
+    }
+
+    #[test]
+    fn encerrar_durante_a_entrega_para_no_bloco_seguinte() {
+        let ms = em(Instant::now());
+        let portao = Arc::new(Mutex::new(Portao::default()));
+        {
+            let mut p = travar(&portao);
+            for i in 0..5 {
+                p.chegou(ms(i), vec![i as u8]);
+            }
+            p.marcar(7, ms(10));
+            p.conferido(7);
+            p.visto(7);
+        }
+        let enviados = Arc::new(Mutex::new(Vec::new()));
+        let (pt, env) = (portao.clone(), enviados.clone());
+        let mut enviar: Envio = Box::new(move |b| {
+            // O envio roda sem a trava: a parada consegue fechar o portão agora.
+            pt.try_lock().expect("portão travado durante o envio").fechar();
+            env.lock().unwrap().push(b);
+            true
+        });
+        assert!(entregar(&portao, &mut enviar));
+        assert_eq!(*enviados.lock().unwrap(), vec![vec![0]]);
     }
 
     #[cfg(target_os = "linux")]

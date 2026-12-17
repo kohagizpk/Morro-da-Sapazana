@@ -13,6 +13,7 @@
 
 pub mod regras;
 
+use crate::diagnostico_midia::{quadro, Envio};
 use regras::{candidatos, conferir, nivel, Candidato, Identidade, Processo, Sessao};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
@@ -36,6 +37,8 @@ use windows::Win32::System::Variant::VT_BLOB;
 const TAXA: u32 = 48_000;
 const CANAIS: u16 = 2;
 const JANELA: Duration = Duration::from_millis(100);
+/// Blocos de 20 ms para a trilha da Live (1.1e.4a).
+const BLOCO_AMOSTRAS: usize = TAXA as usize / 50 * CANAIS as usize;
 const PRAZO_ATIVACAO: Duration = Duration::from_secs(5);
 
 // ── Retratos do sistema ─────────────────────────────────────────────────────
@@ -211,7 +214,9 @@ pub struct Medicao {
 }
 
 impl Medicao {
-    pub fn iniciar(alvo: &Identidade) -> Result<Self, &'static str> {
+    /// Com `envio`, cada bloco de 20 ms segue para a ponte. O Windows já
+    /// separa a árvore do processo; o processo é conferido a cada pacote.
+    pub fn iniciar(alvo: &Identidade, envio: Option<Envio>) -> Result<Self, &'static str> {
         let leitura = Arc::new(Mutex::new(Leitura { ativa: true, ..Leitura::default() }));
         let parar = Arc::new(AtomicBool::new(false));
         let (resposta, inicio) = mpsc::channel();
@@ -232,7 +237,7 @@ impl Medicao {
             match preparar() {
                 Ok((_com, processo, captura)) => {
                     let _ = resposta.send(Ok(()));
-                    let motivo = captura.medir(&processo, &l, &p);
+                    let motivo = captura.medir(&processo, &l, &p, envio);
                     let mut leitura = travar(&l);
                     leitura.ativa = false;
                     leitura.motivo = motivo;
@@ -316,8 +321,9 @@ impl Captura {
 
     /// Mede até parar ou perder a fonte. Silêncio (sem pacotes ou pacotes
     /// marcados como silenciosos) é nível zero, não encerramento.
-    fn medir(&self, processo: &Alca, leitura: &Mutex<Leitura>, parar: &AtomicBool) -> Option<&'static str> {
+    fn medir(&self, processo: &Alca, leitura: &Mutex<Leitura>, parar: &AtomicBool, mut envio: Option<Envio>) -> Option<&'static str> {
         let mut amostras: Vec<f32> = Vec::with_capacity(TAXA as usize / 5 * usize::from(CANAIS));
+        let (mut bloco, mut seq) = (Vec::with_capacity(BLOCO_AMOSTRAS * 4), 0u64);
         let mut janela = Instant::now();
         loop {
             if parar.load(Ordering::SeqCst) {
@@ -330,6 +336,10 @@ impl Captura {
                 }
                 let _ = WaitForSingleObject(self.evento.0, 50);
                 loop {
+                    // Fonte encerrada: os pacotes seguintes não são lidos.
+                    if WaitForSingleObject(processo.0, 0) == WAIT_OBJECT_0 {
+                        return Some("fonte-sumiu");
+                    }
                     match self.leitor.GetNextPacketSize() {
                         Ok(0) => break,
                         Ok(_) => {}
@@ -340,6 +350,7 @@ impl Captura {
                         return Some("captura-sumiu");
                     }
                     let total = quadros as usize * usize::from(CANAIS);
+                    let novas = amostras.len();
                     if marcas & (AUDCLNT_BUFFERFLAGS_SILENT.0 as u32) != 0 || dados.is_null() {
                         amostras.extend(std::iter::repeat_n(0.0, total));
                     } else {
@@ -348,6 +359,18 @@ impl Captura {
                     }
                     if self.leitor.ReleaseBuffer(quadros).is_err() {
                         return Some("captura-sumiu");
+                    }
+                    if let Some(enviar) = envio.as_mut() {
+                        for a in &amostras[novas..] {
+                            bloco.extend_from_slice(&a.to_le_bytes());
+                            if bloco.len() == BLOCO_AMOSTRAS * 4 {
+                                seq += 1;
+                                if !enviar(quadro(seq, &bloco)) {
+                                    return Some("ponte-fechou");
+                                }
+                                bloco.clear();
+                            }
+                        }
                     }
                 }
             }
@@ -377,6 +400,7 @@ impl Drop for Captura {
 pub mod comandos {
     use super::*;
     use serde_json::{json, Value};
+    use tauri::ipc::{Channel, InvokeResponseBody};
     use tauri::{Manager, Webview};
 
     #[derive(Default)]
@@ -411,14 +435,24 @@ pub mod comandos {
 
     #[tauri::command]
     pub async fn audio_live_iniciar(webview: Webview, opcao: usize) -> Result<(), String> {
-        validar(&webview)?;
+        ligar(&webview, opcao, None)
+    }
+
+    /// 1.1e.4a · Mede e entrega os blocos à WebView.
+    #[tauri::command]
+    pub async fn audio_live_transmitir(webview: Webview, opcao: usize, canal: Channel) -> Result<(), String> {
+        ligar(&webview, opcao, Some(Box::new(move |b| canal.send(InvokeResponseBody::Raw(b)).is_ok())))
+    }
+
+    fn ligar(webview: &Webview, opcao: usize, envio: Option<Envio>) -> Result<(), String> {
+        validar(webview)?;
         let estado = webview.state::<Estado>();
         let alvo = travar(&estado.opcoes).get(opcao).cloned().ok_or("opcao-invalida")?.ok_or("opcao-invalida")?;
         let mut atual = travar(&estado.medicao);
         if let Some(antiga) = atual.take() {
             antiga.parar();
         }
-        *atual = Some(Medicao::iniciar(&alvo).map_err(str::to_owned)?);
+        *atual = Some(Medicao::iniciar(&alvo, envio).map_err(str::to_owned)?);
         Ok(())
     }
 

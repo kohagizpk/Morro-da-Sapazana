@@ -21,6 +21,24 @@
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
+/// 1.1e.4a · Recebe cada bloco de áudio liberado para a trilha da Live.
+/// Devolve `false` quando o destino fechou.
+pub type Envio = Box<dyn FnMut(Vec<u8>) -> bool + Send>;
+
+/// Bloco da ponte para a WebView, em little-endian: sequência (u64), hora da
+/// chegada ao Rust em ms desde 1970 (f64) e amostras f32 estéreo intercaladas
+/// a 48 kHz.
+pub fn quadro(seq: u64, amostras_f32le: &[u8]) -> Vec<u8> {
+    let ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0.0, |d| d.as_secs_f64() * 1000.0);
+    let mut q = Vec::with_capacity(16 + amostras_f32le.len());
+    q.extend_from_slice(&seq.to_le_bytes());
+    q.extend_from_slice(&ms.to_le_bytes());
+    q.extend_from_slice(amostras_f32le);
+    q
+}
+
 pub const JANELA: &str = "main";
 /// Em desenvolvimento, o Vite. No ZIP de teste do Windows, os arquivos
 /// embutidos servidos pela WebView2.
@@ -306,6 +324,7 @@ mod tauri_glue {
         return builder.invoke_handler(tauri::generate_handler![
             audio::audio_live_listar,
             audio::audio_live_iniciar,
+            audio::audio_live_transmitir,
             audio::audio_live_estado,
             audio::audio_live_parar
         ]);
@@ -325,6 +344,7 @@ mod tauri_glue {
                 diagnostico_encerrar,
                 audio::audio_live_listar,
                 audio::audio_live_iniciar,
+                audio::audio_live_transmitir,
                 audio::audio_live_estado,
                 audio::audio_live_parar
             ])
@@ -353,6 +373,15 @@ mod testes {
     const MIC: Pedido = Pedido::Midia(Recurso::Microfone);
     const CAM: Pedido = Pedido::Midia(Recurso::Camera);
     const TELA: Pedido = Pedido::Midia(Recurso::Tela);
+
+    #[test]
+    fn quadro_da_ponte() {
+        let q = quadro(7, &0.5f32.to_le_bytes());
+        assert_eq!(q.len(), 20);
+        assert_eq!(u64::from_le_bytes(q[..8].try_into().unwrap()), 7);
+        assert!(f64::from_le_bytes(q[8..16].try_into().unwrap()) > 1.6e12);
+        assert_eq!(f32::from_le_bytes(q[16..].try_into().unwrap()), 0.5);
+    }
 
     #[test]
     fn sem_autorizacao_recusa() {

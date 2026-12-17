@@ -13,6 +13,69 @@ const RELOGIO: Relogio = {
 
 export type Chamar = (comando: string, argumentos?: Record<string, unknown>) => Promise<unknown>;
 
+// ── 1.1e.4a · Ponte da trilha da Live ──
+// Bloco do Rust (little-endian): sequência u64, hora da chegada ao Rust em ms
+// (f64) e amostras f32 estéreo intercaladas a 48 kHz.
+const CABECALHO = 16;
+
+export interface Quadro {
+  seq: number;
+  ms: number;
+  amostras: Float32Array;
+}
+
+export function lerQuadro(dados: unknown): Quadro | null {
+  if (!(dados instanceof ArrayBuffer) || dados.byteLength <= CABECALHO || (dados.byteLength - CABECALHO) % 8 !== 0) return null;
+  const v = new DataView(dados);
+  return { seq: Number(v.getBigUint64(0, true)), ms: v.getFloat64(8, true), amostras: new Float32Array(dados, CABECALHO) };
+}
+
+// Ausência de relatório não é uma medição de zero perdas.
+export function estatisticasRecebidas(relatorio: Pick<RTCStatsReport, "forEach">) {
+  let bufferMs: number | null = null;
+  let perdidosRtp: number | null = null;
+  relatorio.forEach((r: Record<string, unknown>) => {
+    if (r.type !== "inbound-rtp") return;
+    const atraso = r.jitterBufferDelay, emitidos = r.jitterBufferEmittedCount, perdidos = r.packetsLost;
+    if (typeof atraso === "number" && typeof emitidos === "number" && emitidos > 0) bufferMs = (atraso / emitidos) * 1000;
+    if (typeof perdidos === "number") perdidosRtp = perdidos;
+  });
+  return { bufferMs, perdidosRtp };
+}
+
+export interface Metricas {
+  recebidos: number;
+  perdidos: number;
+  // Da chegada ao Rust até a WebView, com a espera do portão (média móvel).
+  atrasoMs: number;
+  faltas: number;
+  descartes: number;
+}
+
+export class Contador {
+  recebidos = 0;
+  perdidos = 0;
+  atrasoMs = 0;
+  #ultimo: number | null = null;
+
+  registrar(seq: number, ms: number, agora: number): void {
+    if (this.#ultimo !== null && seq > this.#ultimo + 1) this.perdidos += seq - this.#ultimo - 1;
+    this.#ultimo = Math.max(this.#ultimo ?? seq, seq);
+    this.recebidos++;
+    const atraso = Math.max(0, agora - ms);
+    this.atrasoMs = this.recebidos === 1 ? atraso : this.atrasoMs * 0.9 + atraso * 0.1;
+  }
+}
+
+export interface Ponte {
+  // Canal do Tauri entregue ao Rust junto com o pedido.
+  canal: unknown;
+  trilha: MediaStreamTrack;
+  metricas(): Metricas;
+  fechar(): void;
+}
+export type AbrirPonte = () => Promise<Ponte>;
+
 export interface OpcaoAudio {
   opcao: number;
   nome: string;
@@ -31,6 +94,8 @@ export interface EstadoAudio {
   // Código do último aviso (fonte perdida, recusa, erro).
   aviso: string | null;
   som: FaseSom;
+  // Só ao enviar pela Live local (1.1e.4a).
+  ponte: Ponte | null;
 }
 
 export const INTERVALO_LEITURA_MS = 200;
@@ -57,6 +122,14 @@ export const TEXTOS_AVISO: Record<string, string> = {
   "captura-nao-abriu": "A captura do diagnóstico não abriu a tempo.",
   "ligacao-falhou": "Não foi possível ligar o aplicativo à medição.",
   canais: "O formato de canais deste fluxo não é suportado no diagnóstico.",
+  "ponte-fechou": "A trilha da Live fechou na tela. O envio parou.",
+  "ponte-falhou": "Esta WebView não conseguiu montar a trilha da Live.",
+  "taxa-diferente": "Esta WebView não aceitou áudio a 48 kHz. O envio não começou.",
+  "monitor-sumiu": "A vigia das ligações do PipeWire fechou. O envio parou por segurança.",
+  "monitor-atrasado": "A vigia das ligações do PipeWire atrasou mais de 2 segundos. O envio parou por segurança.",
+  "monitor-invalido": "A vigia das ligações do PipeWire mostrou um evento ilegível. O envio parou por segurança.",
+  "webrtc-falhou": "A ligação WebRTC local não abriu em 10 segundos.",
+  "microfone-recusado": "O microfone não foi liberado. Desmarque a opção para ligar a Live local sem a trilha de voz.",
   "sem-pipewire": "O PipeWire não respondeu. Confira se o pw-dump funciona no terminal.",
   "opcao-invalida": "A lista mudou. Liste de novo.",
   "origem-invalida": "Pedido recusado: fora da janela do diagnóstico.",
@@ -102,16 +175,18 @@ export class AudioLive {
   readonly #chamar: Chamar;
   readonly #relogio: Relogio;
   readonly #tocar: TocarTom;
+  readonly #abrirPonte: AbrirPonte;
   readonly #ouvintes = new Set<() => void>();
-  #estado: EstadoAudio = { fase: "parado", opcoes: [], escolhida: null, rms: 0, pico: 0, aviso: null, som: "parado" };
+  #estado: EstadoAudio = { fase: "parado", opcoes: [], escolhida: null, rms: 0, pico: 0, aviso: null, som: "parado", ponte: null };
   #leitura: unknown = null;
   #fimSom: unknown = null;
   #tom: Tom | null = null;
   // Respostas atrasadas de uma tentativa antiga são ignoradas.
   #geracao = 0;
 
-  constructor(chamar: Chamar, tocar: TocarTom, relogio: Relogio = RELOGIO) {
+  constructor(chamar: Chamar, tocar: TocarTom, relogio: Relogio = RELOGIO, abrirPonte: AbrirPonte = () => Promise.reject("indisponivel")) {
     this.#chamar = chamar;
+    this.#abrirPonte = abrirPonte;
     this.#tocar = tocar;
     this.#relogio = relogio;
   }
@@ -123,6 +198,11 @@ export class AudioLive {
   };
 
   #mudar(parte: Partial<EstadoAudio>) {
+    // Sair da medição sempre fecha a trilha da Live.
+    if (parte.fase !== undefined && parte.fase !== "ativa" && parte.fase !== "iniciando" && this.#estado.ponte !== null) {
+      this.#estado.ponte.fechar();
+      parte = { ...parte, ponte: null };
+    }
     this.#estado = { ...this.#estado, ...parte };
     for (const ouvinte of this.#ouvintes) ouvinte();
   }
@@ -155,14 +235,25 @@ export class AudioLive {
     if (this.#estado.fase === "confirmando") this.#mudar({ fase: "escolhendo" });
   }
 
-  async confirmar(): Promise<void> {
+  // `enviar`: além de medir, leva o som à trilha da Live local (1.1e.4a).
+  // Chamar direto no clique: a ponte cria o AudioContext antes de esperar.
+  async confirmar(enviar = false): Promise<void> {
     const { fase, escolhida } = this.#estado;
     if (fase !== "confirmando" || escolhida === null) return;
     const geracao = ++this.#geracao;
+    const abrindo = enviar ? this.#abrirPonte() : null;
     this.#mudar({ fase: "iniciando", aviso: null });
     try {
-      await this.#chamar("audio_live_iniciar", { opcao: escolhida });
+      const ponte = abrindo && (await abrindo);
+      if (geracao !== this.#geracao) {
+        ponte?.fechar();
+        return;
+      }
+      this.#mudar({ ponte });
+      if (ponte) await this.#chamar("audio_live_transmitir", { opcao: escolhida, canal: ponte.canal });
+      else await this.#chamar("audio_live_iniciar", { opcao: escolhida });
     } catch (erro) {
+      // Com outra geração, parar() já fechou a ponte guardada no estado.
       if (geracao === this.#geracao) this.#mudar({ fase: "parado", opcoes: [], escolhida: null, aviso: codigoDoErro(erro) });
       return;
     }
