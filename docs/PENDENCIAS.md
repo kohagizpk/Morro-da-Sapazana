@@ -17,6 +17,8 @@ Revisão da versão local 1.1c.5. A [validação da 1.1c.6](TESTE_1_1C_6.md) foi
 
 - [ ] **Perfil no desktop** — repetir a [validação do perfil](TESTE_1_1D_2.md) no Windows, incluindo reabertura, teclado e edição em duas sessões.
 
+- [ ] **1.2.2 · Teste no aplicativo.** Repetir o [roteiro de servidores](TESTE_1_2_2.md) no Tauri Linux e Windows junto com os convites da 1.2.4. Conferir teclado, temas, falha de rede e isolamento entre contas.
+
 ## Antes dos servidores
 
 - [x] **11 · Integridade das relações.** O Node 26.15.0 já ativava as chaves estrangeiras. A configuração agora é explícita antes das migrações. Duas conexões com banco temporário rejeitaram vínculos órfãos e respeitaram ON DELETE CASCADE.
@@ -25,6 +27,7 @@ Revisão da versão local 1.1c.5. A [validação da 1.1c.6](TESTE_1_1C_6.md) foi
 
 ## Publicação e sessões longas
 
+- [ ] **Edição do perfil (antes da 1.5).** Limitar PATCH /auth/me/profile por conta autenticada, incluindo tentativas que recebem 409. Testar 429, Retry-After, recuperação e isolamento entre contas. Preservar o rascunho e informar o prazo no desktop.
 - [ ] **Servidores por conta (antes da 1.5).** Definir limite de criações por intervalo e de servidores por dono. Aplicar no backend e testar criações simultâneas. Avaliar paginação da lista de comunidades.
 - [ ] **Propriedade na exclusão de conta.** A chave estrangeira impede apagar a conta de um dono. Antes de liberar a exclusão, definir transferência ou exclusão explícita da comunidade e testar que outros membros não perdem dados por acidente.
 - [ ] **Ferramentas de desenvolvimento.** Na revisão da 1.2.1, o npm apontou quatro alertas moderados na árvore de desenvolvimento (drizzle-kit, @esbuild-kit e esbuild). Reavaliar atualizações compatíveis e testar migrações antes de publicar. A auditoria sem dependências de desenvolvimento retornou zero alertas.
@@ -49,7 +52,7 @@ Revisão da versão local 1.1c.5. A [validação da 1.1c.6](TESTE_1_1C_6.md) foi
   - **Medição local no Wayland.** A criadora confirmou o isolamento do Spotify em relação ao bipe. Troca de saída verificada apenas com saídas virtuais. Antes de transmitir áudio, impedir que mudanças de fonte enviem áudio de terceiros entre as verificações periódicas. O medidor atual não comprova essa garantia. [Resultados e limites](TESTE_1_1E_2.md).
   - **X11.** No Xvfb, o medidor excluiu o bipe e liberou as ligações. Faltou ScreenCast no portal privado. Repetir em Xorg real quando disponível. Manter o vídeo X11 como não confirmado e prosseguir com a prova independente no Windows.
   - **Medição local no Windows.** No Windows 10 21H2 (build 19044), a captura por processo mediu o Spotify sem o bipe do Sapazana, parou ao fechar a fonte e incluiu juntas as abas de um navegador. O build é anterior ao 20348 indicado pela Microsoft; conferir o suporte em cada máquina. Troca de saída não informada. [Resultados](TESTE_1_1E_3.md).
-  - [ ] **17e · Continuidade do áudio.** No reteste Linux houve seis esvaziamentos da fila em 2.069 blocos. Na [4b](TESTE_1_1E_4B.md), a fila do transmissor ficou sem dados por 29 a 51 ms no total em cerca de 18 s por rodada. Na 4c, avaliar o impacto na latência antes de mudar a fila. Investigar também a demora para encerrar após retomar o monitor (450 ms contra 50 ms anteriormente, sem liberação indevida observada).
+  - [ ] **17e · Continuidade do áudio.** No reteste Linux houve seis esvaziamentos da fila em 2.069 blocos. Na [4b](TESTE_1_1E_4B.md), a fila do transmissor ficou sem dados por 29 a 51 ms no total em cerca de 18 s por rodada. Na 4c, avaliar o impacto na latência antes de mudar a fila. Comparar cópia e transferência do buffer para o AudioWorklet. Verificar se o buffer pode ser destacado sem afetar outros consumidores. A causa das faltas continua em aberto. Investigar também a demora para encerrar após retomar o monitor (450 ms contra 50 ms anteriormente, sem liberação indevida observada).
   - [x] **17d · Antes da prova em rede.** Correção 15A aprovada nos testes isolados e no reteste manual Linux. Impedir a liberação de blocos quando o monitor do PipeWire atrasa ou deixa de responder. Reproduzir o caso de [aviso atrasado](TESTE_1_1E_4.md#revisão-antes-da-rede) e verificar o descarte antes da entrega.
   - [ ] **17a** No Linux, compartilhar um aplicativo com áudio e reproduzir simultaneamente a voz recebida pelo Sapazana nos mesmos fones. Com o microfone do transmissor mudo, quem assiste deve ouvir o aplicativo e nunca a própria voz. Repetir com microfone aberto e fones, verificando que a voz do transmissor chega uma única vez.
   - [ ] **17b** Repetir no Windows, registrando versão, método de captura e limitações. Verificar fontes com subprocessos.

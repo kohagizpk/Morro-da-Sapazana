@@ -18,7 +18,18 @@
 // Este arquivo não depende do React nem da rede: quem cria o gerenciador
 // entrega a função de consulta (no app, consultarConta de api.ts). Assim ele
 // pode ser testado com um servidor simulado e um relógio controlado.
-import type { AlteracaoPerfil, Falha, Perfil, ResultadoConta, ResultadoPerfil, SessaoDoLogin, Usuario } from "./api";
+import type {
+  AlteracaoPerfil,
+  Falha,
+  Perfil,
+  ResultadoConta,
+  ResultadoPerfil,
+  ResultadoServidor,
+  ResultadoServidores,
+  Servidor,
+  SessaoDoLogin,
+  Usuario,
+} from "./api";
 
 // Falhas que não dizem nada sobre o token: dá para tentar de novo.
 export type FalhaTemporaria = "sem-conexao" | "tempo-esgotado" | "erro-servidor";
@@ -54,6 +65,23 @@ export type ResultadoSalvar =
   | { tipo: "incerto" }
   | { tipo: "encerrada" };
 
+// Lista de servidores da conta (1.2.2). "carregando" só aparece sem lista
+// pronta: um recarregamento mantém a lista atual na tela.
+export type EstadoServidores =
+  | { fase: "vazio" }
+  | { fase: "carregando" }
+  | { fase: "pronto"; servidores: Servidor[] }
+  | { fase: "falha" };
+
+// "incerto": a resposta se perdeu e o servidor pode ter sido criado. Nunca
+// se repete o envio sozinho: a tela oferece atualizar a lista antes.
+export type ResultadoCriarServidor =
+  | { tipo: "criado"; servidor: Servidor }
+  | { tipo: "recusado" }
+  | { tipo: "incerto" }
+  | { tipo: "ocupado" }
+  | { tipo: "encerrada" };
+
 // Por que a sessão acabou (para o aviso na tela de login).
 export type MotivoFim =
   | "saiu" // "Sair da conta"
@@ -79,8 +107,25 @@ export interface OpcoesSessao {
   // GET e PATCH /auth/me/profile (no app: consultarPerfil e alterarPerfil).
   consultarPerfil: (token: string, opcoes: { sinal: AbortSignal }) => Promise<ResultadoPerfil>;
   alterarPerfil: (token: string, campos: AlteracaoPerfil, opcoes: { sinal: AbortSignal }) => Promise<ResultadoPerfil>;
+  // GET e POST /servers (no app: listarServidores e criarServidor). Sem elas
+  // (testes antigos), a lista nunca é lida e a criação é recusada.
+  listarServidores?: (token: string, opcoes: { sinal: AbortSignal }) => Promise<ResultadoServidores>;
+  criarServidor?: (token: string, nome: string, opcoes: { sinal: AbortSignal }) => Promise<ResultadoServidor>;
   relogio?: Relogio;
   aoEncerrar?: (motivo: MotivoFim) => void;
+}
+
+// Mesma ordem da API: criação e depois ID. A criação confirmada entra no lugar certo.
+export function compararServidores(a: Servidor, b: Servidor): number {
+  if (a.createdAt !== b.createdAt) return a.createdAt < b.createdAt ? -1 : 1;
+  if (a.id === b.id) return 0;
+  return a.id < b.id ? -1 : 1;
+}
+
+// Não duplica: um ID já presente devolve a lista como estava.
+export function inserirServidor(lista: Servidor[], servidor: Servidor): Servidor[] {
+  if (lista.some((item) => item.id === servidor.id)) return lista;
+  return [...lista, servidor].sort(compararServidores);
 }
 
 // setTimeout aceita no máximo ~24,8 dias; o prazo real é bem menor, mas a
@@ -91,12 +136,15 @@ const INTERVALO_REVALIDACAO_MS = 30_000;
 
 const FORA: EstadoSessao = { fase: "fora" };
 const PERFIL_VAZIO: EstadoPerfil = { fase: "vazio" };
+const SERVIDORES_VAZIO: EstadoServidores = { fase: "vazio" };
 const SEM_CONEXAO = { ok: false, falha: { tipo: "sem-conexao" } } as const;
 
 export class GerenciadorSessao {
   readonly #consultar: OpcoesSessao["consultar"];
   readonly #consultarPerfil: OpcoesSessao["consultarPerfil"];
   readonly #alterarPerfil: OpcoesSessao["alterarPerfil"];
+  readonly #listar: NonNullable<OpcoesSessao["listarServidores"]> | null;
+  readonly #criar: NonNullable<OpcoesSessao["criarServidor"]> | null;
   readonly #relogio: Relogio;
   readonly #aoEncerrar: (motivo: MotivoFim) => void;
   readonly #ouvintes = new Set<() => void>();
@@ -117,11 +165,19 @@ export class GerenciadorSessao {
   #versaoPerfil = 0;
   // Muda a cada envio: um /auth/me enviado antes dele pode trazer o @ antigo.
   #envios = 0;
+  #servidores: EstadoServidores = SERVIDORES_VAZIO;
+  #leituraServidores: AbortController | null = null;
+  #envioServidor: AbortController | null = null;
+  // Muda a cada leitura e a cada criação confirmada: um GET antigo, que não
+  // tem o servidor recém-criado, não pode apagá-lo da lista.
+  #versaoServidores = 0;
 
   constructor(opcoes: OpcoesSessao) {
     this.#consultar = opcoes.consultar;
     this.#consultarPerfil = opcoes.consultarPerfil;
     this.#alterarPerfil = opcoes.alterarPerfil;
+    this.#listar = opcoes.listarServidores ?? null;
+    this.#criar = opcoes.criarServidor ?? null;
     this.#relogio = opcoes.relogio ?? RELOGIO_DO_SISTEMA;
     this.#aoEncerrar = opcoes.aoEncerrar ?? (() => {});
   }
@@ -129,6 +185,7 @@ export class GerenciadorSessao {
   // Para o React (useSyncExternalStore): funções fixas, sem "this" solto.
   readonly estado = (): EstadoSessao => this.#estado;
   readonly perfil = (): EstadoPerfil => this.#perfil;
+  readonly servidores = (): EstadoServidores => this.#servidores;
 
   readonly assinar = (ouvinte: () => void): (() => void) => {
     this.#ouvintes.add(ouvinte);
@@ -222,6 +279,96 @@ export class GerenciadorSessao {
         }
         this.#mudarPerfil({ fase: "falha" });
       });
+  }
+
+  // Lê a lista de servidores da conta confirmada. Uma leitura nova cancela a
+  // anterior; respostas antigas são ignoradas. Sem polling.
+  carregarServidores(): void {
+    const token = this.#token;
+    const listar = this.#listar;
+    if (token === null || listar === null || !this.#confirmada()) return;
+    if (this.#venceu()) {
+      this.#encerrar("expirou");
+      return;
+    }
+    this.#leituraServidores?.abort();
+    const geracao = this.#geracao;
+    const versao = ++this.#versaoServidores;
+    const controlador = new AbortController();
+    this.#leituraServidores = controlador;
+    // Com lista pronta, ela continua na tela até a nova chegar.
+    if (this.#servidores.fase !== "pronto") this.#mudarServidores({ fase: "carregando" });
+
+    listar(token, { sinal: controlador.signal })
+      .catch((): ResultadoServidores => SEM_CONEXAO)
+      .then((resultado) => {
+        if (geracao !== this.#geracao || versao !== this.#versaoServidores || controlador.signal.aborted) return;
+        this.#leituraServidores = null;
+        if (this.#venceu()) {
+          this.#encerrar("expirou");
+          return;
+        }
+        if (resultado.ok) {
+          this.#mudarServidores({ fase: "pronto", servidores: resultado.servidores });
+          return;
+        }
+        if (resultado.falha.tipo === "sessao-invalida") {
+          this.#encerrar("recusada");
+          return;
+        }
+        this.#mudarServidores({ fase: "falha" });
+      });
+  }
+
+  // Cria um servidor com o nome já validado pela tela. Nunca repete o envio.
+  // Em sucesso, o servidor entra na lista e cancela leituras antigas.
+  async criarServidor(nome: string): Promise<ResultadoCriarServidor> {
+    const token = this.#token;
+    const criar = this.#criar;
+    if (token === null) return { tipo: "encerrada" };
+    if (criar === null) return { tipo: "recusado" };
+    if (this.#venceu()) {
+      this.#encerrar("expirou");
+      return { tipo: "encerrada" };
+    }
+    if (this.#envioServidor !== null) return { tipo: "ocupado" };
+
+    const geracao = this.#geracao;
+    const controlador = new AbortController();
+    this.#envioServidor = controlador;
+    const resultado = await criar(token, nome, { sinal: controlador.signal }).catch((): ResultadoServidor => SEM_CONEXAO);
+    // Saída, prazo ou outra conta durante o envio: nada é mostrado.
+    if (geracao !== this.#geracao) return { tipo: "encerrada" };
+    this.#envioServidor = null;
+    if (this.#venceu()) {
+      this.#encerrar("expirou");
+      return { tipo: "encerrada" };
+    }
+    if (resultado.ok) {
+      this.#versaoServidores++;
+      this.#leituraServidores?.abort();
+      this.#leituraServidores = null;
+      const atual = this.#servidores.fase === "pronto" ? this.#servidores.servidores : null;
+      this.#mudarServidores({ fase: "pronto", servidores: inserirServidor(atual ?? [], resultado.servidor) });
+      // Sem lista carregada, a lista completa vem numa leitura nova.
+      if (atual === null) this.carregarServidores();
+      return { tipo: "criado", servidor: resultado.servidor };
+    }
+    switch (resultado.falha.tipo) {
+      case "sessao-invalida":
+        this.#encerrar("recusada");
+        return { tipo: "encerrada" };
+      case "dados-invalidos":
+      case "grande-demais":
+      case "formato-recusado":
+      case "limite":
+        return { tipo: "recusado" };
+      case "cancelado":
+        return { tipo: "encerrada" };
+      default:
+        // Sem resposta confiável: o servidor pode ter criado a comunidade.
+        return { tipo: "incerto" };
+    }
   }
 
   // Envia só os campos recebidos. Um envio por vez; nada é repetido sozinho.
@@ -324,6 +471,7 @@ export class GerenciadorSessao {
       if (this.#perfil.fase === "vazio" || this.#perfil.fase === "falha" || (atual !== null && atual.username !== username)) {
         this.carregarPerfil();
       }
+      if (this.#servidores.fase === "vazio" || this.#servidores.fase === "falha") this.carregarServidores();
       return;
     }
     const temporaria = falhaTemporaria(resultado.falha);
@@ -366,6 +514,16 @@ export class GerenciadorSessao {
     this.#avisar();
   }
 
+  #mudarServidores(servidores: EstadoServidores): void {
+    this.#servidores = servidores;
+    this.#avisar();
+  }
+
+  #confirmada(): boolean {
+    const estado = this.#estado;
+    return estado.fase === "ativa" || (estado.fase === "verificando" && estado.usuario !== null);
+  }
+
   #venceu(): boolean {
     return this.#relogio.agora() >= this.#expiraEm;
   }
@@ -387,6 +545,11 @@ export class GerenciadorSessao {
     this.#envioPerfil?.abort();
     this.#envioPerfil = null;
     this.#perfil = PERFIL_VAZIO;
+    this.#leituraServidores?.abort();
+    this.#leituraServidores = null;
+    this.#envioServidor?.abort();
+    this.#envioServidor = null;
+    this.#servidores = SERVIDORES_VAZIO;
     if (this.#temporizador !== null) this.#relogio.cancelar(this.#temporizador);
     this.#temporizador = null;
     this.#token = null;

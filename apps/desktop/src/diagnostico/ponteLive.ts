@@ -74,13 +74,13 @@ export async function ligarLiveLocal(live: MediaStreamTrack, voz: MediaStreamTra
   if (voz && fluxoVoz) envia.addTrack(voz, fluxoVoz);
   const chegadas = new Map<string, MediaStream>();
   const esperadas = voz ? 2 : 1;
+  let prazo: ReturnType<typeof setTimeout> | undefined;
   const prontas = new Promise<void>((resolver, recusar) => {
-    const prazo = setTimeout(() => recusar("webrtc-falhou"), PRAZO_WEBRTC_MS);
+    prazo = setTimeout(() => recusar("webrtc-falhou"), PRAZO_WEBRTC_MS);
     recebe.ontrack = (e) => {
       const fluxo = e.streams[0] ?? new MediaStream([e.track]);
       chegadas.set(fluxo.id, fluxo);
       if (chegadas.size >= esperadas && recebe.connectionState !== "failed") {
-        clearTimeout(prazo);
         resolver();
       }
     };
@@ -88,15 +88,19 @@ export async function ligarLiveLocal(live: MediaStreamTrack, voz: MediaStreamTra
       if (recebe.connectionState === "failed") recusar("webrtc-falhou");
     };
   });
-  try {
+  async function negociar() {
     await envia.setLocalDescription();
     await recebe.setRemoteDescription(envia.localDescription!);
     await recebe.setLocalDescription();
     await envia.setRemoteDescription(recebe.localDescription!);
-    await prontas;
+  }
+  try {
+    await Promise.all([prontas, negociar()]);
   } catch {
     fechar();
     throw "webrtc-falhou";
+  } finally {
+    clearTimeout(prazo);
   }
   // A Live recebida é identificada pelo fluxo de origem, nunca pela ordem.
   const recebidaLive = chegadas.get(fluxoLive.id);

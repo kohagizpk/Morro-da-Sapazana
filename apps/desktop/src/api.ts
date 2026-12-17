@@ -16,16 +16,19 @@ import {
   FORMATO_USERNAME_CANONICO,
   FORMATO_UUID,
   limparNomeDeExibicao,
+  limparNomeDoServidor,
   problemaNaBio,
   problemaNoNomeDeExibicao,
+  problemaNoNomeDoServidor,
   type Credenciais,
   type Perfil,
+  type Servidor,
   type Usuario,
 } from "@sapazana/shared";
 
 // Credenciais, dados da conta (o id é interno: nunca vai para a tela) e
 // perfil têm o mesmo formato no servidor e no app.
-export type { Credenciais, Perfil, Usuario };
+export type { Credenciais, Perfil, Servidor, Usuario };
 
 export const BASE_API = "http://127.0.0.1:3000";
 export const PRAZO_MS = 10_000;
@@ -56,6 +59,8 @@ export type Resultado = { ok: true; username: string } | { ok: false; falha: Fal
 export type ResultadoLogin = { ok: true; sessao: SessaoDoLogin } | { ok: false; falha: Falha };
 export type ResultadoConta = { ok: true; usuario: Usuario } | { ok: false; falha: Falha };
 export type ResultadoPerfil = { ok: true; perfil: Perfil } | { ok: false; falha: Falha };
+export type ResultadoServidores = { ok: true; servidores: Servidor[] } | { ok: false; falha: Falha };
+export type ResultadoServidor = { ok: true; servidor: Servidor } | { ok: false; falha: Falha };
 
 // Só os campos que mudaram. Nunca vai vazio nem com o id da conta.
 export type AlteracaoPerfil = Partial<Perfil>;
@@ -129,6 +134,32 @@ export function alterarPerfil(token: string, campos: AlteracaoPerfil, opcoes: Op
   });
 }
 
+// GET /servers (1.2.1): só as comunidades da conta, na ordem que a API devolve.
+export function listarServidores(token: string, opcoes: Opcoes = {}): Promise<ResultadoServidores> {
+  return requisitar({ metodo: "GET", caminho: "/servers", token }, opcoes, (status, corpo) => {
+    if (status === 200) {
+      const lista = ehObjeto(corpo) && Array.isArray(corpo.servers) ? corpo.servers.map(servidorValido) : null;
+      if (lista === null || lista.some((servidor) => servidor === null)) return INESPERADA;
+      return { ok: true, servidores: lista as Servidor[] };
+    }
+    if (status === 401) return { ok: false, falha: { tipo: "sessao-invalida" } };
+    return null;
+  });
+}
+
+// POST /servers: envia somente { name }. Não repete sozinho: quem chama decide
+// o que fazer quando a resposta se perde (ver sessao.ts).
+export function criarServidor(token: string, nome: string, opcoes: Opcoes = {}): Promise<ResultadoServidor> {
+  return requisitar({ metodo: "POST", caminho: "/servers", token, nome }, opcoes, (status, corpo) => {
+    if (status === 201) {
+      const servidor = ehObjeto(corpo) ? servidorValido(corpo.server) : null;
+      return servidor === null ? INESPERADA : { ok: true, servidor };
+    }
+    if (status === 401) return { ok: false, falha: { tipo: "sessao-invalida" } };
+    return null;
+  });
+}
+
 function tratarPerfil(status: number, corpo: unknown): ResultadoPerfil | null {
   if (status === 200) {
     const perfil = ehObjeto(corpo) ? perfilValido(corpo.profile) : null;
@@ -147,7 +178,8 @@ export function lerRetryAfter(valor: string | null): number | null {
 
 type Pedido =
   | { metodo: "POST"; caminho: "/auth/register" | "/auth/login"; credenciais: Credenciais }
-  | { metodo: "GET"; caminho: "/auth/me" | "/auth/me/profile"; token: string }
+  | { metodo: "POST"; caminho: "/servers"; token: string; nome: string }
+  | { metodo: "GET"; caminho: "/auth/me" | "/auth/me/profile" | "/servers"; token: string }
   | { metodo: "PATCH"; caminho: "/auth/me/profile"; token: string; campos: AlteracaoPerfil };
 
 type Falhou = { ok: false; falha: Falha };
@@ -200,6 +232,13 @@ async function requisitar<R extends { ok: boolean }>(
 function montarCorpo(pedido: Pedido): { headers: Record<string, string>; body?: string } {
   switch (pedido.metodo) {
     case "POST":
+      if (pedido.caminho === "/servers") {
+        // Só o nome, sem espaços externos (a API confere de novo).
+        return {
+          headers: { Authorization: `Bearer ${pedido.token}`, "Content-Type": "application/json" },
+          body: JSON.stringify({ name: limparNomeDoServidor(pedido.nome) }),
+        };
+      }
       return {
         headers: { "Content-Type": "application/json" },
         // Só os dois campos que a API aceita. A senha vai exatamente como digitada.
@@ -268,6 +307,19 @@ function dataValida(valor: unknown): valor is string {
   const data = new Date(valor);
   // Recusa datas impossíveis (ex.: 31 de fevereiro), que o Date "corrigiria".
   return !Number.isNaN(data.getTime()) && data.toISOString().slice(0, 19) === valor.slice(0, 19);
+}
+
+// { id, name, createdAt, isOwner }: mesmas regras do nome de exibição e a
+// data ISO real. Campos a mais não são copiados.
+function servidorValido(valor: unknown): Servidor | null {
+  if (!ehObjeto(valor)) return null;
+  const { id, name, createdAt, isOwner } = valor;
+  if (typeof id !== "string" || !FORMATO_UUID.test(id)) return null;
+  if (typeof name !== "string" || problemaNoNomeDoServidor(name) !== null) return null;
+  if (limparNomeDoServidor(name) !== name) return null;
+  if (!dataValida(createdAt)) return null;
+  if (typeof isOwner !== "boolean") return null;
+  return { id, name, createdAt, isOwner };
 }
 
 // Confere o formato completo da resposta do login. O token é guardado só no

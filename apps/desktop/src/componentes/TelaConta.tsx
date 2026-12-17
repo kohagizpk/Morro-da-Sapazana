@@ -13,30 +13,24 @@ import {
 } from "../mensagens";
 import type { EstadoPerfil, EstadoSessao, ResultadoSalvar } from "../sessao";
 import { atualizarRascunho } from "../validacao";
-import type { Tema } from "../tema";
 import EdicaoPerfil, { type Edicao } from "./EdicaoPerfil";
-import SeletorTema from "./SeletorTema";
 
 interface Props {
   // Qualquer estado com sessão (nunca "fora": aí o App mostra o login).
   sessao: Exclude<EstadoSessao, { fase: "fora" }>;
   perfil: EstadoPerfil;
-  tema: Tema;
-  aoMudarTema: (tema: Tema) => void;
   aoTentarNovamente: () => void;
   aoCarregarPerfil: () => void;
   aoSalvarPerfil: (campos: AlteracaoPerfil) => Promise<ResultadoSalvar>;
   aoSair: () => void;
 }
 
-// Tela "Minha conta". Mostra só o que o servidor confirmou: @ e data em
-// GET /auth/me, nome de exibição e bio em GET /auth/me/profile (1.1d.2). O id
-// interno e o token nunca aparecem.
+// Conteúdo de "Minha conta" dentro da tela principal (1.2.2). Mostra só o que
+// o servidor confirmou: @ e data em GET /auth/me, nome de exibição e bio em
+// GET /auth/me/profile (1.1d.2). O id interno e o token nunca aparecem.
 export default function TelaConta({
   sessao,
   perfil,
-  tema,
-  aoMudarTema,
   aoTentarNovamente,
   aoCarregarPerfil,
   aoSalvarPerfil,
@@ -85,14 +79,7 @@ export default function TelaConta({
   }, [sessao.fase]);
 
   return (
-    <div className="tela-conta">
-      <header className="tela-conta__topo">
-        <Marca />
-        <SeletorTema tema={tema} aoMudar={aoMudarTema} />
-      </header>
-
-      <main className="tela-conta__conteudo">
-        <section className="tela-conta__coluna" aria-labelledby="titulo-conta">
+    <section className="tela-conta__coluna" aria-labelledby="titulo-conta">
           <h1 id="titulo-conta" ref={titulo} className="tela-conta__titulo" tabIndex={-1}>
             Minha conta
           </h1>
@@ -136,23 +123,7 @@ export default function TelaConta({
               </RodapeConta>
             </div>
           )}
-        </section>
-      </main>
-    </div>
-  );
-}
-
-// Nome do app em duas linhas, como no painel de arte, em tamanho pequeno.
-function Marca() {
-  return (
-    <p className="marca" role="img" aria-label="Morro da Sapazana">
-      <span className="marca__linha" aria-hidden="true">
-        Morro da
-      </span>
-      <span className="marca__linha marca__linha--destaque" aria-hidden="true">
-        Sapazana
-      </span>
-    </p>
+    </section>
   );
 }
 

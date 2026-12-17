@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useState, useSyncExternalStore } from "react";
-import { alterarPerfil, consultarConta, consultarPerfil } from "./api";
+import { alterarPerfil, consultarConta, consultarPerfil, criarServidor, listarServidores } from "./api";
 import FormularioCredenciais, { TELAS, type Aviso, type Modo } from "./componentes/FormularioCredenciais";
-import TelaConta from "./componentes/TelaConta";
+import TelaServidores from "./componentes/TelaServidores";
 import TelaEntrada from "./componentes/TelaEntrada";
 import { avisoDeFim } from "./mensagens";
 import { GerenciadorSessao } from "./sessao";
@@ -41,6 +41,8 @@ export default function App() {
         consultar: (token, { sinal }) => consultarConta(token, { sinal }),
         consultarPerfil: (token, { sinal }) => consultarPerfil(token, { sinal }),
         alterarPerfil: (token, campos, { sinal }) => alterarPerfil(token, campos, { sinal }),
+        listarServidores: (token, { sinal }) => listarServidores(token, { sinal }),
+        criarServidor: (token, nome, { sinal }) => criarServidor(token, nome, { sinal }),
         aoEncerrar: (motivo) =>
           setEntrada((atual) => ({
             modo: "login",
@@ -52,6 +54,7 @@ export default function App() {
   );
   const sessao = useSyncExternalStore(gerenciador.assinar, gerenciador.estado);
   const perfil = useSyncExternalStore(gerenciador.assinar, gerenciador.perfil);
+  const servidores = useSyncExternalStore(gerenciador.assinar, gerenciador.servidores);
   // Diagnóstico de mídia aberto? A cada retorno, o foco volta ao atalho.
   const [diagnostico, setDiagnostico] = useState({ aberto: false, retornos: 0 });
   const { modo } = entrada;
@@ -104,14 +107,17 @@ export default function App() {
 
   if (sessao.fase !== "fora") {
     return (
-      <TelaConta
+      <TelaServidores
         sessao={sessao}
         perfil={perfil}
+        servidores={servidores}
         tema={tema}
         aoMudarTema={mudarTema}
         aoTentarNovamente={() => gerenciador.tentarNovamente()}
         aoCarregarPerfil={() => gerenciador.carregarPerfil()}
         aoSalvarPerfil={(campos) => gerenciador.salvarPerfil(campos)}
+        aoCarregarServidores={() => gerenciador.carregarServidores()}
+        aoCriarServidor={(nome) => gerenciador.criarServidor(nome)}
         aoSair={() => gerenciador.sair()}
       />
     );

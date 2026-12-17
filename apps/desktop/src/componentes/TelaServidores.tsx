@@ -1,0 +1,528 @@
+import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { CircleAlert, Crown, Hash, LoaderCircle, LogOut, Plus, RotateCw, Users, Volume2 } from "lucide-react";
+import { NOME_SERVIDOR_MAXIMO } from "@sapazana/shared";
+import type { AlteracaoPerfil, Servidor } from "../api";
+import { formatarDataDaConta, inicialDoNome } from "../mensagens";
+import type { EstadoPerfil, EstadoServidores, EstadoSessao, ResultadoCriarServidor, ResultadoSalvar } from "../sessao";
+import {
+  contarCaracteres,
+  corDoServidor,
+  inicialDoServidor,
+  nomesRepetidos,
+  posicaoEntreHomonimos,
+  problemaDoNomeDoServidor,
+} from "../servidores";
+import type { Tema } from "../tema";
+import SeletorTema from "./SeletorTema";
+import TelaConta from "./TelaConta";
+
+interface Props {
+  // Qualquer estado com sessão (nunca "fora": aí o App mostra o login).
+  sessao: Exclude<EstadoSessao, { fase: "fora" }>;
+  perfil: EstadoPerfil;
+  servidores: EstadoServidores;
+  tema: Tema;
+  aoMudarTema: (tema: Tema) => void;
+  aoTentarNovamente: () => void;
+  aoCarregarPerfil: () => void;
+  aoSalvarPerfil: (campos: AlteracaoPerfil) => Promise<ResultadoSalvar>;
+  aoCarregarServidores: () => void;
+  aoCriarServidor: (nome: string) => Promise<ResultadoCriarServidor>;
+  aoSair: () => void;
+}
+
+type Visao = "servidores" | "conta";
+
+// Tela principal depois da confirmação da sessão: faixa de servidores à
+// esquerda, coluna de canais e Minha conta no rodapé, e a área de conteúdo.
+// A seleção, o formulário e a visão ficam só nesta tela (memória).
+export default function TelaServidores({
+  sessao,
+  perfil,
+  servidores,
+  tema,
+  aoMudarTema,
+  aoTentarNovamente,
+  aoCarregarPerfil,
+  aoSalvarPerfil,
+  aoCarregarServidores,
+  aoCriarServidor,
+  aoSair,
+}: Props) {
+  const usuario = sessao.fase === "ativa" || sessao.fase === "verificando" ? sessao.usuario : null;
+  const [visao, setVisao] = useState<Visao>("servidores");
+  const [selecionado, setSelecionado] = useState<string | null>(null);
+  const [criando, setCriando] = useState(false);
+  // Depois de um envio sem resposta, o próximo envio só com a lista atualizada.
+  const [confirmar, setConfirmar] = useState(false);
+  const [atualizando, setAtualizando] = useState(false);
+  const [enviando, setEnviando] = useState(false);
+  const [anuncio, setAnuncio] = useState("");
+  // Elemento que abriu o formulário: é ele que recebe o foco ao cancelar.
+  const acionador = useRef<HTMLElement | null>(null);
+  const titulo = useRef<HTMLHeadingElement>(null);
+  const botaoCriar = useRef<HTMLButtonElement>(null);
+
+  const lista = usuario !== null && servidores.fase === "pronto" ? servidores.servidores : [];
+  const ativo = lista.find((servidor) => servidor.id === selecionado) ?? lista[0] ?? null;
+
+  // Quando chega uma resposta nova da lista depois de um envio incerto, libera
+  // o envio. Só reage à troca do estado (não ao clique), por isso não depende de "atualizando".
+  useEffect(() => {
+    if (!atualizando) return;
+    // Só uma lista confirmada libera o envio; se a leitura falhar, continua bloqueado.
+    if (servidores.fase === "pronto") {
+      setAtualizando(false);
+      setConfirmar(false);
+      setAnuncio("");
+    } else if (servidores.fase === "falha") {
+      setAtualizando(false);
+    }
+  }, [servidores]);
+
+  function abrirCriacao(gatilho: HTMLElement) {
+    if (usuario === null || enviando) return;
+    acionador.current = gatilho;
+    setVisao("servidores");
+    setCriando(true);
+    setAnuncio("");
+  }
+
+  function fecharCriacao(aviso: string) {
+    setCriando(false);
+    // Cancelar fecha a tela, mas não desfaz um POST que pode ter sido aceito.
+    setAnuncio(confirmar ? "Criação sem confirmação. Atualize a lista antes de tentar de novo." : aviso);
+    const destino = acionador.current;
+    // Se o acionador sumiu, o foco vai para o botão + da faixa.
+    requestAnimationFrame(() => (destino?.isConnected ? destino : botaoCriar.current)?.focus());
+  }
+
+  function escolherServidor(servidor: Servidor) {
+    acionador.current = null;
+    setVisao("servidores");
+    setCriando(false);
+    setSelecionado(servidor.id);
+    setAnuncio("");
+  }
+
+  function abrirConta() {
+    acionador.current = null;
+    setCriando(false);
+    setVisao("conta");
+    setAnuncio("");
+  }
+
+  async function enviarCriacao(nome: string) {
+    setEnviando(true);
+    try {
+      const resultado = await aoCriarServidor(nome);
+      if (resultado.tipo === "incerto") setConfirmar(true);
+      return resultado;
+    } finally {
+      setEnviando(false);
+    }
+  }
+
+  function criadoComSucesso(servidor: Servidor) {
+    // Não force a navegação de volta se a pessoa saiu durante o envio.
+    if (!acionador.current) return;
+    setSelecionado(servidor.id);
+    setCriando(false);
+    setConfirmar(false);
+    setAnuncio(`Servidor ${servidor.name} criado.`);
+    requestAnimationFrame(() => {
+      // O servidor novo pode ficar fora da área visível da faixa.
+      document.querySelector(".servidores__icone--ativo")?.scrollIntoView({ block: "nearest" });
+      titulo.current?.focus();
+    });
+  }
+
+  function atualizarLista() {
+    setAtualizando(true);
+    aoCarregarServidores();
+  }
+
+  const mostrarConta = visao === "conta" || usuario === null;
+  const tituloDaArea = criando || !ativo ? "Meus servidores" : "Visão geral";
+  const repetidos = nomesRepetidos(lista);
+
+  return (
+    <div className="servidores">
+      <nav className="servidores__faixa" aria-label="Servidores">
+        <ul className="servidores__lista-faixa">
+          {lista.map((servidor) => (
+            <li key={servidor.id}>
+              <BotaoServidorFaixa
+                servidor={servidor}
+                ativo={!mostrarConta && servidor.id === ativo?.id}
+                posicao={repetidos.has(servidor.name) ? posicaoEntreHomonimos(lista, servidor) : null}
+                aoEscolher={() => escolherServidor(servidor)}
+              />
+            </li>
+          ))}
+        </ul>
+        <button
+          ref={botaoCriar}
+          disabled={usuario === null || enviando}
+          type="button"
+          className="servidores__criar"
+          aria-label="Criar servidor"
+          title="Criar servidor"
+          onClick={(evento) => abrirCriacao(evento.currentTarget)}
+        >
+          <Plus aria-hidden="true" focusable="false" size={20} strokeWidth={2} />
+        </button>
+        <div className="servidores__faixa-rodape">
+          {usuario !== null && (
+            <button
+              type="button"
+              className="servidores__conta-faixa"
+              aria-label="Minha conta"
+              aria-current={mostrarConta ? "page" : undefined}
+              title="Minha conta"
+              onClick={abrirConta}
+            >
+              <span className="servidores__avatar" aria-hidden="true">
+                {inicialDoNome(usuario.username)}
+              </span>
+            </button>
+          )}
+          <button type="button" className="servidores__sair" aria-label="Sair da conta" title="Sair da conta" onClick={aoSair}>
+            <LogOut aria-hidden="true" focusable="false" size={20} strokeWidth={2} />
+          </button>
+        </div>
+      </nav>
+
+      <aside className="servidores__secundaria" aria-label="Canais do servidor">
+        <p className="servidores__cabeca" title={ativo?.name}>
+          {ativo?.name ?? "Morro da Sapazana"}
+        </p>
+        <div className="servidores__painel-canais">
+          {ativo && <Canais />}
+        </div>
+        {usuario !== null && (
+          <button type="button" className="servidores__conta" title="Minha conta"
+            aria-label={`Minha conta, ${perfil.fase === "pronto" ? perfil.perfil.displayName + ", " : ""}@${usuario.username}`}
+            onClick={abrirConta} aria-current={mostrarConta ? "page" : undefined}>
+            <span className="servidores__avatar" aria-hidden="true">
+              {inicialDoNome(usuario.username)}
+            </span>
+            <span className="servidores__conta-texto">
+              <span className="servidores__conta-titulo">{perfil.fase === "pronto" ? perfil.perfil.displayName : "Minha conta"}</span>
+              <span className="servidores__conta-arroba">@{usuario.username}</span>
+            </span>
+          </button>
+        )}
+      </aside>
+
+      <section className="servidores__area" aria-labelledby={mostrarConta ? "titulo-conta" : "titulo-area"}>
+        <header className="servidores__topo">
+          {/* Em "Minha conta" o título vem da própria tela da conta. */}
+          {!mostrarConta && (
+            <h1 id="titulo-area" ref={titulo} className="servidores__titulo" tabIndex={-1}>
+              {tituloDaArea}
+            </h1>
+          )}
+          <SeletorTema tema={tema} aoMudar={aoMudarTema} />
+        </header>
+
+        <p role="status" className="servidores__anuncio">
+          {anuncio}
+        </p>
+
+        {mostrarConta ? (
+          <div className="servidores__conteudo">
+            <TelaConta
+              sessao={sessao}
+              perfil={perfil}
+              aoTentarNovamente={aoTentarNovamente}
+              aoCarregarPerfil={aoCarregarPerfil}
+              aoSalvarPerfil={aoSalvarPerfil}
+              aoSair={aoSair}
+            />
+          </div>
+        ) : criando ? (
+          <FormularioServidor
+            enviando={enviando}
+            confirmar={confirmar}
+            atualizando={atualizando}
+            listaFalhou={servidores.fase === "falha"}
+            aoCriar={enviarCriacao}
+            aoCriado={criadoComSucesso}
+            aoCancelar={() => fecharCriacao("Criação cancelada.")}
+            aoAtualizar={atualizarLista}
+          />
+        ) : (
+          <div className="servidores__conteudo">
+            <ConteudoServidores
+              servidores={servidores}
+              ativo={ativo}
+              temServidores={lista.length > 0}
+              aoCarregar={confirmar ? atualizarLista : aoCarregarServidores}
+              aoCriar={(evento) => abrirCriacao(evento.currentTarget)}
+            />
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}
+
+// Enquanto a API de canais não existe, a navegação mostra as duas seções vazias.
+function Canais() {
+  return (
+    <div className="servidores__canais">
+      <section>
+        <h2>Canais de texto</h2>
+        <p><Hash size={17} aria-hidden="true" />Sem canais de texto</p>
+      </section>
+      <section>
+        <h2>Canais de voz</h2>
+        <p><Volume2 size={17} aria-hidden="true" />Sem canais de voz</p>
+      </section>
+    </div>
+  );
+}
+
+function BotaoServidorFaixa({
+  servidor,
+  ativo,
+  posicao,
+  aoEscolher,
+}: {
+  servidor: Servidor;
+  ativo: boolean;
+  posicao: { posicao: number; total: number } | null;
+  aoEscolher: () => void;
+}) {
+  // Homônimos ganham a posição na lista no nome acessível, já que o ID não aparece.
+  const papel = servidor.isOwner ? "dono" : "membro";
+  const nomeAcessivel = posicao === null ? `${servidor.name}, ${papel}` : `${servidor.name}, ${posicao.posicao} de ${posicao.total} com este nome, ${papel}`;
+  return (
+    <button
+      type="button"
+      className={ativo ? "servidores__icone servidores__icone--ativo" : "servidores__icone"}
+      aria-label={nomeAcessivel}
+      aria-current={ativo ? "true" : undefined}
+      title={nomeAcessivel}
+      onClick={aoEscolher}
+    >
+      <span className="servidores__inicial" style={{ backgroundColor: corDoServidor(servidor.id) }} aria-hidden="true">
+        {inicialDoServidor(servidor.name)}
+      </span>
+    </button>
+  );
+}
+
+// Carregando, falha com nova tentativa, lista vazia ou nenhum servidor escolhido.
+// Só mostra o que o servidor confirmou.
+function ConteudoServidores({
+  servidores,
+  ativo,
+  temServidores,
+  aoCarregar,
+  aoCriar,
+}: {
+  servidores: EstadoServidores;
+  ativo: Servidor | null;
+  temServidores: boolean;
+  aoCarregar: () => void;
+  aoCriar: (evento: { currentTarget: HTMLElement }) => void;
+}) {
+  if (servidores.fase === "carregando" || servidores.fase === "vazio") {
+    return (
+      <p role="status" className="painel-sessao__status">
+        <LoaderCircle className="painel-sessao__girando" aria-hidden="true" focusable="false" size={17} strokeWidth={2} />
+        Carregando seus servidores…
+      </p>
+    );
+  }
+  if (servidores.fase === "falha") {
+    return (
+      <div className="servidores__vazio">
+        <p role="alert" className="painel-sessao__alerta">
+          <CircleAlert aria-hidden="true" focusable="false" size={17} strokeWidth={2} />
+          Não foi possível carregar seus servidores.
+        </p>
+        <button type="button" className="botao-conta botao-conta--principal" onClick={aoCarregar}>
+          <RotateCw aria-hidden="true" focusable="false" size={16} strokeWidth={2} />
+          Tentar novamente
+        </button>
+      </div>
+    );
+  }
+  if (!temServidores) {
+    return (
+      <div className="servidores__vazio">
+        <p>Você ainda não participa de nenhum servidor</p>
+        <button type="button" className="botao-conta botao-conta--principal" onClick={(evento) => aoCriar(evento)}>
+          <Plus aria-hidden="true" focusable="false" size={16} strokeWidth={2} />
+          Criar servidor
+        </button>
+      </div>
+    );
+  }
+  if (ativo === null) {
+    return <p className="servidores__dica">Escolha um servidor na lista.</p>;
+  }
+  return (
+    <article className="servidores__detalhe" aria-label={`Servidor ${ativo.name}`}>
+      <div className="servidores__detalhe-nome">
+        <span className="servidores__inicial servidores__inicial--grande" style={{ backgroundColor: corDoServidor(ativo.id) }} aria-hidden="true">
+          {inicialDoServidor(ativo.name)}
+        </span>
+        <div>
+          <h2 className="servidores__detalhe-titulo">{ativo.name}</h2>
+          <p className="servidores__detalhe-papel">
+            {ativo.isOwner ? <Crown aria-hidden="true" focusable="false" size={16} strokeWidth={2} /> : <Users aria-hidden="true" focusable="false" size={16} strokeWidth={2} />}
+            {ativo.isOwner ? "Você é o dono" : "Você é membro"}
+          </p>
+        </div>
+      </div>
+      <p className="servidores__criado">
+        Criado em <time dateTime={ativo.createdAt}>{formatarDataDaConta(ativo.createdAt)}</time>
+      </p>
+      <Canais />
+    </article>
+  );
+}
+
+// Formulário de criação. Enter envia, Escape cancela antes do envio. Um envio
+// sem resposta libera o próximo só depois de atualizar a lista.
+function FormularioServidor({
+  enviando,
+  confirmar,
+  atualizando,
+  listaFalhou,
+  aoCriar,
+  aoCriado,
+  aoCancelar,
+  aoAtualizar,
+}: {
+  enviando: boolean;
+  confirmar: boolean;
+  atualizando: boolean;
+  listaFalhou: boolean;
+  aoCriar: (nome: string) => Promise<ResultadoCriarServidor>;
+  aoCriado: (servidor: Servidor) => void;
+  aoCancelar: () => void;
+  aoAtualizar: () => void;
+}) {
+  const [nome, setNome] = useState("");
+  const [erro, setErro] = useState<string | null>(null);
+  const [recusado, setRecusado] = useState(false);
+  const alerta = confirmar
+    ? "Não foi possível confirmar se o servidor foi criado. Atualize a lista antes de tentar de novo."
+    : recusado ? "O servidor não aceitou este nome. Confira o texto e tente de novo." : null;
+  // Guarda síncrona contra clique duplo, antes de o estado mudar.
+  const enviandoRef = useRef(false);
+  const campo = useRef<HTMLInputElement>(null);
+  const contador = contarCaracteres(nome);
+
+  const botaoAtualizar = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (confirmar) botaoAtualizar.current?.focus();
+    else campo.current?.focus();
+  }, [confirmar, atualizando]);
+
+  async function enviar(evento: FormEvent<HTMLFormElement>) {
+    evento.preventDefault();
+    if (enviandoRef.current || confirmar) return;
+    const problema = problemaDoNomeDoServidor(nome);
+    if (problema !== null) {
+      setErro(problema);
+      campo.current?.focus();
+      return;
+    }
+    enviandoRef.current = true;
+    setErro(null);
+    setRecusado(false);
+    const resultado = await aoCriar(nome);
+    enviandoRef.current = false;
+    switch (resultado.tipo) {
+      case "criado":
+        aoCriado(resultado.servidor);
+        return;
+      case "encerrada":
+        // Saiu da conta ou o prazo acabou: a tela de login assume.
+        return;
+      case "ocupado":
+        return;
+      case "recusado":
+        setRecusado(true);
+        return;
+      case "incerto":
+        return;
+    }
+  }
+
+  function aoTecla(evento: KeyboardEvent<HTMLFormElement>) {
+    if (evento.key === "Escape" && !enviandoRef.current) {
+      evento.preventDefault();
+      aoCancelar();
+    }
+  }
+
+  const bloqueado = enviando || confirmar;
+
+  return (
+    <form className="servidores__formulario" onSubmit={enviar} onKeyDown={aoTecla} noValidate>
+      <h2 className="servidores__formulario-titulo">Criar servidor</h2>
+      <label className="servidores__rotulo" htmlFor="nome-servidor">
+        Nome do servidor
+      </label>
+      <input
+        ref={campo}
+        id="nome-servidor"
+        className="servidores__campo"
+        type="text"
+        autoComplete="off"
+        spellCheck={false}
+        value={nome}
+        disabled={bloqueado}
+        aria-invalid={erro !== null}
+        aria-describedby={erro !== null ? "erro-nome-servidor contador-nome-servidor" : "contador-nome-servidor"}
+        onChange={(evento) => {
+          setRecusado(false);
+          setNome(evento.target.value);
+          if (erro !== null) setErro(null);
+        }}
+      />
+      <p id="contador-nome-servidor" className={contador > NOME_SERVIDOR_MAXIMO ? "servidores__contador servidores__contador--excesso" : "servidores__contador"}>
+        {contador} de {NOME_SERVIDOR_MAXIMO}
+      </p>
+      {erro !== null && (
+        <p id="erro-nome-servidor" className="servidores__erro" role="alert">
+          <CircleAlert aria-hidden="true" size={17} />
+          {erro}
+        </p>
+      )}
+      <p role="alert" className="painel-sessao__alerta">
+        {alerta !== null && (
+          <>
+            <CircleAlert aria-hidden="true" focusable="false" size={17} strokeWidth={2} />
+            {alerta}
+          </>
+        )}
+      </p>
+      {confirmar && listaFalhou && !atualizando && (
+        <p className="servidores__erro" role="alert"><CircleAlert aria-hidden="true" size={17} />Não foi possível atualizar a lista. Confira a conexão e tente de novo.</p>
+      )}
+      <div className="servidores__acoes">
+        {confirmar ? (
+          <button type="button" className="botao-conta botao-conta--principal" ref={botaoAtualizar} onClick={aoAtualizar} disabled={atualizando}>
+            <RotateCw aria-hidden="true" focusable="false" size={16} strokeWidth={2} />
+            {atualizando ? "Atualizando lista…" : "Atualizar lista"}
+          </button>
+        ) : (
+          <button type="submit" className="botao-conta botao-conta--principal" disabled={bloqueado}>
+            {enviando ? "Criando…" : "Criar"}
+          </button>
+        )}
+        <button type="button" className="botao-conta" onClick={aoCancelar} disabled={enviando}>
+          Cancelar
+        </button>
+      </div>
+    </form>
+  );
+}

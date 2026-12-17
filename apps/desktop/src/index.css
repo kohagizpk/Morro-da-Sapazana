@@ -1029,3 +1029,468 @@ body {
     transition: none !important;
   }
 }
+
+/* ── Meus servidores (1.2.2) ───────────────────────────────────────────── */
+/* Faixa de 74 px, coluna de canais de 206 px e área de conteúdo. Em largura
+   pequena a coluna de canais some, mas Minha conta e Sair continuam na faixa. */
+.servidores {
+  display: grid;
+  grid-template-columns: 74px 206px minmax(0, 1fr);
+  height: 100%;
+  background: var(--fundo);
+  transition: background-color var(--duracao) ease;
+}
+
+.servidores__faixa {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  min-height: 0;
+  padding: 14px 0;
+  background: var(--seletor-fundo);
+  border-right: 1px solid var(--linha);
+}
+
+.servidores__lista-faixa {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  min-height: 0;
+  width: 100%;
+  margin: 0;
+  padding: 2px 0;
+  overflow-y: auto;
+  /* Rola com a roda e com Tab, sem a barra roubar a largura dos ícones. */
+  scrollbar-width: none;
+  list-style: none;
+}
+
+.servidores__icone,
+.servidores__criar,
+.servidores__conta-faixa,
+.servidores__sair {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 46px;
+  height: 46px;
+  padding: 0;
+  border: 0;
+  border-radius: 14px;
+  background: transparent;
+  color: var(--seletor-inativo);
+  cursor: pointer;
+  transition:
+    background-color var(--duracao) ease,
+    border-radius var(--duracao) ease;
+}
+
+.servidores__icone {
+  position: relative;
+  border-radius: 50%;
+}
+
+/* Marcador roxo à esquerda do servidor selecionado. */
+.servidores__icone--ativo::before {
+  content: "";
+  position: absolute;
+  left: -14px;
+  top: 10px;
+  bottom: 10px;
+  width: 4px;
+  border-radius: 0 4px 4px 0;
+  background: var(--acao);
+}
+
+.servidores__inicial {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 46px;
+  height: 46px;
+  border-radius: 14px;
+  color: #ffffff;
+  font-size: 17px;
+  font-weight: 700;
+}
+
+.servidores__inicial--grande {
+  width: 56px;
+  height: 56px;
+  border-radius: 16px;
+  font-size: 22px;
+}
+
+.servidores__criar,
+.servidores__sair,
+.servidores__conta-faixa {
+  border: 1px dashed var(--linha);
+}
+
+.servidores__sair {
+  border: 0;
+}
+
+.servidores__criar:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.servidores__criar:enabled:hover,
+.servidores__sair:hover,
+.servidores__conta-faixa:hover,
+.servidores__icone:hover {
+  background: var(--botao-conta-hover);
+  color: var(--texto);
+}
+
+.servidores__icone .servidores__inicial {
+  border-radius: 50%;
+}
+
+.servidores__icone:focus-visible,
+.servidores__criar:focus-visible,
+.servidores__sair:focus-visible,
+.servidores__conta-faixa:focus-visible,
+.servidores__conta:focus-visible,
+.servidores__area button:focus-visible,
+.servidores__area input:focus-visible {
+  outline: 2px solid var(--destaque);
+  outline-offset: 2px;
+}
+
+.servidores__faixa-rodape {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  flex: none;
+}
+
+/* Minha conta e Sair estão na coluna de canais em largura normal; a faixa só
+   mostra o Sair. Em largura pequena, a faixa passa a mostrar Minha conta. */
+.servidores__conta-faixa {
+  display: none;
+}
+
+.servidores__avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  background: var(--avatar);
+  color: var(--avatar-texto);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.servidores__secundaria {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--fundo);
+  border-right: 1px solid var(--linha);
+}
+
+.servidores__cabeca {
+  flex: none;
+  height: 74px;
+  line-height: 74px;
+  border-bottom: 1px solid var(--linha);
+  margin: 0;
+  padding: 0 16px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--texto);
+}
+
+.servidores__painel-canais {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 22px 16px;
+}
+
+.servidores__canais {
+  display: grid;
+  gap: 26px;
+  color: var(--texto-suave);
+}
+
+.servidores__canais h2 {
+  margin: 0;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.servidores__canais p {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 12px 0 0;
+  font-size: 13px;
+}
+
+.servidores__detalhe .servidores__canais {
+  display: none;
+}
+
+.servidores__conta {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  padding: 12px 14px;
+  border: 0;
+  border-top: 1px solid var(--linha);
+  background: transparent;
+  color: var(--texto);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.servidores__conta:hover {
+  background: var(--botao-conta-hover);
+}
+
+.servidores__conta[aria-current="page"] {
+  background: rgba(115, 55, 225, 0.2);
+}
+
+.servidores__conta-texto {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.servidores__conta-titulo {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.servidores__conta-arroba {
+  overflow: hidden;
+  color: var(--texto-suave);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.servidores__area {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.servidores__topo {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  height: 74px;
+  padding: 0 32px;
+  border-bottom: 1px solid var(--linha);
+}
+
+.servidores__titulo {
+  margin: 0;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.servidores__titulo:focus {
+  outline: none;
+}
+
+.servidores__anuncio:empty {
+  display: none;
+}
+
+.servidores__anuncio {
+  margin: 0;
+  padding: 8px 32px 0;
+  color: var(--texto-suave);
+  font-size: 13px;
+}
+
+.servidores__conteudo {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 24px 32px 48px;
+}
+
+/* Dentro da área, a coluna de Minha conta começa mais perto do topo. */
+.servidores__conteudo .tela-conta__coluna {
+  padding-top: 8px;
+}
+
+.servidores__vazio {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 14px;
+  max-width: 420px;
+  padding-top: 32px;
+  color: var(--texto);
+}
+
+.servidores__vazio p {
+  margin: 0;
+}
+
+.servidores__dica,
+.servidores__criado {
+  margin: 0;
+  color: var(--texto-suave);
+}
+
+.servidores__detalhe-nome {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.servidores__detalhe-titulo {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  overflow-wrap: anywhere;
+}
+
+.servidores__detalhe-papel {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 6px 0 0;
+  color: var(--texto-suave);
+  font-size: 14px;
+}
+
+.servidores__criado {
+  margin-top: 18px;
+}
+
+.servidores__formulario {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  max-width: 420px;
+  padding: 24px 0 0;
+}
+
+.servidores__formulario-titulo {
+  margin: 0 0 6px;
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.servidores__rotulo {
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.servidores__campo {
+  height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--campo-borda);
+  border-radius: 8px;
+  background: var(--campo-fundo);
+  color: var(--texto);
+  font: inherit;
+  font-size: 15px;
+}
+
+.servidores__campo[aria-invalid="true"] {
+  border-color: var(--erro-campo);
+}
+
+.servidores__contador {
+  margin: 0;
+  color: var(--campo-dica);
+  font-size: 12px;
+  text-align: right;
+}
+
+.servidores__contador--excesso,
+.servidores__erro {
+  color: var(--erro-campo);
+}
+
+.servidores__erro svg {
+  flex-shrink: 0;
+}
+
+.servidores__erro {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-size: 14px;
+}
+
+.servidores__acoes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 8px;
+}
+
+@media (max-width: 760px) {
+  .servidores {
+    grid-template-columns: 74px minmax(0, 1fr);
+  }
+
+  .servidores__detalhe .servidores__canais {
+    display: grid;
+    margin-top: 24px;
+  }
+
+  .servidores__secundaria {
+    display: none;
+  }
+
+  .servidores__conta-faixa {
+    display: inline-flex;
+  }
+
+  .servidores__topo,
+  .servidores__conteudo {
+    padding-left: 20px;
+    padding-right: 20px;
+  }
+}
+
+@media (max-width: 480px) {
+  .servidores__topo {
+    height: auto;
+    flex-wrap: wrap;
+    padding-top: 12px;
+    padding-bottom: 12px;
+  }
+}

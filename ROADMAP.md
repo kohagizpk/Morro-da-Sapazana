@@ -40,7 +40,7 @@ O MVP deve permitir conversar com amigos e compartilhar a tela com áudio sem re
   - [x] **1.1d.2** [Editar perfil, salvar, cancelar e reabrir a conta](docs/TESTE_1_1D_2.md). Validação no Windows pendente.
 - [ ] **1.2** Criar e entrar em servidores por convite.
   - [x] **1.2.1** [Criar e listar servidores da conta pela API](docs/TESTE_1_2_1.md). Registrar o criador como dono e membro.
-  - [ ] **1.2.2** Mostrar a lista e criar servidores no desktop.
+  - [x] **1.2.2** [Mostrar e criar servidores no desktop](docs/TESTE_1_2_2.md). Interface aprovada com bolinhas e coluna de canais.
   - [ ] **1.2.3** Gerar, revogar e aceitar convites pela API.
   - [ ] **1.2.4** Convidar e entrar pelo desktop. Testar com duas contas.
 - [ ] **1.3** Implementar canais de texto e histórico com WebSocket autenticado. Testar permissões e reconexão.
