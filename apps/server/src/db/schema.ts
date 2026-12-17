@@ -1,6 +1,7 @@
 // Estrutura das tabelas do banco. Depois de mudar este arquivo, gere uma
 // migração nova com: npm run db:generate -w @sapazana/server
-import { index, integer, primaryKey, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
+import { sql } from "drizzle-orm";
+import { check, index, integer, primaryKey, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
 
 export const users = sqliteTable("users", {
   // Identificador aleatório (UUID) criado pelo servidor.
@@ -118,5 +119,37 @@ export const channelMessages = sqliteTable(
     uniqueIndex("channel_messages_author_channel_client_unique").on(tabela.authorId, tabela.channelId, tabela.clientMessageId),
     index("channel_messages_channel_id_seq_idx").on(tabela.channelId, tabela.seq),
     index("channel_messages_created_at_idx").on(tabela.createdAt),
+  ],
+);
+
+// Amizades (1.4.1). Uma linha por par de contas, nas duas direções: o índice
+// único usa o menor e o maior id, então A→B e B→A não convivem. requester_id
+// é sempre quem pediu primeiro. 'pending' vira 'accepted' só pelo aceite do
+// destinatário; recusa e cancelamento apagam a linha. Apagar qualquer uma das
+// contas apaga o vínculo. A identidade é o UUID, nunca o @.
+export const friendships = sqliteTable(
+  "friendships",
+  {
+    id: text("id").primaryKey(),
+    requesterId: text("requester_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    addresseeId: text("addressee_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    status: text("status", { enum: ["pending", "accepted"] }).notNull(),
+    // UTC em ISO 8601, gerados pelo backend. accepted_at só existe no aceite.
+    createdAt: text("created_at").notNull(),
+    acceptedAt: text("accepted_at"),
+  },
+  (tabela) => [
+    uniqueIndex("friendships_pair_unique").on(sql`min(requester_id, addressee_id)`, sql`max(requester_id, addressee_id)`),
+    index("friendships_requester_id_idx").on(tabela.requesterId),
+    index("friendships_addressee_id_idx").on(tabela.addresseeId),
+    check("friendships_not_self", sql`requester_id <> addressee_id`),
+    check(
+      "friendships_status",
+      sql`(status = 'pending' AND accepted_at IS NULL) OR (status = 'accepted' AND accepted_at IS NOT NULL)`,
+    ),
   ],
 );

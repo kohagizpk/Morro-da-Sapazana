@@ -84,7 +84,7 @@ export function lerCodigo(corpo: unknown): { ok: true; code: string } | { ok: fa
 }
 
 // Rotas administrativas não recebem dados: aceita corpo ausente ou {}.
-function corpoVazio(corpo: unknown): boolean {
+export function corpoVazio(corpo: unknown): boolean {
   if (corpo === undefined || corpo === null) return true;
   return typeof corpo === "object" && !Array.isArray(corpo) && Object.keys(corpo).length === 0;
 }

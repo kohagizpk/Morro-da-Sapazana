@@ -56,7 +56,7 @@ O MVP deve permitir conversar com amigos e compartilhar a tela com áudio sem re
     - [x] **1.3.4b** [Conectar o desktop e atualizar a conversa aberta automaticamente, preservando a leitura e o rascunho](docs/TESTE_1_3_4B.md).
   - [x] **1.3.5** [Testar reconexão, recuperação de mensagens, permissões e isolamento entre canais e contas](docs/TESTE_1_3_5.md).
 - [ ] **1.4** Mensagens diretas, amigos e presença.
-  - [ ] **1.4.1** Criar a API de solicitações de amizade e listar amizades aceitas.
+  - [x] **1.4.1** [Criar a API de solicitações de amizade e listar amizades aceitas](docs/TESTE_1_4_1.md).
   - [ ] **1.4.2** Mostrar amigos e gerenciar solicitações no desktop.
   - [ ] **1.4.3** Enviar e consultar mensagens privadas entre amigos.
   - [ ] **1.4.4** Atualizar conversas privadas em tempo real.

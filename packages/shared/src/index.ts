@@ -237,6 +237,40 @@ export function problemaNoTextoDaMensagem(texto: string): ProblemaTextoMensagem 
   return null;
 }
 
+// ── Amizades (1.4.1) ────────────────────────────────────────────────────────
+// Só rotas autenticadas; quem age é sempre a conta do token.
+// POST /friends/requests { username } (@ exato, sem "@") → 201 { request }.
+// GET /friends/requests → { incoming, outgoing } (pendentes, por createdAt e id).
+// GET /friends → { friends } (aceitas, por @).
+// POST /friends/requests/:id/accept | decline (destinatário) e cancel (remetente),
+// corpo ausente ou {} → 204. Pedido ausente, resolvido ou de outra pessoa: o mesmo 404.
+
+// O outro lado do vínculo, com o @ e o nome atuais. Nunca bio ou outros dados.
+export interface PessoaAmizade {
+  id: string;
+  username: string;
+  displayName: string;
+}
+
+export interface SolicitacaoAmizade {
+  id: string;
+  createdAt: string;
+  user: PessoaAmizade;
+}
+
+export interface SolicitacoesAmizade {
+  incoming: SolicitacaoAmizade[];
+  outgoing: SolicitacaoAmizade[];
+}
+
+export interface Amizade {
+  // id do vínculo (o mesmo da solicitação aceita).
+  id: string;
+  // Data do aceite.
+  since: string;
+  user: PessoaAmizade;
+}
+
 // ── Avisos em tempo real (1.3.4a) ───────────────────────────────────────────
 // WebSocket em /ws, na mesma porta da API. Só avisa que algo mudou: o conteúdo,
 // a ordem e as permissões continuam vindo do GET .../messages.

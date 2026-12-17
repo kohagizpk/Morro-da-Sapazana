@@ -1,0 +1,21 @@
+# Prompt 32 · 1.4.1 · Solicitações de amizade no servidor
+
+Leia RULES.md, ARCHITECTURE.md, ROADMAP.md, PRIVACIDADE.md e docs/PENDENCIAS.md. Confira git status -sb e git log -3 --oneline. A base publicada da 1.3.5 é 1e0b99d. Preserve os arquivos locais, inclusive este prompt e docs/DECISAO_HOSPEDAGEM_E_WEB.md. Execute somente a 1.4.1.
+
+## Resultado esperado
+
+Ana envia uma solicitação para o @ exato de Bia. Bia pode aceitar ou recusar. Ana pode cancelar enquanto estiver pendente. Só após aceite explícito as duas aparecem na lista de amigos uma da outra. Caio não pode ver nem alterar o vínculo delas. Contas podem ser amigas sem servidor em comum.
+
+## Contrato e dados
+
+1. Reutilize autenticação, validações compartilhadas de username e UUID, limites, erros JSON e convenções do Fastify. Somente rotas autenticadas. O JWT identifica quem age. Aceite no POST /friends/requests somente { username } sem @, com a mesma regra ASCII e normalização do login. Sem pesquisa parcial, listagem de usuários ou username na URL. GET /friends/requests lista pendentes recebidas e enviadas em grupos separados. GET /friends lista amizades aceitas. As listas têm ordem determinística e mostram apenas o outro usuário (id, username e displayName atuais) e os identificadores e datas necessários. Sem bio, senha, token ou dados de terceiros.
+2. Use POST /friends/requests/:id/accept, /decline e /cancel, com corpo vazio ou objeto vazio segundo convenção local, rejeitando campos extras. Somente o destinatário aceita ou recusa. Somente o remetente cancela. Recusa e cancelamento removem a pendência. Nunca altere uma amizade aceita nessas rotas. Retorne o mesmo 404 para pedido ausente, já resolvido ou fora do alcance. Use 401 para sessão inválida, 400 para formato inválido ou pedido para si mesmo, 409 para duplicata, pedido inverso ou amizade existente. Não aceite automaticamente o pedido inverso. Não revele detalhes sobre contas indisponíveis. Documente o contrato para a 1.4.2.
+3. Modele o par por IDs imutáveis, garanta unicidade nas duas direções no SQLite e proíba o mesmo ID nos dois lados. Preserve o remetente original. Faça transições condicionais atômicas. Uma corrida aceitar/cancelar só pode ter um vencedor. Apagar qualquer uma das contas remove seus vínculos por FK com cascata. Nunca associe uma conta nova a pedidos de um @ reutilizado. Gere migração 0006 com drizzle-kit no workspace servidor, preservando as anteriores e os dados existentes. Erro interno não vira conflito.
+4. Limite envios por conta, incluindo nomes inexistentes, com 429 e Retry-After. Use como ponto inicial 20 tentativas por hora e limite de 100 pedidos pendentes enviados por conta. Documente a possibilidade de inferir a existência de um @ por tentativa e a necessidade de rever abuso antes da publicação. Nenhum log de corpos, perfis ou tokens. Atualize o aviso de privacidade sobre dados, finalidade, visibilidade, retenção e exclusão dos vínculos, sem prometer exportação já pronta. Registre a exportação e o controle de abuso pendentes antes da hospedagem.
+
+## Verificação
+
+- Use app.inject, dados fictícios e bancos temporários com limpeza em finally. Sem portas, banco pessoal, mudanças no sistema ou dados reais.
+- Cubra migração a partir da 0005 com dados, reabertura, listas vazias e ordenadas, fluxo Ana/Bia/Caio, troca e reutilização de @, ambas as direções de exclusão de conta, FK e unicidade, conflitos e concorrência, pedido cruzado, cancelamento e recusa seguidos de novo pedido, falta de permissão, conta inexistente, sessão ausente/vencida, UUID inválido, campos extras, Unicode Kelvin, limite de tentativas e isolamento. Verifique respostas mínimas. Preserve os testes antigos.
+- Crie docs/TESTE_1_4_1.md com comandos copiáveis na raiz e resultados esperados. Rode npm run typecheck, npm run test:server, npm run test:desktop, npm run build, Biome nos arquivos aplicáveis e git diff --check. Base de 331 testes servidor e 373 desktop. Relate resultados, arquivos, limitações e eventuais falhas. Não atribua ao Windows testes locais de Linux.
+- Sem mudanças no desktop, WebSocket, dependências, scripts, permissões ou hospedagem. Não implemente interface, mensagens privadas, presença, bloqueio ou remoção de amigos. Pare para revisão sem commit, push ou marcação no roadmap.

@@ -3,6 +3,7 @@
 import { randomBytes } from "node:crypto";
 import rateLimit from "@fastify/rate-limit";
 import Fastify, { type FastifyError, type FastifyInstance } from "fastify";
+import { registrarRotasAmizades } from "./amizades.ts";
 import { registrarRotaCadastro } from "./auth/cadastro.ts";
 import { registrarRotasCanais } from "./canais.ts";
 import { registrarRotaConta } from "./auth/conta.ts";
@@ -35,7 +36,9 @@ export interface OpcoesApp {
   limiteEntradaConvite?: LimiteTentativas;
   // Envios de mensagem por conta. Padrão: 30 por minuto.
   limiteEnvioMensagens?: LimiteTentativas;
-  // Relógio em ms usado na validade dos convites e na retenção das mensagens. Só os testes informam.
+  // Solicitações de amizade enviadas por conta, inclusive para @ inexistente. Padrão: 20 por hora.
+  limiteSolicitacoesAmizade?: LimiteTentativas;
+  // Relógio em ms usado na validade dos convites, na retenção das mensagens e nas datas das amizades. Só os testes informam.
   agora?: () => number;
   // Prazos e limites do WebSocket (/ws). Só os testes informam.
   tempoReal?: Partial<OpcoesTempoReal>;
@@ -46,6 +49,7 @@ const LIMITE_LOGIN_PADRAO: LimiteTentativas = { maximo: 10, janelaMs: 15 * 60 * 
 const LIMITE_GERACAO_CONVITES_PADRAO: LimiteTentativas = { maximo: 20, janelaMs: 60 * 60 * 1000 };
 const LIMITE_ENTRADA_CONVITE_PADRAO: LimiteTentativas = { maximo: 10, janelaMs: 15 * 60 * 1000 };
 const LIMITE_ENVIO_MENSAGENS_PADRAO: LimiteTentativas = { maximo: 30, janelaMs: 60 * 1000 };
+const LIMITE_SOLICITACOES_AMIZADE_PADRAO: LimiteTentativas = { maximo: 20, janelaMs: 60 * 60 * 1000 };
 
 // Prazos HTTP (ms) do servidor real. A API local só troca JSON pequeno.
 // requestTimeout: tempo máximo para o cliente enviar a requisição inteira
@@ -176,6 +180,11 @@ export async function construirApp(opcoes: OpcoesApp): Promise<FastifyInstance> 
       agora: opcoes.agora ?? Date.now,
       limiteEnvio: opcoes.limiteEnvioMensagens ?? LIMITE_ENVIO_MENSAGENS_PADRAO,
       aoGravar: avisar,
+    });
+    registrarRotasAmizades(app, {
+      db: conexao.db,
+      agora: opcoes.agora ?? Date.now,
+      limiteEnvio: opcoes.limiteSolicitacoesAmizade ?? LIMITE_SOLICITACOES_AMIZADE_PADRAO,
     });
 
     await app.ready();
