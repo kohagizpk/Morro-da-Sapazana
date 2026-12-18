@@ -79,7 +79,8 @@ O MVP deve permitir conversar com amigos e compartilhar a tela com áudio sem re
   - [ ] **1.5c** Revisar privacidade e exclusão de conta, publicar com autorização e testar entre duas redes.
     - [x] Servidor aberto ao público na Square Cloud (`SAPAZANA_ABERTO`), CSP do Tauri liberada ([notas](docs/TESTE_1_5B.md)).
     - [x] Privacidade e exclusão de conta revisadas ([notas](docs/PRIVACIDADE_1_5C.md)); cadastro livre mantido.
-    - [ ] Testar o app contra a Square entre duas redes (build do desktop com `VITE_API_URL`, feito pela Julia).
+    - [x] App de desktop (release, `VITE_API_URL` do piloto) testado pela Julia em 2026-12-18: duas contas em duas janelas, convite, mensagens em tempo real e amizade funcionando contra o servidor da Square. Rust consertado com rustup.
+    - [ ] Repetir com duas redes de verdade (outro computador ou celular). As duas janelas do teste estavam na mesma máquina e rede.
 - [ ] **1.6** Adicionar fotos e banners após o chat.
   - [ ] **1.6a** Validar, otimizar e remover metadados no servidor. Testar envio, substituição e exclusão no armazenamento compatível com S3.
     - [x] **1.6a.1** `apps/server/src/imagens.ts` (sharp): só JPEG, PNG e WebP pelos primeiros bytes; até 5 MB e 40 MP; recusa animadas e arquivos corrompidos; gira pelo EXIF, recorta para 512x512 (foto) ou 1500x500 (banner) e grava WebP sem nenhum metadado. Ainda sem rotas nem armazenamento.
