@@ -1,8 +1,8 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "main",
-  "description": "A janela principal não precisa de comandos nativos.",
+  "description": "A janela principal só procura e instala versões novas do app e reabre depois.",
   "local": true,
   "windows": ["main"],
-  "permissions": []
+  "permissions": ["updater:default", "process:allow-restart"]
 }

@@ -7,6 +7,8 @@
     "@fontsource/dm-sans": "^5.3.1",
     "@sapazana/shared": "0.0.0",
     "@tauri-apps/api": "^2.13.0",
+    "@tauri-apps/plugin-process": "^2.4.0",
+    "@tauri-apps/plugin-updater": "^2.14.1",
     "lucide-react": "^1.92.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
@@ -26,7 +28,7 @@
     "dev:frontend": "vite",
     "build:frontend": "tsc --noEmit && vite build",
     "build:web": "tsc --noEmit && vite build --mode web --base /app/ --outDir ../web/public/app --emptyOutDir",
-    "build:frontend:diagnostico":"tsc --noEmit && vite build --mode diagnostico",
+    "build:frontend:diagnostico": "tsc --noEmit && vite build --mode diagnostico",
     "dev:desktop": "tauri dev",
     "build": "tauri build --debug --no-bundle",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.test.json && cargo check --manifest-path src-tauri/Cargo.toml",

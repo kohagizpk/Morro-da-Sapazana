@@ -1014,12 +1014,14 @@ body {
   to { transform: rotate(1turn); }
 }
 
-.painel-sessao__girando {
+.painel-sessao__girando,
+.atualizacao__girando {
   animation: girar 0.9s linear infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .painel-sessao__girando {
+  .painel-sessao__girando,
+  .atualizacao__girando {
     animation: none;
   }
 
@@ -1931,4 +1933,45 @@ body {
   height: 34px;
   gap: 6px;
   padding: 0 12px;
+}
+
+/* ── Aviso de versão nova (só no app instalado) ───────────────────────── */
+.atualizacao {
+  position: fixed;
+  z-index: 40;
+  top: 56px;
+  right: 16px;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  width: min(360px, calc(100vw - 32px));
+  padding: 14px 16px;
+  border: 1px solid var(--linha);
+  border-radius: 8px;
+  background: var(--seletor-fundo);
+  color: var(--texto);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+
+.atualizacao__icone {
+  flex: none;
+  margin-top: 2px;
+  color: #23a55a;
+}
+
+.atualizacao__texto {
+  flex: 1;
+  font-size: 0.875rem;
+  line-height: 1.4;
+}
+
+.atualizacao__titulo {
+  margin-bottom: 4px;
+  font-weight: 700;
+}
+
+.atualizacao__acoes {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
 }

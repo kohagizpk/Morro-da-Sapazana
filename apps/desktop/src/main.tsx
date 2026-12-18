@@ -6,6 +6,7 @@ import "@fontsource/dm-sans/latin-600.css";
 import "@fontsource/dm-sans/latin-700.css";
 import "@fontsource/barlow-condensed/latin-900-italic.css";
 import App from "./App";
+import AvisoAtualizacao from "./componentes/AvisoAtualizacao";
 import { aplicarTema, lerTemaSalvo } from "./tema";
 import "./index.css";
 
@@ -21,5 +22,6 @@ if (!raiz) {
 createRoot(raiz).render(
   <StrictMode>
     <App />
+    <AvisoAtualizacao />
   </StrictMode>,
 );

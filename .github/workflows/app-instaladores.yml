@@ -1,0 +1,71 @@
+# Instaladores do app (Windows e Linux), ligados ao piloto da Square Cloud.
+# Só roda quando alguém pede (aba Actions ou `gh workflow run app-instaladores.yml`).
+# Publica um Release "v<versão>" com os instaladores assinados e o latest.json
+# que o app instalado consulta para avisar que há versão nova. Antes de rodar,
+# suba a "version" em apps/desktop/src-tauri/tauri.conf.json: o app só avisa
+# quando a versão publicada é maior que a dele.
+name: App (Windows e Linux)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  instalador:
+    strategy:
+      fail-fast: true
+      # Um de cada vez: os dois juntam suas linhas no mesmo latest.json.
+      max-parallel: 1
+      matrix:
+        include:
+          - sistema: windows-2025
+            pacotes: nsis
+          - sistema: ubuntu-24.04
+            pacotes: appimage,deb
+    runs-on: ${{ matrix.sistema }}
+    timeout-minutes: 60
+    env:
+      CARGO_TERM_COLOR: always
+      VITE_API_URL: https://sapazana-piloto-9c27ad6b.squareweb.app
+    steps:
+      - name: Baixar o código
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Bibliotecas do Linux
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf
+
+      - name: Node da versão do .nvmrc
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+
+      - name: Rust estável
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+
+      - name: npm ci
+        run: npm ci --ignore-scripts
+
+      - name: Gerar, assinar e publicar
+        uses: tauri-apps/tauri-action@2bdb93444bec41549fade7826d20ae1631b599eb # action-v1.0.1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
+        with:
+          projectPath: apps/desktop
+          tauriScript: npx tauri
+          args: --bundles ${{ matrix.pacotes }}
+          tagName: v__VERSION__
+          releaseName: Morro da Sapazana __VERSION__
+          releaseBody: Baixe o instalador do seu sistema abaixo. Quem já tem o app recebe o aviso de versão nova sozinho.
+          releaseDraft: false
+          prerelease: false
