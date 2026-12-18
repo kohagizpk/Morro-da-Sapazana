@@ -1091,11 +1091,21 @@ body {
 
 .servidores__icone {
   position: relative;
+  overflow: hidden;
   border-radius: 50%;
 }
 
-/* Marcador roxo à esquerda do servidor selecionado. */
-.servidores__icone--ativo::before {
+.servidores__icone:hover,
+.servidores__icone--ativo {
+  border-radius: 16px;
+}
+
+/* Marcador à esquerda do servidor selecionado (no <li>: o botão corta o que sai dele). */
+.servidores__lista-faixa li {
+  position: relative;
+}
+
+.servidores__lista-faixa li:has(.servidores__icone--ativo)::before {
   content: "";
   position: absolute;
   left: -14px;
@@ -1125,8 +1135,18 @@ body {
   font-size: 22px;
 }
 
-.servidores__criar,
-.servidores__sair,
+.servidores__criar {
+  border-radius: 50%;
+  background: var(--botao-conta-hover);
+  color: #23a55a;
+}
+
+.servidores__criar:enabled:hover {
+  background: #23a55a;
+  color: #ffffff;
+  border-radius: 16px;
+}
+
 .servidores__conta-faixa {
   border: 1px dashed var(--linha);
 }
@@ -1140,7 +1160,6 @@ body {
   cursor: not-allowed;
 }
 
-.servidores__criar:enabled:hover,
 .servidores__sair:hover,
 .servidores__conta-faixa:hover,
 .servidores__icone:hover {
@@ -1149,7 +1168,7 @@ body {
 }
 
 .servidores__icone .servidores__inicial {
-  border-radius: 50%;
+  border-radius: 0;
 }
 
 .servidores__icone:focus-visible,
@@ -1177,6 +1196,11 @@ body {
   display: none;
 }
 
+/* O Sair da faixa só aparece quando a coluna de canais some (janela estreita). */
+.servidores__faixa .servidores__sair {
+  display: none;
+}
+
 .servidores__avatar {
   display: inline-flex;
   align-items: center;
@@ -1200,17 +1224,38 @@ body {
 
 .servidores__cabeca {
   flex: none;
-  height: 74px;
-  line-height: 74px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  height: 48px;
+  border: 0;
   border-bottom: 1px solid var(--linha);
+  background: transparent;
   margin: 0;
   padding: 0 16px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  font: inherit;
   font-size: 15px;
   font-weight: 700;
   color: var(--texto);
+  text-align: left;
+}
+
+button.servidores__cabeca {
+  cursor: pointer;
+}
+
+button.servidores__cabeca:hover,
+button.servidores__cabeca[aria-current="true"] {
+  background: var(--botao-conta-hover);
+}
+
+.servidores__cabeca-nome {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .servidores__painel-canais {
@@ -1346,15 +1391,31 @@ body {
   overflow-wrap: anywhere;
 }
 
-.servidores__conta {
+/* Painel da conta no pé da coluna, como no Discord: conta à esquerda, Sair à direita. */
+.servidores__painel-conta {
   display: flex;
   flex: none;
+  align-items: center;
+  gap: 4px;
+  padding: 0 8px 0 0;
+  border-top: 1px solid var(--linha);
+}
+
+.servidores__painel-conta .servidores__sair {
+  width: 32px;
+  height: 32px;
+  border-radius: 6px;
+}
+
+.servidores__conta {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
   align-items: center;
   gap: 10px;
   margin: 0;
   padding: 12px 14px;
   border: 0;
-  border-top: 1px solid var(--linha);
   background: transparent;
   color: var(--texto);
   font: inherit;
@@ -1405,8 +1466,8 @@ body {
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  height: 74px;
-  padding: 0 32px;
+  height: 48px;
+  padding: 0 16px;
   border-bottom: 1px solid var(--linha);
 }
 
@@ -1414,11 +1475,18 @@ body {
   margin: 0;
   min-width: 0;
   overflow: hidden;
-  font-size: 22px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 16px;
   font-weight: 700;
-  letter-spacing: -0.02em;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.servidores__titulo svg {
+  flex: none;
+  color: var(--texto-suave);
 }
 
 .servidores__titulo:focus {
@@ -1570,7 +1638,8 @@ body {
     display: none;
   }
 
-  .servidores__conta-faixa {
+  .servidores__conta-faixa,
+  .servidores__faixa .servidores__sair {
     display: inline-flex;
   }
 

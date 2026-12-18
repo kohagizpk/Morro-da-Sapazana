@@ -1,7 +1,7 @@
 import ConvitesNaDm, { type AcoesConvitesDaDm } from "./ConvitesNaDm";
 import type { AcoesContatos } from "./Contatos";
 import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
-import { CircleAlert, Crown, Ticket, UserPlus, LoaderCircle, LogOut, Plus, RotateCw, Users } from "lucide-react";
+import { ChevronDown, CircleAlert, Crown, Hash, Ticket, UserPlus, LoaderCircle, LogOut, Plus, RotateCw, Users } from "lucide-react";
 import { NOME_SERVIDOR_MAXIMO } from "@sapazana/shared";
 import type { AlteracaoPerfil, Canal, Servidor } from "../api";
 import { formatarDataDaConta, inicialDoNome } from "../mensagens";
@@ -171,6 +171,14 @@ export default function TelaServidores({
     else acoesCanais.fecharCanais();
   }, [acoesCanais, idAtivo]);
 
+  // Como no Discord: ao abrir um servidor, o primeiro canal já abre. Os detalhes
+  // do servidor ficam no nome dele (cabeçalho da coluna); "detalhe" evita reabrir o canal.
+  const [detalhe, setDetalhe] = useState(false);
+  useEffect(() => {
+    if (estreita || detalhe || canalId !== null || criando || criandoCanal || visao !== "servidores") return;
+    if (canais.fase === "pronto" && canais.serverId === idAtivo && canais.canais.length > 0) setCanalId(canais.canais[0].id);
+  }, [estreita, detalhe, canalId, criando, criandoCanal, visao, canais, idAtivo]);
+
   // Quem está em cada chamada do servidor aberto. Depois, os avisos do servidor
   // mantêm a lista; ao reconectar, o efeito pede de novo.
   const tempoRealLigado = tempoReal.fase === "ligado";
@@ -246,7 +254,17 @@ export default function TelaServidores({
     setCriando(false);
     setCriandoCanal(false);
     setCanalId(null);
+    setDetalhe(false);
     setSelecionado(servidor.id);
+    setAnuncio("");
+  }
+
+  function abrirDetalhes() {
+    setVisao("servidores");
+    setCriando(false);
+    setCriandoCanal(false);
+    setCanalId(null);
+    setDetalhe(true);
     setAnuncio("");
   }
 
@@ -305,6 +323,7 @@ export default function TelaServidores({
   function voltarAosDetalhes() {
     const id = canalId;
     setCanalId(null);
+    setDetalhe(true);
     requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-canal="${id}"]`)?.focus());
   }
 
@@ -453,22 +472,35 @@ export default function TelaServidores({
       </nav>
 
       <aside className="servidores__secundaria" aria-label={mostrarAmigos ? "Navegação de amigos" : "Canais do servidor"}>
-        <p className="servidores__cabeca" title={mostrarAmigos ? "Amigos" : ativo?.name}>
-          {mostrarAmigos ? "Amigos" : (ativo?.name ?? "Morro da Sapazana")}
-        </p>
+        {mostrarAmigos || !ativo ? (
+          <p className="servidores__cabeca" title={mostrarAmigos ? "Amigos" : undefined}>
+            <span className="servidores__cabeca-nome">{mostrarAmigos ? "Amigos" : "Morro da Sapazana"}</span>
+          </p>
+        ) : (
+          <button type="button" className="servidores__cabeca" title="Detalhes do servidor" aria-label={`${ativo.name}, detalhes do servidor`}
+            aria-current={!mostrarConta && !criando && !criandoCanal && !canalAtivo ? "true" : undefined} onClick={abrirDetalhes}>
+            <span className="servidores__cabeca-nome">{ativo.name}</span>
+            <ChevronDown aria-hidden="true" focusable="false" size={16} />
+          </button>
+        )}
         <div className="servidores__painel-canais">
           {!estreita && (mostrarAmigos ? navegacaoAmigos : listaCanais)}
         </div>
         {usuario !== null && (
-          <button type="button" className="servidores__conta" title="Minha conta"
-            aria-label={`Minha conta, ${perfil.fase === "pronto" ? `${perfil.perfil.displayName}, ` : ""}@${usuario.username}`}
-            onClick={abrirConta} aria-current={mostrarConta ? "page" : undefined}>
-            <AvatarDaConta id={usuario.id} username={usuario.username} versao={versoesConta.avatar} />
-            <span className="servidores__conta-texto">
-              <span className="servidores__conta-titulo">{perfil.fase === "pronto" ? perfil.perfil.displayName : "Minha conta"}</span>
-              <span className="servidores__conta-arroba">@{usuario.username}</span>
-            </span>
-          </button>
+          <div className="servidores__painel-conta">
+            <button type="button" className="servidores__conta" title="Minha conta"
+              aria-label={`Minha conta, ${perfil.fase === "pronto" ? `${perfil.perfil.displayName}, ` : ""}@${usuario.username}`}
+              onClick={abrirConta} aria-current={mostrarConta ? "page" : undefined}>
+              <AvatarDaConta id={usuario.id} username={usuario.username} versao={versoesConta.avatar} />
+              <span className="servidores__conta-texto">
+                <span className="servidores__conta-titulo">{perfil.fase === "pronto" ? perfil.perfil.displayName : "Minha conta"}</span>
+                <span className="servidores__conta-arroba">@{usuario.username}</span>
+              </span>
+            </button>
+            <button type="button" className="servidores__sair" aria-label="Sair da conta" title="Sair da conta" onClick={aoSair}>
+              <LogOut aria-hidden="true" focusable="false" size={18} strokeWidth={2} />
+            </button>
+          </div>
         )}
       </aside>
 
@@ -477,6 +509,7 @@ export default function TelaServidores({
           {/* Em "Minha conta" o título vem da própria tela da conta. */}
           {!mostrarConta && (
             <h1 id="titulo-area" ref={titulo} className="servidores__titulo" tabIndex={-1} title={tituloDaArea}>
+              {canalAtivo && !criandoCanal && !criando && !mostrarAmigos && <Hash aria-hidden="true" focusable="false" size={20} />}
               {tituloDaArea}
             </h1>
           )}
