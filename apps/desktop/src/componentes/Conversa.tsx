@@ -333,11 +333,12 @@ export default function Conversa({
         <label className="sr-only" htmlFor="campo-mensagem">
           Mensagem para {canal.name}
         </label>
+        <div className="conversa__caixa">
         <textarea
           ref={campo}
           id="campo-mensagem"
           className="conversa__campo"
-          rows={2}
+          rows={1}
           value={rascunho}
           disabled={semAcesso}
           placeholder={`Mensagem para ${canal.name}`}
@@ -366,6 +367,7 @@ export default function Conversa({
             <Send aria-hidden="true" focusable="false" size={15} />
             {espera ?? (enviando ? "Enviando…" : "Enviar")}
           </button>
+        </div>
         </div>
         <p role="alert" className="painel-sessao__alerta conversa__erro">
           {erro !== null && (

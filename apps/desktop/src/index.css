@@ -1859,18 +1859,26 @@ body {
   gap: 6px;
 }
 
+.conversa__caixa {
+  position: relative;
+}
+
 .conversa__campo {
+  display: block;
+  box-sizing: border-box;
   width: 100%;
   min-height: 44px;
   max-height: 160px;
-  padding: 10px 12px;
+  /* Espaço à direita para o botão Enviar, que fica dentro da caixa. */
+  padding: 11px 120px 11px 12px;
+  field-sizing: content;
   border: 1px solid var(--campo-borda);
   border-radius: 8px;
   background: var(--campo-fundo);
   color: var(--texto);
   font: inherit;
   font-size: 15px;
-  resize: vertical;
+  resize: none;
 }
 
 .conversa__campo:focus-visible {
@@ -1883,10 +1891,12 @@ body {
 }
 
 .conversa__linha-envio {
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
+  gap: 10px;
 }
 
 .conversa__erro:empty {
