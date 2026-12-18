@@ -58,8 +58,10 @@ Também passou no piloto local, compilado: início com backup conferido, modos `
 - Início: "Piloto pronto … proxies confiáveis: 172.20.0.0/16" e "Backup conferido".
 - Carga (um IP, 512 MB): 8 logins simultâneos com mediana de 806 ms e máximo de 925 ms; 50 leituras com mediana de 351 ms. HTTP, Argon2id, SQLite e WSS confirmados.
 
+- Restauração real: `squarecloud app file read /dados-piloto/backups/<cópia>.sqlite --app <appID> -y -o <arquivo>` baixa a cópia (172 KB). `restaurar.js` a conferiu e restaurou num destino novo; o piloto local subiu sobre ela, o login da conta fictícia deu 200 e a comunidade fictícia estava lá.
+- Snapshots da Square (`app snapshot`) só criam e restauram dentro da plataforma; não há download pela CLI. Para ter a cópia na sua máquina, use `app file read` nos backups.
+
 ## Pendente
 
-- Os resultados dos passos 3 a 6.
 - Cópia automática fora da instância (R2).
 - Medir com mais de um IP (outra rede) que um bloqueio não afeta o outro. Essa parte faz parte da 1.5c.
