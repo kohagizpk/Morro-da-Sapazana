@@ -141,7 +141,13 @@ function Codigo({ convite, ocultar }: { convite: ConviteCriado; ocultar: () => v
 }
 
 function Painel({ servidor, acoes, espera, ocupar }: { ocupar: (valor: boolean) => void; servidor: Servidor; acoes: AcoesConvites; espera: string | null }) {
-  const montado = useRef<HTMLButtonElement>(null);
+  const montado = useRef(true);
+  useEffect(() => {
+    montado.current = true;
+    return () => {
+      montado.current = false;
+    };
+  }, []);
   const [escolhendo, setEscolhendo] = useState(false);
   const abrirAmigos = useRef<HTMLButtonElement>(null);
   const [lista, setLista] = useState<Convite[]>([]);
@@ -175,6 +181,24 @@ function Painel({ servidor, acoes, espera, ocupar }: { ocupar: (valor: boolean) 
     });
     return () => { cancelado = true; };
   }, [acoes, servidor.id, revisao]);
+
+  // Atualização automática ao voltar à janela: relê sem esconder a lista e sem
+  // interromper uma confirmação de revogação ou uma operação em curso.
+  const lendoEmSilencio = useRef<() => void>(() => {});
+  lendoEmSilencio.current = () => {
+    if (fase === "pronto" && alvo === null && !escolhendo) recarregar((n) => n + 1);
+  };
+  useEffect(() => {
+    const aoVoltar = () => {
+      if (document.visibilityState !== "hidden") lendoEmSilencio.current();
+    };
+    window.addEventListener("focus", aoVoltar);
+    document.addEventListener("visibilitychange", aoVoltar);
+    return () => {
+      window.removeEventListener("focus", aoVoltar);
+      document.removeEventListener("visibilitychange", aoVoltar);
+    };
+  }, []);
 
   async function alterar(id?: string) {
     if (ocupado || (!id && (espera || novo))) return;
@@ -227,9 +251,11 @@ function Painel({ servidor, acoes, espera, ocupar }: { ocupar: (valor: boolean) 
         </button>}
       <div className="convites-barra">
         <h3>Convites ativos</h3>
-        <button type="button" ref={montado} disabled={escolhendo || (ocupado && fase !== "falha")} onClick={atualizar}>
-          <RefreshCw size={14} /> Atualizar lista
-        </button>
+        {fase === "falha" && (
+          <button type="button" disabled={escolhendo} onClick={atualizar}>
+            <RefreshCw size={14} /> Tentar de novo
+          </button>
+        )}
       </div>
       <p role="alert">{erro}</p>
       <p role="status">{fase === "lendo" ? "Carregando…" : aviso}</p>
