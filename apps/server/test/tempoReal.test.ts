@@ -166,18 +166,21 @@ async function comunidade(a: Ambiente) {
   const bia = await a.conta("bia_ws");
   const caio = await a.conta("caio_ws");
   const servidor = (await a.pedir("POST", "/servers", ana.token, { name: "Morro" })).corpo.server as { id: string };
-  const canal = async (name: string) =>
-    ((await a.pedir("POST", `/servers/${servidor.id}/channels`, ana.token, { name })).corpo.channel as { id: string })
+  const canal = async (name: string, kind = "text") =>
+    ((await a.pedir("POST", `/servers/${servidor.id}/channels`, ana.token, { name, kind })).corpo.channel as { id: string })
       .id;
   const geral = await canal("geral");
   const outro = await canal("outro");
+  // Chamadas só em canal de voz.
+  const vozGeral = await canal("geral", "voice");
+  const vozOutro = await canal("outro", "voice");
   const convite = (await a.pedir("POST", `/servers/${servidor.id}/invites`, ana.token, {})).corpo.invite as {
     code: string;
   };
   assert.equal((await a.pedir("POST", "/invites/accept", bia.token, { code: convite.code })).status, 200);
   const enviar = (conta: { token: string }, channelId: string, text: string, clientMessageId = crypto.randomUUID()) =>
     a.pedir("POST", `/servers/${servidor.id}/channels/${channelId}/messages`, conta.token, { text, clientMessageId });
-  return { ana, bia, caio, S: servidor.id, geral, outro, enviar };
+  return { ana, bia, caio, S: servidor.id, geral, outro, vozGeral, vozOutro, enviar };
 }
 
 describe("tempo real: entrada na conexão", () => {
@@ -669,7 +672,7 @@ describe("2.1 · chamadas de voz", () => {
 
   it("entrar, ver quem está, repassar a conexão só dentro da chamada e sair", async () => {
     await comServidor({}, async (a) => {
-      const { ana, bia, caio, S, geral } = await comunidade(a);
+      const { ana, bia, caio, S, vozGeral: geral } = await comunidade(a);
       const [A, B, C] = [a.cliente(), a.cliente(), a.cliente()];
       await A.autenticar(ana.token);
       await B.autenticar(bia.token);
@@ -723,7 +726,7 @@ describe("2.1 · chamadas de voz", () => {
 
   it("uma chamada por conta: a outra janela sai; o batimento tira quem perdeu o acesso", async () => {
     await comServidor({ intervaloPingMs: 150 }, async (a) => {
-      const { ana, bia, S, geral, outro } = await comunidade(a);
+      const { ana, bia, S, vozGeral: geral, vozOutro: outro } = await comunidade(a);
       const [A1, A2, B] = [a.cliente(), a.cliente(), a.cliente()];
       await A1.autenticar(ana.token);
       await A2.autenticar(ana.token);
@@ -750,7 +753,7 @@ describe("2.1 · chamadas de voz", () => {
 
   it("chamada cheia recusa a nona pessoa", async () => {
     await comServidor({ conexoesTotais: 50 }, async (a) => {
-      const { ana, S, geral } = await comunidade(a);
+      const { ana, S, vozGeral: geral } = await comunidade(a);
       const banco = new DatabaseSync(a.caminhoBanco);
       const contas = [ana];
       try {

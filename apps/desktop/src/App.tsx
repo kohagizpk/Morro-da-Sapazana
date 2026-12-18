@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useState, useSyncExternalStore } from "react";
 import { cofreDoNavegador, exclusivoEntreAbas } from "./cofre";
-import { renovarSessao, sairDaSessao, URL_TEMPO_REAL, listarAmigos, listarSolicitacoesAmizade, enviarSolicitacaoAmizade, responderSolicitacaoAmizade, enviarMensagem, listarMensagens, excluirConta, aceitarConvite, gerarConvite, listarConvites, revogarConvite, alterarPerfil, criarCanal, listarCanais, consultarConta, consultarPerfil, criarServidor, listarServidores } from "./api";
+import { renovarSessao, sairDaSessao, URL_TEMPO_REAL, listarAmigos, listarSolicitacoesAmizade, enviarSolicitacaoAmizade, responderSolicitacaoAmizade, enviarMensagem, listarMensagens, excluirConta, aceitarConvite, gerarConvite, listarConvites, revogarConvite, alterarPerfil, criarCanal, renomearCanal, listarCanais, consultarConta, consultarPerfil, criarServidor, listarServidores } from "./api";
 import FormularioCredenciais, { TELAS, type Aviso, type Modo } from "./componentes/FormularioCredenciais";
 import TelaServidores from "./componentes/TelaServidores";
 import TelaEntrada from "./componentes/TelaEntrada";
@@ -48,7 +48,7 @@ export default function App() {
         listarServidores: (token, { sinal }) => listarServidores(token, { sinal }),
         criarServidor: (token, nome, { sinal }) => criarServidor(token, nome, { sinal }),
         listarConvites, gerarConvite, revogarConvite, aceitarConvite,
-        listarCanais, criarCanal,
+        listarCanais, criarCanal, renomearCanal,
         listarMensagens, enviarMensagem,
         listarAmigos, listarSolicitacoesAmizade, enviarSolicitacaoAmizade, responderSolicitacaoAmizade,
         renovar: (codigo, { sinal }) => renovarSessao(codigo, { sinal }),

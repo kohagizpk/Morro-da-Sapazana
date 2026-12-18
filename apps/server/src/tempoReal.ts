@@ -130,12 +130,12 @@ export async function registrarTempoReal(
             return;
           }
           const atual = conexao.inscricao;
-          if (atual && !(await participa(conta, atual.serverId, atual.channelId)) && conexao.inscricao === atual) {
+          if (atual && !(await participa(conta, atual.serverId, atual.channelId, "text")) && conexao.inscricao === atual) {
             desinscrever(conexao);
             enviar(conexao, { type: "subscription.ended", ...atual });
           }
           const chamada = conexao.chamada;
-          if (chamada && !(await participa(conta, chamada.serverId, chamada.channelId)) && conexao.chamada === chamada) {
+          if (chamada && !(await participa(conta, chamada.serverId, chamada.channelId, "voice")) && conexao.chamada === chamada) {
             sairDaChamada(conexao);
             enviar(conexao, { type: "call.left", reason: "removed" });
           }
@@ -154,10 +154,11 @@ export async function registrarTempoReal(
     return existe === 1;
   }
 
-  async function participa(conta: string, serverId: string, channelId: string): Promise<boolean> {
+  // Mensagens só em canal de texto; chamadas só em canal de voz.
+  async function participa(conta: string, serverId: string, channelId: string, tipo: "text" | "voice"): Promise<boolean> {
     const [ok] = (await db.get(sql`SELECT EXISTS (
       SELECT 1 FROM server_channels c JOIN server_members sm ON sm.server_id = c.server_id
-      WHERE c.id = ${channelId} AND c.server_id = ${serverId} AND sm.user_id = ${conta})`)) as [number];
+      WHERE c.id = ${channelId} AND c.server_id = ${serverId} AND c.kind = ${tipo} AND sm.user_id = ${conta})`)) as [number];
     return ok === 1;
   }
 
@@ -277,7 +278,7 @@ export async function registrarTempoReal(
           }
           const { serverId, channelId } = comando;
           const conta = conexao.conta as string;
-          const permitido = await participa(conta, serverId, channelId);
+          const permitido = await participa(conta, serverId, channelId, "text");
           if (conexao.fechada) return;
           if (!permitido) {
             enviar(conexao, { type: "subscribe.error", serverId, channelId, error: "not-found" });
@@ -376,7 +377,7 @@ export async function registrarTempoReal(
     const conta = conexao.conta as string;
     const atual = conexao.chamada;
     if (atual?.serverId === serverId && atual.channelId === channelId) return;
-    const permitido = await participa(conta, serverId, channelId);
+    const permitido = await participa(conta, serverId, channelId, "voice");
     if (conexao.fechada) return;
     if (!permitido) {
       enviar(conexao, { type: "call.error", serverId, channelId, error: "not-found" });
@@ -510,7 +511,7 @@ export async function registrarTempoReal(
             fechar(conexao, WS_FECHAMENTO.SESSAO_ENCERRADA, "Sessão encerrada.");
             return;
           }
-          const permitido = await participa(conta, aviso.serverId, aviso.channelId);
+          const permitido = await participa(conta, aviso.serverId, aviso.channelId, "text");
           if (conexao.fechada) return;
           const atual = conexao.inscricao;
           if (atual === null || atual.serverId !== aviso.serverId || atual.channelId !== aviso.channelId) return;

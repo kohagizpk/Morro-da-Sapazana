@@ -164,7 +164,7 @@ function registrarConversa(app: FastifyInstance, opcoes: OpcoesMensagens, corte:
         AND (f.requester_id = ${idConta} OR f.addressee_id = ${idConta}))`
     : sql`EXISTS (
     SELECT 1 FROM server_channels c JOIN server_members sm ON sm.server_id = c.server_id
-    WHERE c.id = ${channelId} AND c.server_id = ${serverId} AND sm.user_id = ${idConta})`;
+    WHERE c.id = ${channelId} AND c.server_id = ${serverId} AND c.kind = 'text' AND sm.user_id = ${idConta})`;
 
   app.get<{ Params: Params }>(
     caminho,

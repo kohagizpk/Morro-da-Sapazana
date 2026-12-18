@@ -103,7 +103,7 @@ test("limites de volume impedem novos registros e mantêm as permissões", async
   assert.equal((await criarServidor(app, dona, { name: "extra" })).statusCode, 403);
   assert.equal((await criarServidor(app, outra, { name: "outra" })).statusCode, 201);
   banco.prepare(`WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<200)
-    INSERT INTO server_channels SELECT 'c'||i, ?, 'c'||i, '2026' FROM n`).run(servidor);
+    INSERT INTO server_channels (id, server_id, name, created_at) SELECT 'c'||i, ?, 'c'||i, '2026' FROM n`).run(servidor);
   const canal = (authorization: string) => app.inject({ method: "POST", url: `/servers/${servidor}/channels`,
     headers: { authorization }, payload: { name: "extra" } });
   assert.equal((await canal(dona)).statusCode, 403);

@@ -1,9 +1,9 @@
 import ConvitesNaDm, { type AcoesConvitesDaDm } from "./ConvitesNaDm";
 import type { AcoesContatos } from "./Contatos";
 import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent, type KeyboardEvent, type MouseEvent as EventoMouse, type ReactNode } from "react";
-import { CircleAlert, Hash, ImagePlus, Ticket, Trash2, UserPlus, LoaderCircle, LogOut, Plus, RotateCw, Users } from "lucide-react";
+import { CircleAlert, Hash, ImagePlus, Pencil, Ticket, Trash2, UserPlus, LoaderCircle, LogOut, Plus, RotateCw, Users } from "lucide-react";
 import { NOME_SERVIDOR_MAXIMO } from "@sapazana/shared";
-import type { AlteracaoPerfil, Canal, Servidor } from "../api";
+import type { AlteracaoPerfil, Canal, Servidor, TipoCanal } from "../api";
 import { inicialDoNome } from "../mensagens";
 import type { EstadoConversa } from "../conversa";
 import type { EstadoAmizades } from "../amizades";
@@ -25,15 +25,15 @@ import type { Tema } from "../tema";
 import SeletorTema from "./SeletorTema";
 import Convites, { type AcoesConvites } from "./Convites";
 import TelaConta, { type AcoesImagem, type ImagemDoPerfil, type VersoesDaConta } from "./TelaConta";
-import { FormularioCanal, ListaCanais, VisaoCanal } from "./Canais";
+import { FormularioCanal, JanelaRenomearCanal, ListaCanais, VisaoCanal } from "./Canais";
 import type { Chamada } from "../chamada";
 import { IconeDoServidor, JanelaDoIcone, removerIcone, type AcoesIcone } from "./IconeDoServidor";
 import PainelChamada, { BarraDaChamada, SomDaChamada, type AcoesMembros } from "./PainelChamada";
 import Foto from "./Foto";
-import MenuContexto from "./MenuContexto";
+import MenuContexto, { posicaoDoMenu, type PosicaoMenu } from "./MenuContexto";
 import { urlDaImagem } from "../api";
 
-export type AcoesCanais = Pick<GerenciadorSessao, "abrirCanais" | "fecharCanais" | "carregarCanais" | "criarCanal">;
+export type AcoesCanais = Pick<GerenciadorSessao, "abrirCanais" | "fecharCanais" | "carregarCanais" | "criarCanal" | "renomearCanal">;
 
 // Mesmo limite do CSS: abaixo dele a coluna de canais some e a lista vai para
 // os detalhes. Só uma lista existe na página por vez.
@@ -147,7 +147,7 @@ export default function TelaServidores({
   // Elemento que abriu o formulário: é ele que recebe o foco ao cancelar.
   const acionador = useRef<HTMLElement | null>(null);
   const [canalId, setCanalId] = useState<string | null>(null);
-  const [criandoCanal, setCriandoCanal] = useState(false);
+  const [criandoCanal, setCriandoCanal] = useState<false | TipoCanal>(false);
   // Botão + que abriu o formulário de canal (recebe o foco ao cancelar).
   const acionadorCanal = useRef<HTMLElement | null>(null);
   const estreita = useSyncExternalStore(assinarJanela, janelaEstreita);
@@ -163,7 +163,7 @@ export default function TelaServidores({
   const ativoAgora = useRef(ativo?.id);
   ativoAgora.current = ativo?.id;
   const canalAtivo =
-    ativo !== null && canais.fase === "pronto" && canais.serverId === ativo.id ? canais.canais.find((canal) => canal.id === canalId) ?? null : null;
+    ativo !== null && canais.fase === "pronto" && canais.serverId === ativo.id ? canais.canais.find((canal) => canal.id === canalId && canal.kind === "text") ?? null : null;
 
   // Uma leitura por abertura do servidor; sem servidor, a lista é apagada.
   const idAtivo = ativo?.id ?? null;
@@ -176,7 +176,8 @@ export default function TelaServidores({
   // estreita a lista de canais ocupa a área, então nada abre sozinho.
   useEffect(() => {
     if (estreita || canalId !== null || criando || criandoCanal || visao !== "servidores") return;
-    if (canais.fase === "pronto" && canais.serverId === idAtivo && canais.canais.length > 0) setCanalId(canais.canais[0].id);
+    const primeiro = canais.fase === "pronto" && canais.serverId === idAtivo ? canais.canais.find((canal) => canal.kind === "text") : undefined;
+    if (primeiro) setCanalId(primeiro.id);
   }, [estreita, canalId, criando, criandoCanal, visao, canais, idAtivo]);
 
   // Menu do botão direito num servidor da faixa, e a janela do ícone que ele abre.
@@ -197,6 +198,19 @@ export default function TelaServidores({
     setMenu(null);
     if (devolverFoco) requestAnimationFrame(() => origem?.focus());
   }
+  // Botão direito num canal (só o dono): Renomear canal, que abre uma janela.
+  const [menuCanal, setMenuCanal] = useState<(PosicaoMenu & { canal: Canal }) | null>(null);
+  const [renomeando, setRenomeando] = useState<Canal | null>(null);
+  function abrirMenuCanal(canal: Canal, evento: EventoMouse<HTMLElement>) {
+    evento.preventDefault();
+    setMenuCanal({ canal, ...posicaoDoMenu(evento) });
+  }
+  function fecharMenuCanal(devolverFoco = true) {
+    const origem = menuCanal?.origem;
+    setMenuCanal(null);
+    if (devolverFoco) requestAnimationFrame(() => origem?.focus());
+  }
+
   async function tirarIcone(servidor: Servidor) {
     const aviso = await removerIcone(servidor, imagens, (versao) => setVersoesIcone((atual) => ({ ...atual, [servidor.id]: versao })));
     if (aviso !== null) setAnuncio(aviso);
@@ -340,10 +354,10 @@ export default function TelaServidores({
     requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-canal="${id}"]`)?.focus());
   }
 
-  function abrirCriacaoCanal(gatilho: HTMLElement) {
+  function abrirCriacaoCanal(gatilho: HTMLElement, tipo: TipoCanal = "text") {
     acionadorCanal.current = gatilho;
     setCriando(false);
-    setCriandoCanal(true);
+    setCriandoCanal(tipo);
     setAnuncio("");
   }
 
@@ -358,8 +372,13 @@ export default function TelaServidores({
     // A pessoa trocou de servidor durante o envio: não puxa a tela de volta.
     if (ativoAgora.current !== canal.serverId) return;
     setCriandoCanal(false);
-    setCanalId(canal.id);
     setAnuncio(`Canal ${canal.name} criado.`);
+    // Canal de voz não abre na área: o foco vai para ele na lista.
+    if (canal.kind === "voice") {
+      requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-canal="${canal.id}"]`)?.focus());
+      return;
+    }
+    setCanalId(canal.id);
     requestAnimationFrame(() => {
       document.querySelector(`[data-canal="${canal.id}"]`)?.scrollIntoView({ block: "nearest" });
       titulo.current?.focus();
@@ -395,13 +414,15 @@ export default function TelaServidores({
       selecionado={canalAtivo?.id ?? null}
       aoSelecionar={escolherCanal}
       aoCriar={abrirCriacaoCanal}
+      aoMenu={ativo.isOwner ? abrirMenuCanal : undefined}
       aoAtualizar={() => acoesCanais.carregarCanais(ativo.id)}
       aoAtualizarServidores={() => atualizarServidoresECanais(ativo.id)}
       voz={
         chamada !== null && usuario !== null ? (
           <PainelChamada
             servidor={ativo}
-            canais={canais.fase === "pronto" && canais.serverId === ativo.id ? canais.canais : []}
+            canais={canais.fase === "pronto" && canais.serverId === ativo.id ? canais.canais.filter((canal) => canal.kind === "voice") : []}
+            aoCriar={ativo.isOwner ? (gatilho) => abrirCriacaoCanal(gatilho, "voice") : undefined}
             chamada={chamada}
             idConta={usuario.id}
             acoes={imagens}
@@ -612,10 +633,11 @@ export default function TelaServidores({
         ) : criandoCanal && ativo ? (
           <div className="servidores__conteudo">
             <FormularioCanal
-              key={ativo.id}
+              key={ativo.id + criandoCanal}
               servidor={ativo}
               estado={canais}
-              aoCriar={(nome) => acoesCanais.criarCanal(ativo.id, nome)}
+              tipo={criandoCanal}
+              aoCriar={(nome) => acoesCanais.criarCanal(ativo.id, nome, criandoCanal)}
               aoCriado={canalCriado}
               aoSemAcesso={() => fecharCriacaoCanal("Servidor indisponível ou sem permissão. Atualize seus servidores.")}
               aoCancelar={() => fecharCriacaoCanal("Criação de canal cancelada.")}
@@ -661,6 +683,28 @@ export default function TelaServidores({
             { rotulo: "Alterar ícone", icone: <ImagePlus aria-hidden="true" focusable="false" size={16} />, agir: () => setJanelaIcone(menu.servidor) },
             { rotulo: "Remover ícone", icone: <Trash2 aria-hidden="true" focusable="false" size={16} />, agir: () => void tirarIcone(menu.servidor), perigo: true },
           ]}
+        />
+      )}
+      {menuCanal && (
+        <MenuContexto
+          rotulo={`Opções do canal ${menuCanal.canal.name}`}
+          x={menuCanal.x}
+          y={menuCanal.y}
+          fechar={fecharMenuCanal}
+          itens={[{ rotulo: "Renomear canal", icone: <Pencil aria-hidden="true" focusable="false" size={16} />, agir: () => setRenomeando(menuCanal.canal) }]}
+        />
+      )}
+      {renomeando && (
+        <JanelaRenomearCanal
+          key={renomeando.id}
+          canal={renomeando}
+          aoRenomear={(nome) => acoesCanais.renomearCanal(renomeando.serverId, renomeando.id, nome)}
+          aoRenomeado={(nome) => setAnuncio(`Canal renomeado para ${nome}.`)}
+          fechar={() => {
+            const id = renomeando.id;
+            setRenomeando(null);
+            requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-canal="${id}"]`)?.focus());
+          }}
         />
       )}
       {janelaIcone && (

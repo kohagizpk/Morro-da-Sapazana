@@ -168,10 +168,14 @@ export const problemaNoNomeDoServidor = problemaNoNomeDeExibicao;
 // ── Canais de texto (1.3.1) ─────────────────────────────────────────────────
 
 // Formato de POST e GET /servers/:serverId/channels.
+// Canal de texto (mensagens) ou de voz (chamadas).
+export type TipoCanal = "text" | "voice";
+
 export interface Canal {
   id: string;
   serverId: string;
   name: string;
+  kind: TipoCanal;
   createdAt: string;
 }
 

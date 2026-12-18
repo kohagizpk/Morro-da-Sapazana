@@ -35,6 +35,7 @@ interface Canal {
   id: string;
   serverId: string;
   name: string;
+  kind: "text" | "voice";
   createdAt: string;
 }
 interface Conta {
@@ -149,7 +150,8 @@ async function novoCanal(app: FastifyInstance, bearer: string, serverId: string,
   assert.equal(r.headers["cache-control"], "no-store");
   const corpo = r.json() as { channel: Canal };
   assert.deepEqual(Object.keys(corpo), ["channel"]);
-  assert.deepEqual(Object.keys(corpo.channel), ["id", "serverId", "name", "createdAt"]);
+  assert.deepEqual(Object.keys(corpo.channel), ["id", "serverId", "name", "kind", "createdAt"]);
+  assert.equal(corpo.channel.kind, "text");
   return corpo.channel;
 }
 
@@ -223,7 +225,7 @@ describe("canais: migração e persistência", () => {
         antes,
       );
       const colunas = consultar("PRAGMA table_info(server_channels)").map((c) => c.name);
-      assert.deepEqual(colunas, ["id", "server_id", "name", "created_at"]);
+      assert.deepEqual(colunas, ["id", "server_id", "name", "created_at", "kind"]);
       // Servidor antigo começa sem canais, para a dona e para a amiga.
       assert.deepEqual(await canais(app, await entrarComo(app, "dona_antiga"), serverId), []);
       assert.deepEqual(await canais(app, await entrarComo(app, "amiga_antiga"), serverId), []);
@@ -545,5 +547,107 @@ describe("canais: criar e listar", () => {
     ]);
     assert.deepEqual(respostas.map((r) => r.statusCode).sort(), [201, 409]);
     assert.equal(totalDeCanais(), 1);
+  });
+});
+
+describe("canais de voz e renomear", () => {
+  let app: FastifyInstance;
+  let dona: Conta;
+  let membro: Conta;
+  let terceiro: Conta;
+  let serverId: string;
+
+  beforeEach(async () => {
+    app = await abrir();
+    dona = await criarConta(app, "dona");
+    membro = await criarConta(app, "membro");
+    terceiro = await criarConta(app, "terceiro");
+    serverId = await novoServidor(app, dona.bearer, "Morro");
+    await convidar(app, dona, serverId, membro);
+  });
+
+  afterEach(async () => {
+    await app.close();
+  });
+
+  function renomear(bearer: string, channelId: string, corpo: unknown, servidor = serverId) {
+    return app.inject({
+      method: "PATCH",
+      url: `/servers/${servidor}/channels/${channelId}`,
+      headers: { authorization: bearer, "content-type": "application/json" },
+      payload: JSON.stringify(corpo),
+    });
+  }
+
+  it("cria canal de voz; texto e voz podem ter o mesmo nome; kind inválido dá 400", async () => {
+    const texto = await novoCanal(app, dona.bearer, serverId, "geral");
+    const voz = await criarCanal(app, dona.bearer, serverId, { name: "geral", kind: "voice" });
+    assert.equal(voz.statusCode, 201, voz.body);
+    assert.equal((voz.json() as { channel: Canal }).channel.kind, "voice");
+    assert.equal((await criarCanal(app, dona.bearer, serverId, { name: "geral", kind: "voice" })).statusCode, 409);
+    assert.equal((await criarCanal(app, dona.bearer, serverId, { name: "x", kind: "video" })).statusCode, 400);
+    assert.equal((await criarCanal(app, dona.bearer, serverId, { name: "x", kind: "voice", extra: 1 })).statusCode, 400);
+    const lista = (await canais(app, membro.bearer, serverId)).sort((a, b) => a.kind.localeCompare(b.kind));
+    assert.deepEqual(lista.map((c) => [c.name, c.kind]), [["geral", "text"], ["geral", "voice"]]);
+    assert.equal(lista[0]?.id, texto.id);
+  });
+
+  it("mensagens só em canal de texto", async () => {
+    const voz = (await criarCanal(app, dona.bearer, serverId, { name: "sala", kind: "voice" })).json() as { channel: Canal };
+    const r = await app.inject({
+      method: "POST",
+      url: `/servers/${serverId}/channels/${voz.channel.id}/messages`,
+      headers: { authorization: dona.bearer, "content-type": "application/json" },
+      payload: JSON.stringify({ text: "oi", clientMessageId: randomUUID() }),
+    });
+    assert.equal(r.statusCode, 404, r.body);
+  });
+
+  it("o dono renomeia; membro, terceiro e canal inexistente recebem 404", async () => {
+    const canal = await novoCanal(app, dona.bearer, serverId, "geral");
+    const r = await renomear(dona.bearer, canal.id, { name: "  conversa  " });
+    assert.equal(r.statusCode, 200, r.body);
+    assert.deepEqual((r.json() as { channel: Canal }).channel, { ...canal, name: "conversa" });
+    assert.deepEqual((await canais(app, membro.bearer, serverId)).map((c) => c.name), ["conversa"]);
+    assertResposta(await renomear(membro.bearer, canal.id, { name: "intruso" }), 404, ERRO_NAO_ENCONTRADO, "membro");
+    assertResposta(await renomear(terceiro.bearer, canal.id, { name: "intruso" }), 404, ERRO_NAO_ENCONTRADO, "terceiro");
+    assertResposta(await renomear(dona.bearer, INEXISTENTE, { name: "x" }), 404, ERRO_NAO_ENCONTRADO, "canal inexistente");
+    assertResposta(await renomear(dona.bearer, canal.id, { name: "x" }, INEXISTENTE), 404, ERRO_NAO_ENCONTRADO, "servidor inexistente");
+    assert.deepEqual((await canais(app, dona.bearer, serverId)).map((c) => c.name), ["conversa"]);
+  });
+
+  it("renomear: nome repetido do mesmo tipo dá 409, corpo errado dá 400, ID malformado dá 400", async () => {
+    const a = await novoCanal(app, dona.bearer, serverId, "a");
+    await novoCanal(app, dona.bearer, serverId, "b");
+    await criarCanal(app, dona.bearer, serverId, { name: "c", kind: "voice" });
+    assertResposta(await renomear(dona.bearer, a.id, { name: "b" }), 409, ERRO_REPETIDO, "repetido");
+    assert.equal((await renomear(dona.bearer, a.id, { name: "c" })).statusCode, 200, "mesmo nome de um canal de voz");
+    assert.equal((await renomear(dona.bearer, a.id, { name: "" })).statusCode, 400);
+    assert.equal((await renomear(dona.bearer, a.id, { name: "d", kind: "voice" })).statusCode, 400);
+    assertResposta(await renomear(dona.bearer, "nao-e-uuid", { name: "d" }), 400, ERRO_ID, "id");
+  });
+});
+
+describe("canais de voz: migração", () => {
+  it("cada canal antigo ganha um canal de voz com o mesmo nome", async () => {
+    const dona = { id: randomUUID(), username: "dona_voz", createdAt: "2026-12-01T10:00:00.000Z" };
+    await bancoComMigracoes(temporaria.caminhoBanco, 13, [dona]);
+    const serverId = randomUUID();
+    const canalId = randomUUID();
+    executar("INSERT INTO servers (id, name, owner_id, created_at) VALUES (?, ?, ?, ?)", serverId, "Antigo", dona.id, "2026-12-02T10:00:00.000Z");
+    executar("INSERT INTO server_members (server_id, user_id) VALUES (?, ?)", serverId, dona.id);
+    executar("INSERT INTO server_channels (id, server_id, name, created_at) VALUES (?, ?, ?, ?)", canalId, serverId, "geral", "2026-12-02T11:00:00.000Z");
+
+    const app = await abrir();
+    try {
+      const lista = (await canais(app, await entrarComo(app, "dona_voz"), serverId)).sort((a, b) => a.kind.localeCompare(b.kind));
+      assert.equal(lista.length, 2);
+      assert.deepEqual(lista[0], { id: canalId, serverId, name: "geral", kind: "text", createdAt: "2026-12-02T11:00:00.000Z" });
+      assert.equal(lista[1]?.kind, "voice");
+      assert.equal(lista[1]?.name, "geral");
+      assert.match(lista[1]?.id ?? "", UUID);
+    } finally {
+      await app.close();
+    }
   });
 });

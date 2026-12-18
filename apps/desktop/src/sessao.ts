@@ -29,6 +29,7 @@ import type {
   AcaoAmizade,
   AlteracaoPerfil,
   Canal,
+  TipoCanal,
   Convite,
   ConviteCriado,
   Falha,
@@ -212,7 +213,8 @@ export interface OpcoesSessao {
   aceitarConvite?: (token: string, codigo: string, opcoes: { sinal: AbortSignal }) => Promise<ResultadoServidor>;
   // Canais (no app: listarCanais e criarCanal). Sem elas, nada é lido e a criação é recusada.
   listarCanais?: (token: string, serverId: string, opcoes: { sinal: AbortSignal }) => Promise<ResultadoCanais>;
-  criarCanal?: (token: string, serverId: string, nome: string, opcoes: { sinal: AbortSignal }) => Promise<ResultadoCanal>;
+  criarCanal?: (token: string, serverId: string, nome: string, opcoes: { sinal: AbortSignal }, tipo?: TipoCanal) => Promise<ResultadoCanal>;
+  renomearCanal?: (token: string, serverId: string, channelId: string, nome: string, opcoes: { sinal: AbortSignal }) => Promise<ResultadoCanal>;
   // Mensagens (no app: listarMensagens e enviarMensagem). Sem elas, nada é lido nem enviado.
   listarMensagens?: (
     token: string,
@@ -316,6 +318,7 @@ export class GerenciadorSessao {
   readonly #aceitarConvite: NonNullable<OpcoesSessao["aceitarConvite"]> | null;
   readonly #listarCanais: NonNullable<OpcoesSessao["listarCanais"]> | null;
   readonly #criarCanal: NonNullable<OpcoesSessao["criarCanal"]> | null;
+  readonly #renomearCanal: NonNullable<OpcoesSessao["renomearCanal"]> | null;
   readonly #relogio: Relogio;
   readonly #aoEncerrar: (motivo: MotivoFim) => void;
   readonly #ouvintes = new Set<() => void>();
@@ -390,6 +393,7 @@ export class GerenciadorSessao {
     this.#aceitarConvite = opcoes.aceitarConvite ?? null;
     this.#listarCanais = opcoes.listarCanais ?? null;
     this.#criarCanal = opcoes.criarCanal ?? null;
+    this.#renomearCanal = opcoes.renomearCanal ?? null;
     this.#relogio = opcoes.relogio ?? RELOGIO_DO_SISTEMA;
     this.#aoEncerrar = opcoes.aoEncerrar ?? (() => {});
     this.#renovarApi = opcoes.renovar ?? null;
@@ -885,11 +889,11 @@ export class GerenciadorSessao {
 
   // Cria um canal com o nome já validado pela tela. Nunca repete o envio. Em
   // sucesso o canal entra uma vez na lista e leituras antigas são ignoradas.
-  async criarCanal(serverId: string, nome: string): Promise<ResultadoCriarCanal> {
+  async criarCanal(serverId: string, nome: string, tipo: TipoCanal = "text"): Promise<ResultadoCriarCanal> {
     const criar = this.#criarCanal;
     if (criar === null) return { tipo: "recusado" };
     if (this.#canaisIncertos.has(serverId)) return { tipo: "incerto" };
-    const resultado = await this.#enviar("canal", (token, sinal) => criar(token, serverId, nome, { sinal }));
+    const resultado = await this.#enviar("canal", (token, sinal) => tipo === "text" ? criar(token, serverId, nome, { sinal }) : criar(token, serverId, nome, { sinal }, tipo));
     if (resultado === "bloqueado") return { tipo: "ocupado" }; // criar canal nunca fica bloqueado aqui
     if (typeof resultado === "string") return { tipo: resultado };
     const atual = this.#canais;
@@ -928,6 +932,42 @@ export class GerenciadorSessao {
         this.#canaisIncertos.add(serverId);
         if (aberto) this.#mudarCanais({ ...atual, incerto: true });
         return { tipo: "incerto" };
+    }
+  }
+
+  // Troca o nome de um canal (só o dono). Devolve null em sucesso ou o aviso
+  // para a pessoa. Em sucesso, o canal muda na lista aberta na hora.
+  async renomearCanal(serverId: string, channelId: string, nome: string): Promise<string | null> {
+    const renomear = this.#renomearCanal;
+    if (renomear === null) return "Não foi possível renomear agora.";
+    const resultado = await this.#enviar("canal", (token, sinal) => renomear(token, serverId, channelId, nome, { sinal }));
+    if (resultado === "ocupado" || resultado === "bloqueado") return "Aguarde a alteração anterior terminar.";
+    if (resultado === "encerrada") return null; // a tela de login assume
+    if (typeof resultado === "string") return "Não foi possível renomear agora.";
+    if (resultado.ok) {
+      const atual = this.#canais;
+      if (atual.fase === "pronto" && atual.serverId === serverId) {
+        this.#versaoCanais++;
+        const canais = atual.canais.map((canal) => (canal.id === channelId ? resultado.canal : canal));
+        this.#mudarCanais({ ...atual, canais });
+      }
+      return null;
+    }
+    switch (resultado.falha.tipo) {
+      case "nome-indisponivel":
+        return "Já existe um canal com esse nome neste servidor.";
+      case "nao-encontrado":
+        this.carregarCanais(serverId);
+        return "Canal indisponível ou sem permissão. A lista foi atualizada.";
+      case "limite":
+        return "Muitas tentativas. Aguarde um pouco.";
+      case "dados-invalidos":
+      case "formato-recusado":
+        return "O servidor não aceitou este nome. Confira o texto e tente de novo.";
+      default:
+        // Sem resposta confiável: a lista nova diz se o nome mudou.
+        this.carregarCanais(serverId);
+        return "Não foi possível confirmar a troca do nome. A lista foi atualizada.";
     }
   }
 

@@ -32,6 +32,7 @@ function canal(n: number, serverId = SERV_A, name = `canal-${n}`): Canal {
     id: `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`,
     serverId,
     name,
+    kind: "text",
     createdAt: `2026-12-1${n}T10:00:00.000Z`,
   };
 }

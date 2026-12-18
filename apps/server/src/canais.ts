@@ -8,6 +8,7 @@
 import { randomUUID } from "node:crypto";
 import {
   type Canal,
+  type TipoCanal,
   FORMATO_UUID,
   limparNomeDoCanal,
   NOME_CANAL_MAXIMO,
@@ -30,13 +31,20 @@ const SQLITE_UNIQUE = 2067;
 const ESQUEMA_CANAL = {
   type: "object",
   additionalProperties: false,
-  required: ["id", "serverId", "name", "createdAt"],
+  required: ["id", "serverId", "name", "kind", "createdAt"],
   properties: {
     id: { type: "string" },
     serverId: { type: "string" },
     name: { type: "string" },
+    kind: { type: "string", enum: ["text", "voice"] },
     createdAt: { type: "string" },
   },
+} as const;
+
+const PARAMS_CANAL = {
+  type: "object",
+  required: ["serverId", "channelId"],
+  properties: { serverId: { type: "string" }, channelId: { type: "string" } },
 } as const;
 
 const PARAMS_SERVIDOR = {
@@ -45,32 +53,40 @@ const PARAMS_SERVIDOR = {
   properties: { serverId: { type: "string" } },
 } as const;
 
-// Corpo de POST /servers/:serverId/channels: só { name }, em texto.
-export function lerNovoCanal(corpo: unknown): { ok: true; name: string } | { ok: false; mensagem: string } {
+// Corpo de POST /servers/:serverId/channels: { name } e, opcional, { kind }
+// ("text" se faltar). Com comTipo false (renomear), só { name }.
+export function lerNovoCanal(
+  corpo: unknown,
+  comTipo = true,
+): { ok: true; name: string; kind: TipoCanal } | { ok: false; mensagem: string } {
   if (typeof corpo !== "object" || corpo === null || Array.isArray(corpo)) {
     return invalido("Envie um objeto JSON com o campo name.");
   }
   const chaves = Object.keys(corpo);
-  if (chaves.length !== 1 || chaves[0] !== "name") {
-    return invalido("Envie somente o campo name.");
+  const permitidas = comTipo ? ["name", "kind"] : ["name"];
+  if (!chaves.includes("name") || chaves.some((chave) => !permitidas.includes(chave))) {
+    return invalido(comTipo ? "Envie o campo name e, se quiser, o campo kind." : "Envie somente o campo name.");
   }
-  const { name } = corpo as { name: unknown };
+  const { name, kind = "text" } = corpo as { name: unknown; kind?: unknown };
   if (typeof name !== "string") {
     return invalido("O campo name deve ser um texto.");
+  }
+  if (kind !== "text" && kind !== "voice") {
+    return invalido('O campo kind deve ser "text" ou "voice".');
   }
   if (problemaNoNomeDoCanal(name) !== null) {
     return invalido(
       `O nome do canal deve ter de 1 a ${NOME_CANAL_MAXIMO} caracteres numa linha só, sem caracteres invisíveis de controle.`,
     );
   }
-  return { ok: true, name: limparNomeDoCanal(name) };
+  return { ok: true, name: limparNomeDoCanal(name), kind };
 }
 
 // O Drizzle pode embrulhar o erro do node:sqlite; o código fica no próprio erro ou na causa.
 function ehNomeRepetido(erro: unknown): boolean {
   for (let atual = erro; typeof atual === "object" && atual !== null; atual = (atual as { cause?: unknown }).cause) {
     if ((atual as { errcode?: unknown }).errcode === SQLITE_UNIQUE && atual instanceof Error &&
-      atual.message.includes("server_channels.server_id, server_channels.name")) return true;
+      atual.message.includes("server_channels.server_id, server_channels.kind, server_channels.name")) return true;
   }
   return false;
 }
@@ -196,15 +212,15 @@ export function registrarRotasCanais(app: FastifyInstance, opcoes: { db: Banco; 
       const leitura = lerNovoCanal(requisicao.body);
       if (!leitura.ok) return resposta.code(400).send({ erro: leitura.mensagem });
 
-      const canal: Canal = { id: randomUUID(), serverId, name: leitura.name, createdAt: new Date().toISOString() };
+      const canal: Canal = { id: randomUUID(), serverId, name: leitura.name, kind: leitura.kind, createdAt: new Date().toISOString() };
       // Permissão e escrita num único comando: só grava se a conta for dona
       // neste instante. Sem linha devolvida, não é dono (ou o servidor não existe).
       // O nome repetido só pode aparecer depois de a permissão passar.
       let gravado: unknown;
       try {
         gravado = await db.get(sql`
-          INSERT INTO server_channels (id, server_id, name, created_at)
-          SELECT ${canal.id}, id, ${canal.name}, ${canal.createdAt} FROM servers
+          INSERT INTO server_channels (id, server_id, name, kind, created_at)
+          SELECT ${canal.id}, id, ${canal.name}, ${canal.kind}, ${canal.createdAt} FROM servers
           WHERE id = ${serverId} AND owner_id = ${idConta}
           AND (SELECT count(*) FROM server_channels WHERE server_id = ${serverId}) < 200
           RETURNING id`);
@@ -219,6 +235,54 @@ export function registrarRotasCanais(app: FastifyInstance, opcoes: { db: Banco; 
       }
       opcoes.aoMudar(serverId);
       return resposta.code(201).send({ channel: canal });
+    },
+  );
+
+  // Renomear um canal: só o dono do servidor, corpo só { name }. Para quem não é
+  // dono, canal ou servidor inexistente: 404, sem revelar nada.
+  app.patch<{ Params: { serverId: string; channelId: string } }>(
+    "/servers/:serverId/channels/:channelId",
+    {
+      config: limitePorConta(app, "renomear canais", 60),
+      bodyLimit: LIMITE_CORPO_BYTES,
+      onRequest: semCache,
+      schema: {
+        params: PARAMS_CANAL,
+        response: {
+          200: {
+            type: "object",
+            additionalProperties: false,
+            required: ["channel"],
+            properties: { channel: ESQUEMA_CANAL },
+          },
+          "4xx": ESQUEMA_ERRO,
+        },
+      },
+    },
+    async (requisicao, resposta) => {
+      const idConta = await contaDaSessao(requisicao.headers.authorization);
+      if (idConta === null) return sessaoInvalida(resposta);
+      const { serverId, channelId } = requisicao.params;
+      if (!FORMATO_UUID.test(serverId) || !FORMATO_UUID.test(channelId)) return resposta.code(400).send(ERRO_ID);
+      const leitura = lerNovoCanal(requisicao.body, false);
+      if (!leitura.ok) return resposta.code(400).send({ erro: leitura.mensagem });
+
+      // Permissão e escrita num comando só, como na criação.
+      let gravado: unknown;
+      try {
+        gravado = await db.get(sql`
+          UPDATE server_channels SET name = ${leitura.name}
+          WHERE id = ${channelId} AND server_id = ${serverId}
+          AND EXISTS (SELECT 1 FROM servers WHERE id = ${serverId} AND owner_id = ${idConta})
+          RETURNING id, server_id, name, kind, created_at`);
+      } catch (erro) {
+        if (ehNomeRepetido(erro)) return resposta.code(409).send(ERRO_NOME_REPETIDO);
+        throw erro;
+      }
+      if (gravado === undefined) return resposta.code(404).send(ERRO_NAO_ENCONTRADO);
+      const [id, server, name, kind, createdAt] = gravado as [string, string, string, TipoCanal, string];
+      opcoes.aoMudar(serverId);
+      return resposta.code(200).send({ channel: { id, serverId: server, name, kind, createdAt } satisfies Canal });
     },
   );
 }

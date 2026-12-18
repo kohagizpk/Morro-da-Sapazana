@@ -173,11 +173,14 @@ export const serverChannels = sqliteTable(
       .notNull()
       .references(() => servers.id, { onDelete: "cascade" }),
     name: text("name").notNull(),
+    // Canal de texto (mensagens) ou de voz (chamadas).
+    kind: text("kind", { enum: ["text", "voice"] }).notNull().default("text"),
     // UTC em ISO 8601, gerado pelo backend.
     createdAt: text("created_at").notNull(),
   },
   (tabela) => [
-    uniqueIndex("server_channels_server_id_name_unique").on(tabela.serverId, tabela.name),
+    // O nome só não repete entre canais do mesmo tipo (texto e voz podem ter o mesmo nome).
+    uniqueIndex("server_channels_server_id_kind_name_unique").on(tabela.serverId, tabela.kind, tabela.name),
     index("server_channels_server_id_created_at_id_idx").on(tabela.serverId, tabela.createdAt, tabela.id),
   ],
 );

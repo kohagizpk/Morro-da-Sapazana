@@ -2,7 +2,7 @@
 // canal e Entrar), a barra com Mutar e Sair que acompanha a pessoa em qualquer
 // tela, e o som das outras pessoas. O motor está em ../chamada.ts.
 import { useEffect, useRef, useState } from "react";
-import { CircleAlert, LoaderCircle, Mic, MicOff, Phone, PhoneOff, Volume2 } from "lucide-react";
+import { CircleAlert, LoaderCircle, Mic, MicOff, Phone, PhoneOff, Plus, Volume2 } from "lucide-react";
 import { urlDaImagem, type Canal, type PessoaAmizade, type Servidor } from "../api";
 import type { Chamada } from "../chamada";
 import { inicialDoNome, MENSAGENS_DA_CHAMADA } from "../mensagens";
@@ -82,8 +82,12 @@ export default function PainelChamada({
   idConta,
   acoes,
   conectado,
+  aoCriar,
 }: {
+  // Só o dono: o + ao lado do título.
+  aoCriar?: (gatilho: HTMLElement) => void;
   servidor: Servidor;
+  // Só os canais de voz do servidor.
   canais: Canal[];
   chamada: Chamada;
   idConta: string;
@@ -98,7 +102,20 @@ export default function PainelChamada({
 
   return (
     <section aria-labelledby="titulo-canais-voz">
-      <h2 id="titulo-canais-voz">Chamadas de voz</h2>
+      <div className="canais__cabeca">
+        <h2 id="titulo-canais-voz">Chamadas de voz</h2>
+        {aoCriar && (
+          <button
+            type="button"
+            className="canais__acao"
+            aria-label="Criar canal de voz"
+            title="Criar canal de voz"
+            onClick={(evento) => aoCriar(evento.currentTarget)}
+          >
+            <Plus aria-hidden="true" focusable="false" size={16} />
+          </button>
+        )}
+      </div>
       <p role="alert" className="painel-sessao__alerta">
         {fase.fase === "fora" && fase.erro !== undefined && (
           <>
@@ -110,7 +127,7 @@ export default function PainelChamada({
       {canais.length === 0 ? (
         <p>
           <Volume2 size={17} aria-hidden="true" />
-          Crie um canal para chamar
+          Sem canais de voz
         </p>
       ) : (
         <ul className="chamada__lista">
@@ -124,6 +141,7 @@ export default function PainelChamada({
                   type="button"
                   className="canais__item chamada__linha"
                   aria-current={estouAqui ? "true" : undefined}
+                  data-canal={canal.id}
                   aria-disabled={estouAqui || !conectado || undefined}
                   aria-label={estouAqui ? `Você está na chamada de ${canal.name}` : `Entrar na chamada de ${canal.name}`}
                   title={conectado ? canal.name : "Sem conexão em tempo real agora"}

@@ -32,6 +32,7 @@ import {
   type SolicitacaoAmizade,
   type SolicitacoesAmizade,
   type Canal,
+  type TipoCanal,
   type Mensagem,
   type NovaMensagem,
   type PaginaMensagens,
@@ -46,6 +47,7 @@ import {
 export type {
   Amizade,
   Canal,
+  TipoCanal,
   Credenciais,
   Mensagem,
   NovaMensagem,
@@ -398,14 +400,31 @@ export function listarCanais(token: string, serverId: string, opcoes: Opcoes = {
 
 // POST /servers/:id/channels com somente { name }, sem "#" acrescentado. Só o
 // dono cria; para os outros a API responde 404. Não repete sozinho.
-export function criarCanal(token: string, serverId: string, nome: string, opcoes: Opcoes = {}): Promise<ResultadoCanal> {
+export function criarCanal(token: string, serverId: string, nome: string, opcoes: Opcoes = {}, tipo: TipoCanal = "text"): Promise<ResultadoCanal> {
   if (!FORMATO_UUID.test(serverId)) return Promise.resolve(ID_INVALIDO);
-  const corpo = { name: limparNomeDoCanal(nome) };
+  const corpo = tipo === "text" ? { name: limparNomeDoCanal(nome) } : { name: limparNomeDoCanal(nome), kind: tipo };
   return requisitar({ metodo: "POST", caminho: `/servers/${serverId}/channels`, token, corpo }, opcoes, (status, resposta) => {
     if (status === 403) return { ok: false, falha: { tipo: "cota" } };
     if (status === 201) {
       const canal = ehObjeto(resposta) ? canalValido(resposta.channel, serverId) : null;
       return canal === null ? INESPERADA : { ok: true, canal };
+    }
+    if (status === 401) return SESSAO_INVALIDA;
+    if (status === 404) return NAO_ENCONTRADO;
+    if (status === 409) return { ok: false, falha: { tipo: "nome-indisponivel" } };
+    return null;
+  });
+}
+
+// PATCH /servers/:id/channels/:channelId com somente { name }. Só o dono
+// renomeia; para os outros a API responde 404.
+export function renomearCanal(token: string, serverId: string, channelId: string, nome: string, opcoes: Opcoes = {}): Promise<ResultadoCanal> {
+  if (!FORMATO_UUID.test(serverId) || !FORMATO_UUID.test(channelId)) return Promise.resolve(ID_INVALIDO);
+  const corpo = { name: limparNomeDoCanal(nome) };
+  return requisitar({ metodo: "PATCH", caminho: `/servers/${serverId}/channels/${channelId}`, token, corpo }, opcoes, (status, resposta) => {
+    if (status === 200) {
+      const canal = ehObjeto(resposta) ? canalValido(resposta.channel, serverId) : null;
+      return canal === null || canal.id !== channelId ? INESPERADA : { ok: true, canal };
     }
     if (status === 401) return SESSAO_INVALIDA;
     if (status === 404) return NAO_ENCONTRADO;
@@ -667,7 +686,7 @@ type Pedido =
         | `/friends/${string}/${"remove" | "block"}`
         | `/friends/blocks/${string}/unblock`;
       token: string;
-      corpo: { code?: string; name?: string; username?: string; recipientId?: string; inviteId?: string } | NovaMensagem;
+      corpo: { code?: string; name?: string; kind?: TipoCanal; username?: string; recipientId?: string; inviteId?: string } | NovaMensagem;
     }
   | {
       metodo: "GET";
@@ -687,6 +706,7 @@ type Pedido =
       token: string;
     }
   | { metodo: "PATCH"; caminho: "/auth/me/profile"; token: string; campos: AlteracaoPerfil }
+  | { metodo: "PATCH"; caminho: `/servers/${string}/channels/${string}`; token: string; corpo: { name: string } }
   | { metodo: "PUT"; caminho: CaminhoImagem; token: string; imagem: Blob }
   | { metodo: "DELETE"; caminho: CaminhoImagem; token: string };
 
@@ -770,6 +790,13 @@ function montarCorpo(pedido: Pedido): { headers: Record<string, string>; body?: 
       // Os bytes da imagem como estão; o servidor refaz e confere tudo.
       return { headers: { Authorization: `Bearer ${pedido.token}`, "Content-Type": pedido.imagem.type }, body: pedido.imagem };
     case "PATCH": {
+      // Renomear canal: só { name }.
+      if ("corpo" in pedido) {
+        return {
+          headers: { Authorization: `Bearer ${pedido.token}`, "Content-Type": "application/json" },
+          body: JSON.stringify({ name: pedido.corpo.name }),
+        };
+      }
       // Copia só os três campos conhecidos que vieram (nada de id ou extras).
       const { username, displayName, bio } = pedido.campos;
       return {
@@ -850,13 +877,15 @@ function servidorValido(valor: unknown): Servidor | null {
 // Campos a mais não são copiados.
 function canalValido(valor: unknown, serverIdPedido: string): Canal | null {
   if (!ehObjeto(valor)) return null;
-  const { id, serverId, name, createdAt } = valor;
+  // kind ausente: servidor de antes dos canais de voz, em que todo canal era de texto.
+  const { id, serverId, name, kind = "text", createdAt } = valor;
   if (typeof id !== "string" || !FORMATO_UUID.test(id)) return null;
   if (serverId !== serverIdPedido) return null;
   if (typeof name !== "string" || problemaNoNomeDoCanal(name) !== null) return null;
   if (limparNomeDoCanal(name) !== name) return null;
+  if (kind !== "text" && kind !== "voice") return null;
   if (!dataValida(createdAt)) return null;
-  return { id, serverId: serverIdPedido, name, createdAt };
+  return { id, serverId: serverIdPedido, name, kind, createdAt };
 }
 
 // { id, channelId, createdAt, text, author: { id, username, displayName } }:

@@ -1,10 +1,10 @@
 // Canais de texto do servidor aberto (1.3.2): lista, criação (só o dono) e a
 // área do canal escolhido, com a conversa (1.3.3b). Tudo vem do gerenciador da
 // sessão (memória); sem consultas periódicas.
-import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { ArrowLeft, CircleAlert, Hash, LoaderCircle, Plus, RotateCw } from "lucide-react";
 import { NOME_CANAL_MAXIMO } from "@sapazana/shared";
-import type { Canal, Servidor } from "../api";
+import type { Canal, Servidor, TipoCanal } from "../api";
 import type { EstadoConversa } from "../conversa";
 import type { EstadoTempoReal } from "../tempoReal";
 import type { EstadoCanais, ResultadoCriarCanal } from "../sessao";
@@ -24,6 +24,7 @@ export function ListaCanais({
   aoCriar,
   aoAtualizar,
   aoAtualizarServidores,
+  aoMenu,
   voz,
 }: {
   estado: EstadoCanais;
@@ -33,10 +34,13 @@ export function ListaCanais({
   aoCriar: (gatilho: HTMLElement) => void;
   aoAtualizar: () => void;
   aoAtualizarServidores: () => void;
+  // Botão direito num canal (só o dono recebe; os outros veem o menu do navegador).
+  aoMenu?: (canal: Canal, evento: MouseEvent<HTMLElement>) => void;
   // 2.1: as chamadas de voz (PainelChamada). Sem tempo real, fica vazio.
   voz: ReactNode;
 }) {
   const deste = doServidor(estado, servidor);
+  const texto = deste?.fase === "pronto" ? deste.canais.filter((canal) => canal.kind === "text") : [];
   let conteudo: ReactNode;
   if (deste === null || deste.fase === "carregando") {
     conteudo = (
@@ -59,7 +63,7 @@ export function ListaCanais({
         </button>
       </>
     );
-  } else if (deste.canais.length === 0) {
+  } else if (texto.length === 0) {
     conteudo = (
       <p>
         <Hash size={17} aria-hidden="true" />
@@ -69,15 +73,17 @@ export function ListaCanais({
   } else {
     conteudo = (
       <ul className="canais__lista">
-        {deste.canais.map((canal) => (
+        {texto.map((canal) => (
           <li key={canal.id}>
             <button
               type="button"
               className="canais__item"
               data-canal={canal.id}
               aria-current={canal.id === selecionado ? "true" : undefined}
+              aria-haspopup={aoMenu ? "menu" : undefined}
               title={canal.name}
               onClick={() => aoSelecionar(canal)}
+              onContextMenu={aoMenu && ((evento) => aoMenu(canal, evento))}
             >
               <Hash aria-hidden="true" focusable="false" size={16} />
               <span className="canais__nome">{canal.name}</span>
@@ -176,7 +182,10 @@ export function FormularioCanal({
   aoSemAcesso,
   aoCancelar,
   aoAtualizar,
+  tipo = "text",
 }: {
+  // Canal de texto ou de voz: muda só os textos da tela.
+  tipo?: TipoCanal;
   servidor: Servidor;
   estado: EstadoCanais;
   aoCriar: (nome: string) => Promise<ResultadoCriarCanal>;
@@ -262,7 +271,7 @@ export function FormularioCanal({
 
   return (
     <form className="servidores__formulario" onSubmit={enviar} onKeyDown={aoTecla} noValidate>
-      <h2 className="servidores__formulario-titulo">Criar canal de texto</h2>
+      <h2 className="servidores__formulario-titulo">{tipo === "voice" ? "Criar canal de voz" : "Criar canal de texto"}</h2>
       <label className="servidores__rotulo" htmlFor="nome-canal">
         Nome do canal
       </label>
@@ -333,5 +342,97 @@ export function FormularioCanal({
         </button>
       </div>
     </form>
+  );
+}
+
+// Janela de renomear, aberta pelo botão direito no canal (só o dono). O nome
+// atual já vem no campo; Enter salva, Escape fecha.
+export function JanelaRenomearCanal({
+  canal,
+  aoRenomear,
+  aoRenomeado,
+  fechar,
+}: {
+  canal: Canal;
+  // null em sucesso; senão, o aviso para a pessoa.
+  aoRenomear: (nome: string) => Promise<string | null>;
+  aoRenomeado: (nome: string) => void;
+  fechar: () => void;
+}) {
+  const caixa = useRef<HTMLDialogElement>(null);
+  const campo = useRef<HTMLInputElement>(null);
+  const [nome, setNome] = useState(canal.name);
+  const [erro, setErro] = useState<string | null>(null);
+  const [enviando, setEnviando] = useState(false);
+  const contador = contarCaracteres(nome);
+
+  useEffect(() => {
+    const dialogo = caixa.current;
+    dialogo?.showModal();
+    campo.current?.select();
+    return () => dialogo?.close();
+  }, []);
+
+  async function enviar(evento: FormEvent<HTMLFormElement>) {
+    evento.preventDefault();
+    if (enviando) return;
+    const problema = problemaDoNomeDoCanal(nome);
+    if (problema !== null) {
+      setErro(problema);
+      campo.current?.focus();
+      return;
+    }
+    if (nome.trim() === canal.name) {
+      fechar();
+      return;
+    }
+    setEnviando(true);
+    setErro(null);
+    const aviso = await aoRenomear(nome);
+    setEnviando(false);
+    if (aviso === null) {
+      aoRenomeado(nome.trim());
+      fechar();
+    } else {
+      setErro(aviso);
+      campo.current?.focus();
+    }
+  }
+
+  return (
+    <dialog ref={caixa} className="convites" aria-labelledby="titulo-renomear-canal"
+      onCancel={(evento) => { evento.preventDefault(); if (!enviando) fechar(); }}>
+      <form onSubmit={enviar} noValidate>
+        <h2 id="titulo-renomear-canal">Renomear canal</h2>
+        <label htmlFor="nome-canal-novo" style={{ marginTop: 16 }}>Nome do canal</label>
+        <input
+          ref={campo}
+          id="nome-canal-novo"
+          type="text"
+          autoComplete="off"
+          spellCheck={false}
+          value={nome}
+          readOnly={enviando}
+          aria-invalid={erro !== null}
+          aria-describedby="contador-canal-novo"
+          onChange={(evento) => {
+            setNome(evento.target.value);
+            if (erro !== null) setErro(null);
+          }}
+        />
+        <p id="contador-canal-novo" className={contador > NOME_CANAL_MAXIMO ? "servidores__contador servidores__contador--excesso" : "servidores__contador"}>
+          {contador} de {NOME_CANAL_MAXIMO}
+        </p>
+        <p role="alert">{erro}</p>
+        <div className="servidores__acoes">
+          <button type="submit" className="botao-conta botao-conta--principal" disabled={enviando}>
+            {enviando ? "Salvando…" : "Salvar"}
+          </button>
+          <button type="button" className="botao-conta" disabled={enviando} onClick={fechar}>
+            Cancelar
+          </button>
+        </div>
+      </form>
+    </dialog>
   );
 }
