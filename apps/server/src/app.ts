@@ -55,7 +55,8 @@ export interface OpcoesApp {
   tempoReal?: Partial<OpcoesTempoReal>;
 }
 
-const LIMITE_CADASTRO_PADRAO: LimiteTentativas = { maximo: 10, janelaMs: 15 * 60 * 1000 };
+// 1.5c: com o cadastro livre, 5 contas por hora por IP (antes, 10 a cada 15 min).
+const LIMITE_CADASTRO_PADRAO: LimiteTentativas = { maximo: 5, janelaMs: 60 * 60 * 1000 };
 const LIMITE_LOGIN_PADRAO: LimiteTentativas = { maximo: 10, janelaMs: 15 * 60 * 1000 };
 const LIMITE_GERACAO_CONVITES_PADRAO: LimiteTentativas = { maximo: 20, janelaMs: 60 * 60 * 1000 };
 const LIMITE_ENTRADA_CONVITE_PADRAO: LimiteTentativas = { maximo: 10, janelaMs: 15 * 60 * 1000 };

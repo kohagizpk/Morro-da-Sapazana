@@ -69,6 +69,12 @@ Também passou no piloto local, compilado: início com backup conferido, modos `
 - Não há convite obrigatório para criar conta. Qualquer pessoa com o endereço pode se cadastrar.
 - Para usar o app: `VITE_API_URL=https://sapazana-piloto-9c27ad6b.squareweb.app` no build; a CSP do Tauri já aceita esse endereço.
 
+## Operação do piloto aberto
+
+- Cadastro: 5 contas por hora por IP (antes, 10 a cada 15 min). Só vale na Square depois de um novo envio.
+- `node scripts/baixar-backups-square.mjs <appID> [pasta]` baixa, confere e guarda em `~/sapazana-backups` (modo 700) as cópias que ainda não estão aqui. Rode de vez em quando, até haver cópia automática para fora.
+- `node scripts/vigiar-piloto-square.mjs <url>` faz uma checagem de `/health` e sai com erro se o piloto não responder. Serve para tarefa agendada.
+
 ## Pendente
 
 - Cópia automática fora da instância (R2).
