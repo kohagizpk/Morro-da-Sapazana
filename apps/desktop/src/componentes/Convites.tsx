@@ -219,14 +219,14 @@ function Painel({ servidor, acoes, espera, ocupar }: { ocupar: (valor: boolean) 
       atualizar();
     } else if (r.tipo === "incerto") {
       if (id === novo?.id) setNovo(null);
-      setErro(id ? "A revogação pode ter ocorrido. Atualize a lista para conferir."
-        : "O convite pode ter sido criado. O código não pode ser recuperado. Atualize a lista antes de gerar outro.");
+      setErro(id ? "A revogação pode ter ocorrido. Use Tentar de novo para conferir."
+        : "O convite pode ter sido criado. O código não pode ser recuperado. Use Tentar de novo antes de gerar outro.");
       setFase("falha");
     } else {
       setFase("pronto");
       if (r.tipo === "limite") {
         if (!r.ate || id) setErro("Muitas tentativas. Tente mais tarde.");
-      } else setErro(r.tipo === "nao-encontrado" ? "Servidor ou convite indisponível. Atualize a lista." : "Não foi possível concluir. Tente de novo.");
+      } else setErro(r.tipo === "nao-encontrado" ? "Servidor ou convite indisponível. A lista será atualizada ao voltar à janela." : "Não foi possível concluir. Tente de novo.");
     }
   }
 
