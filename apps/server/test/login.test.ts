@@ -86,7 +86,7 @@ describe("POST /auth/login", () => {
       assertSemCache(login);
 
       const corpo = login.json() as RespostaLogin;
-      assert.deepEqual(Object.keys(corpo), ["accessToken", "tokenType", "expiresIn", "user"]);
+      assert.deepEqual(Object.keys(corpo), ["accessToken", "tokenType", "expiresIn", "refreshToken", "user"]);
       assert.match(corpo.accessToken, FORMATO_JWT);
       assert.equal(corpo.tokenType, "Bearer");
       assert.equal(corpo.expiresIn, 900);

@@ -297,6 +297,10 @@ export const WS_INTERVALO_PING_MS = 25_000;
 export type ComandoWs =
   | { type: "presence.set"; status: Presenca }
   | { type: "auth"; token: string }
+  // 1.8: token renovado da MESMA conta numa conexão já autenticada. Estende o
+  // prazo da conexão sem reconectar; sem resposta. Outra conta ou token
+  // inválido: fecha com AUTENTICACAO_RECUSADA.
+  | { type: "auth.renew"; token: string }
   | { type: "subscribe"; serverId: string; channelId: string }
   | { type: "unsubscribe" };
 
@@ -361,10 +365,11 @@ export function lerComandoWs(texto: string): ComandoWs | null {
   const objeto = valor as Record<string, unknown>;
   switch (objeto.type) {
     case "auth":
+    case "auth.renew":
       // Tamanho e caracteres de um JWT: o servidor confere a assinatura depois.
       if (!SO_CHAVES(objeto, ["type", "token"]) || typeof objeto.token !== "string") return null;
       if (!/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(objeto.token) || objeto.token.length > 1024) return null;
-      return { type: "auth", token: objeto.token };
+      return { type: objeto.type, token: objeto.token };
     case "presence.set":
       return SO_CHAVES(objeto, ["type", "status"]) && presencaValida(objeto.status)
         ? { type: "presence.set", status: objeto.status }

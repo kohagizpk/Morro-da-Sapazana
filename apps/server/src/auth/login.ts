@@ -1,4 +1,5 @@
-// Rota POST /auth/login: confere nome e senha e devolve um token de acesso.
+// Rota POST /auth/login: confere nome e senha e devolve um token de acesso e
+// o código de renovação da sessão (auth/renovacao.ts).
 import { nomeCanonico } from "@sapazana/shared";
 import { eq } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
@@ -7,12 +8,12 @@ import { users } from "../db/schema.ts";
 import {
   erroDeLimite,
   ESQUEMA_ERRO,
-  ESQUEMA_USUARIO,
   lerCredenciais,
   LIMITE_CORPO_BYTES,
   semCache,
   type LimiteTentativas,
 } from "./credenciais.ts";
+import { criarSessao, ESQUEMA_SESSAO } from "./renovacao.ts";
 import { senhaConfere } from "./senha.ts";
 import { DURACAO_TOKEN_SEGUNDOS, emitirToken } from "./token.ts";
 
@@ -22,9 +23,9 @@ const ERRO_CREDENCIAIS = { erro: "Usuário ou senha inválidos." };
 
 export function registrarRotaLogin(
   app: FastifyInstance,
-  opcoes: { db: Banco; limite: LimiteTentativas; hashFicticio: string },
+  opcoes: { db: Banco; limite: LimiteTentativas; hashFicticio: string; agora: () => number },
 ): void {
-  const { db, limite, hashFicticio } = opcoes;
+  const { db, limite, hashFicticio, agora } = opcoes;
 
   app.post(
     "/auth/login",
@@ -40,22 +41,7 @@ export function registrarRotaLogin(
           errorResponseBuilder: erroDeLimite("login"),
         },
       },
-      schema: {
-        response: {
-          200: {
-            type: "object",
-            additionalProperties: false,
-            required: ["accessToken", "tokenType", "expiresIn", "user"],
-            properties: {
-              accessToken: { type: "string" },
-              tokenType: { type: "string", enum: ["Bearer"] },
-              expiresIn: { type: "integer" },
-              user: ESQUEMA_USUARIO,
-            },
-          },
-          "4xx": ESQUEMA_ERRO,
-        },
-      },
+      schema: { response: { 200: ESQUEMA_SESSAO, "4xx": ESQUEMA_ERRO } },
     },
     async (requisicao, resposta) => {
       const dados = lerCredenciais(requisicao.body);
@@ -91,6 +77,7 @@ export function registrarRotaLogin(
         accessToken: emitirToken(app, conta.id),
         tokenType: "Bearer",
         expiresIn: DURACAO_TOKEN_SEGUNDOS,
+        refreshToken: await criarSessao(db, conta.id, agora()),
         user: { id: conta.id, username: conta.username, createdAt: conta.createdAt },
       });
     },

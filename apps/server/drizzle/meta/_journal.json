@@ -71,6 +71,13 @@
       "when": 1797552980739,
       "tag": "0009_convites_diretos",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "6",
+      "when": 1797561663310,
+      "tag": "0010_sessoes",
+      "breakpoints": true
     }
   ]
 }

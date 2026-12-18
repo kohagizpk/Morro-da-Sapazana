@@ -533,6 +533,30 @@ describe("tempo real: avisos", () => {
       assert.ok(Date.now() - inicio < 4000);
     });
   });
+
+  it("1.8: auth.renew da mesma conta estende o prazo; de outra conta ou antes do auth, fecha", async () => {
+    await comServidor({}, async (a) => {
+      const ana = await a.conta("ana_renova");
+      const bia = await a.conta("bia_renova");
+      const curto = a.app.jwt.sign({ sub: ana.id, iat: Math.floor(Date.now() / 1000) - 898 });
+
+      const c = a.cliente();
+      await c.autenticar(curto);
+      c.enviar({ type: "auth.renew", token: emitirToken(a.app, ana.id) });
+      await c.nada(3000); // passou do prazo antigo (~2 s) e continua aberta, sem resposta
+      assert.equal(c.ws.readyState, WebSocket.OPEN);
+
+      const outra = a.cliente();
+      await outra.autenticar(ana.token);
+      outra.enviar({ type: "auth.renew", token: bia.token });
+      assert.equal((await outra.fechou()).code, WS_FECHAMENTO.AUTENTICACAO_RECUSADA);
+
+      const cedo = a.cliente();
+      assert.ok(await cedo.aberto);
+      cedo.enviar({ type: "auth.renew", token: ana.token });
+      assert.equal((await cedo.fechou()).code, WS_FECHAMENTO.PROTOCOLO);
+    });
+  });
 });
 
 describe("tempo real: falhas e encerramento", () => {

@@ -213,6 +213,10 @@ export async function registrarTempoReal(
           autenticar(conexao, comando.token);
           return;
         }
+        if (comando.type === "auth.renew") {
+          renovar(conexao, comando.token);
+          return;
+        }
         if (comando.type === "presence.set") {
           enfileirar(conexao, async () => {
             const id = conexao.conta;
@@ -275,6 +279,25 @@ export async function registrarTempoReal(
       );
       enviar(conexao, { type: "auth.ok" });
       informarMudanca(sessao.id, antes);
+    });
+  }
+
+  // 1.8: novo prazo para a conexão, só com token válido da mesma conta. Na fila,
+  // depois de um auth ainda pendente.
+  function renovar(conexao: Conexao, token: string): void {
+    const sessao = sessaoDoToken(app, token);
+    enfileirar(conexao, async () => {
+      if (conexao.fechada) return;
+      if (sessao === null || sessao.id !== conexao.conta) {
+        fechar(conexao, WS_FECHAMENTO.AUTENTICACAO_RECUSADA, "Sessão inválida ou expirada.");
+        return;
+      }
+      conexao.expiraEm = Math.max(conexao.expiraEm, sessao.exp * 1000);
+      if (conexao.temporizador !== null) clearTimeout(conexao.temporizador);
+      conexao.temporizador = setTimeout(
+        () => fechar(conexao, WS_FECHAMENTO.SESSAO_ENCERRADA, "Sessão encerrada."),
+        Math.max(0, conexao.expiraEm - Date.now()),
+      );
     });
   }
 

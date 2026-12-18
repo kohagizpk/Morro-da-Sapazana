@@ -86,6 +86,8 @@ export interface SessaoDoLogin {
   token: string;
   expiraEm: number;
   usuario: Usuario;
+  // 1.8: código de renovação (troca por um token novo antes do prazo).
+  renovacao?: string;
 }
 
 export type Falha =
@@ -155,6 +157,8 @@ export interface Opcoes {
 export const FORMATO_CODIGO_CONVITE = /^[A-Za-z0-9_-]{32}$/;
 
 const FORMATO_JWT = /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/;
+// randomBytes(32) em base64url, como o servidor gera.
+export const FORMATO_RENOVACAO = /^[A-Za-z0-9_-]{43}$/;
 // Data em ISO 8601 com fuso UTC, como o servidor grava (toISOString).
 const FORMATO_DATA = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/;
 const SO_SEGUNDOS = /^\d{1,6}$/;
@@ -185,6 +189,27 @@ export function entrarNaConta(credenciais: Credenciais, opcoes: Opcoes = {}): Pr
     if (status === 401) return { ok: false, falha: { tipo: "credenciais" } };
     return null;
   });
+}
+
+// 1.8: troca o código de renovação por um token e um código novos. 401: a
+// sessão acabou (saiu, ficou parada demais ou o código foi copiado).
+export function renovarSessao(renovacao: string, opcoes: Opcoes = {}): Promise<ResultadoLogin> {
+  const enviadoEm = (opcoes.agora ?? Date.now)();
+  return requisitar({ metodo: "POST", caminho: "/auth/renovar", renovacao }, opcoes, (status, corpo) => {
+    if (status === 200) {
+      const sessao = loginConfirmado(corpo, enviadoEm);
+      return sessao?.renovacao === undefined ? INESPERADA : { ok: true, sessao };
+    }
+    if (status === 401) return { ok: false, falha: { tipo: "sessao-invalida" } };
+    return null;
+  });
+}
+
+// 1.8: apaga a sessão no servidor. Sempre 204; a saída local não depende dela.
+export function sairDaSessao(renovacao: string, opcoes: Opcoes = {}): Promise<ResultadoRevogacao> {
+  return requisitar({ metodo: "POST", caminho: "/auth/sair", renovacao }, opcoes, (status) =>
+    status === 204 ? { ok: true } : null,
+  );
 }
 
 // GET /auth/me: o servidor confere a assinatura e o prazo do token e devolve
@@ -564,6 +589,7 @@ export function excluirConta(token: string, password: string, opcoes: Opcoes = {
 type Pedido =
   | { metodo: "POST"; caminho: "/auth/me/delete"; token: string; corpo: { password: string; confirmation: "EXCLUIR" } }
   | { metodo: "POST"; caminho: "/auth/register" | "/auth/login"; credenciais: Credenciais }
+  | { metodo: "POST"; caminho: "/auth/renovar" | "/auth/sair"; renovacao: string }
   | { metodo: "POST"; caminho: "/servers"; token: string; nome: string }
   | {
       metodo: "POST";
@@ -657,6 +683,9 @@ function montarCorpo(pedido: Pedido): { headers: Record<string, string>; body?: 
           headers: { Authorization: `Bearer ${pedido.token}`, "Content-Type": "application/json" },
           body: JSON.stringify(pedido.corpo),
         };
+      }
+      if ("renovacao" in pedido) {
+        return { headers: { "Content-Type": "application/json" }, body: JSON.stringify({ refreshToken: pedido.renovacao }) };
       }
       if (pedido.caminho === "/servers") {
         // Só o nome, sem espaços externos (a API confere de novo).
@@ -863,5 +892,10 @@ function loginConfirmado(corpo: unknown, enviadoEm: number): SessaoDoLogin | nul
   if (expiresIn <= 0 || expiresIn > UM_DIA_EM_SEGUNDOS) return null;
   const usuario = usuarioValido(corpo.user);
   if (usuario === null) return null;
-  return { token: accessToken, expiraEm: enviadoEm + expiresIn * 1000, usuario };
+  const sessao: SessaoDoLogin = { token: accessToken, expiraEm: enviadoEm + expiresIn * 1000, usuario };
+  // Opcional: um servidor anterior à 1.8 não manda; aí o prazo volta a ser absoluto.
+  const { refreshToken } = corpo;
+  if (refreshToken === undefined) return sessao;
+  if (typeof refreshToken !== "string" || !FORMATO_RENOVACAO.test(refreshToken)) return null;
+  return { ...sessao, renovacao: refreshToken };
 }

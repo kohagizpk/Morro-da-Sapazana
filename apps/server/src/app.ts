@@ -11,6 +11,7 @@ import { registrarRotaConta } from "./auth/conta.ts";
 import { erroDeLimite, type LimiteTentativas } from "./auth/credenciais.ts";
 import { registrarExclusao } from "./auth/exclusao.ts";
 import { registrarRotaLogin } from "./auth/login.ts";
+import { registrarRotasSessao } from "./auth/renovacao.ts";
 import { registrarRotasPerfil } from "./auth/perfil.ts";
 import { gerarHashFicticio } from "./auth/senha.ts";
 import { registrarJwt, TAMANHO_MINIMO_CHAVE } from "./auth/token.ts";
@@ -28,6 +29,8 @@ export interface OpcoesApp {
   limiteCadastro?: LimiteTentativas;
   // Tentativas de login por IP (contador separado). Padrão: 10 a cada 15 minutos.
   limiteLogin?: LimiteTentativas;
+  // Renovações e saídas por IP (contador de cada rota). Padrão: 60 a cada 15 minutos.
+  limiteRenovacao?: LimiteTentativas;
   // Chave que assina os tokens. Só os testes informam uma. Sem ela, cada
   // instância do servidor sorteia a própria chave ao iniciar.
   chaveJwt?: Uint8Array;
@@ -58,6 +61,8 @@ export interface OpcoesApp {
 // 1.5c: com o cadastro livre, 5 contas por hora por IP (antes, 10 a cada 15 min).
 const LIMITE_CADASTRO_PADRAO: LimiteTentativas = { maximo: 5, janelaMs: 60 * 60 * 1000 };
 const LIMITE_LOGIN_PADRAO: LimiteTentativas = { maximo: 10, janelaMs: 15 * 60 * 1000 };
+// Cada aba aberta renova a cada ~14 min; 60 dá folga para uma casa inteira no mesmo IP.
+const LIMITE_RENOVACAO_PADRAO: LimiteTentativas = { maximo: 60, janelaMs: 15 * 60 * 1000 };
 const LIMITE_GERACAO_CONVITES_PADRAO: LimiteTentativas = { maximo: 20, janelaMs: 60 * 60 * 1000 };
 const LIMITE_ENTRADA_CONVITE_PADRAO: LimiteTentativas = { maximo: 10, janelaMs: 15 * 60 * 1000 };
 const LIMITE_ENVIO_MENSAGENS_PADRAO: LimiteTentativas = { maximo: 30, janelaMs: 60 * 1000 };
@@ -169,6 +174,8 @@ export async function construirApp(opcoes: OpcoesApp): Promise<FastifyInstance> 
     // Primeiro hook: vale para todas as respostas (sucesso, erros, 404 e preflight).
     app.addHook("onSend", async (_requisicao, resposta) => {
       resposta.header("x-content-type-options", "nosniff");
+      // 1.8: a API só devolve dados de conta; nada fica em cache sem pedir.
+      if (!resposta.hasHeader("cache-control")) resposta.header("cache-control", "no-store");
       if (encerrando) resposta.header("connection", "close");
     });
 
@@ -223,6 +230,12 @@ export async function construirApp(opcoes: OpcoesApp): Promise<FastifyInstance> 
       db: conexao.db,
       limite: opcoes.limiteLogin ?? LIMITE_LOGIN_PADRAO,
       hashFicticio,
+      agora: opcoes.agora ?? Date.now,
+    });
+    registrarRotasSessao(app, {
+      db: conexao.db,
+      agora: opcoes.agora ?? Date.now,
+      limite: opcoes.limiteRenovacao ?? LIMITE_RENOVACAO_PADRAO,
     });
     registrarRotaConta(app, { db: conexao.db });
     registrarExclusao(app, conexao.db, avisar.amizades, avisar.servidores);

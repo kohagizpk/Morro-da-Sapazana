@@ -9,8 +9,12 @@ import { alterarContato, DIRETA, listarBloqueados, type AcaoContato } from "./ap
 // - Antes de mostrar qualquer dado da conta, o servidor confirma o token em
 //   GET /auth/me (a assinatura só pode ser conferida lá). O app não decodifica
 //   o JWT.
-// - O prazo é ABSOLUTO: vem do expiresIn do login e nunca é renovado pelas
-//   consultas. Ao vencer, a sessão acaba e o app volta ao login.
+// - O prazo do token vem do expiresIn e nunca é estendido pelas consultas.
+//   1.8: com código de renovação, um minuto antes do fim o gerenciador troca o
+//   código por um token novo (POST /auth/renovar). Sem código, ou com a
+//   renovação recusada, a sessão acaba e o app volta ao login. O código fica
+//   no "cofre": na memória no app de computador; no navegador na versão Web
+//   (cofre.ts), única exceção à regra acima.
 // - Cada nova sessão (ou saída) muda a "geração": respostas atrasadas de uma
 //   geração antiga são ignoradas.
 // - Perfil (1.1d.2): lido em GET /auth/me/profile depois da confirmação e
@@ -34,6 +38,7 @@ import type {
   ResultadoConta,
   ResultadoConviteCriado,
   ResultadoConvites,
+  ResultadoLogin,
   ResultadoEnvioMensagem,
   ResultadoMensagens,
   NovaMensagem,
@@ -240,7 +245,31 @@ export interface OpcoesSessao {
   // Variação da espera entre reconexões (testes). Padrão: Math.random.
   aleatorio?: () => number;
   aoEncerrar?: (motivo: MotivoFim) => void;
+  // 1.8: POST /auth/renovar e /auth/sair (no app: renovarSessao e
+  // sairDaSessao). Sem renovar, o prazo do login é absoluto, como antes.
+  renovar?: (codigo: string, opcoes: { sinal: AbortSignal }) => Promise<ResultadoLogin>;
+  sairNoServidor?: (codigo: string) => Promise<unknown>;
+  // Onde o código de renovação fica. Padrão: só na memória desta janela. Web:
+  // no navegador, para o login sobreviver ao F5 e a fechar o navegador.
+  cofre?: Cofre;
+  // Uma renovação por vez entre janelas que dividem o cofre (Web: Web Locks).
+  exclusivo?: <T>(acao: () => Promise<T>) => Promise<T>;
 }
+
+export interface Cofre {
+  ler(): string | null;
+  gravar(codigo: string | null): void;
+}
+
+function cofreNaMemoria(): Cofre {
+  let guardado: string | null = null;
+  return { ler: () => guardado, gravar: (codigo) => { guardado = codigo; } };
+}
+
+// Renova este tempo antes do fim do token (15 min), para nunca chegar a vencer.
+export const ANTECEDENCIA_RENOVACAO_MS = 60_000;
+// Sem rede na renovação: tenta de novo depois disto, enquanto o token valer.
+export const ESPERA_NOVA_RENOVACAO_MS = 15_000;
 
 // Mesma ordem da API (servidores e canais): criação e depois ID. A criação
 // confirmada entra no lugar certo.
@@ -289,6 +318,16 @@ export class GerenciadorSessao {
   readonly #relogio: Relogio;
   readonly #aoEncerrar: (motivo: MotivoFim) => void;
   readonly #ouvintes = new Set<() => void>();
+  readonly #renovarApi: NonNullable<OpcoesSessao["renovar"]> | null;
+  readonly #sairNoServidor: OpcoesSessao["sairNoServidor"];
+  readonly #cofre: Cofre;
+  readonly #exclusivo: NonNullable<OpcoesSessao["exclusivo"]>;
+
+  // 1.8: último código de renovação que esta janela conhece, a renovação em
+  // andamento e quando a última deu certo.
+  #codigo: string | null = null;
+  #renovacao: { descartar: boolean; controlador: AbortController } | null = null;
+  #ultimaRenovacao = -Infinity;
 
   #estado: EstadoSessao = FORA;
   #token: string | null = null;
@@ -350,6 +389,10 @@ export class GerenciadorSessao {
     this.#criarCanal = opcoes.criarCanal ?? null;
     this.#relogio = opcoes.relogio ?? RELOGIO_DO_SISTEMA;
     this.#aoEncerrar = opcoes.aoEncerrar ?? (() => {});
+    this.#renovarApi = opcoes.renovar ?? null;
+    this.#sairNoServidor = opcoes.sairNoServidor;
+    this.#cofre = opcoes.cofre ?? cofreNaMemoria();
+    this.#exclusivo = opcoes.exclusivo ?? ((acao) => acao());
     const listarMensagens = opcoes.listarMensagens ?? null;
     const enviarMensagem = opcoes.enviarMensagem ?? null;
     this.conversas = new GerenciadorConversa({
@@ -450,7 +493,13 @@ export class GerenciadorSessao {
             novidade: ({ serverId, channelId }) => this.conversas.novidade(serverId, channelId),
             semAcesso: ({ serverId, channelId }) => this.conversas.perdeuAcesso(serverId, channelId),
             indisponivel: () => this.conversas.indisponivel(),
-            sessaoRecusada: () => this.#encerrar("recusada"),
+            // 4003 chega quando o prazo antigo da conexão acaba antes da
+            // renovação (computador dormindo). Renova; se acabou de renovar,
+            // a recusa é real.
+            sessaoRecusada: () => {
+              if (this.#podeRenovar() && this.#relogio.agora() - this.#ultimaRenovacao > 30_000) this.#renovar();
+              else this.#encerrar("recusada");
+            },
             avisar: () => this.#avisar(),
           });
   }
@@ -496,10 +545,12 @@ export class GerenciadorSessao {
     this.#token = sessao.token;
     this.#idDaConta = sessao.usuario.id;
     this.#expiraEm = sessao.expiraEm;
+    this.#codigo = sessao.renovacao ?? null;
+    this.#cofre.gravar(this.#codigo);
     this.#bloqueios = this.#bloqueiosPorConta.get(sessao.usuario.id) ?? SEM_BLOQUEIO;
     this.#agendarFim();
     if (this.#venceu()) {
-      this.#encerrar("expirou");
+      this.#vencido();
       return;
     }
     this.#confirmar(null);
@@ -507,7 +558,18 @@ export class GerenciadorSessao {
 
   // Botão "Tentar novamente" depois de uma falha temporária.
   tentarNovamente(): void {
-    if (this.#estado.fase === "falha") this.retomar();
+    if (this.#estado.fase !== "falha") return;
+    if (this.#token === null) this.restaurar();
+    else this.retomar();
+  }
+
+  // 1.8: ao abrir o app, entra sozinho se o cofre guardou um código.
+  // false: nada a restaurar (o login aparece).
+  restaurar(): boolean {
+    if (this.#token !== null || this.#renovacao !== null || !this.#podeRenovar()) return false;
+    this.#mudar({ fase: "verificando", usuario: null });
+    this.#renovar();
+    return true;
   }
 
   // A janela voltou a ter foco ou ficou visível (inclusive depois de o
@@ -515,7 +577,7 @@ export class GerenciadorSessao {
   retomar(): void {
     if (this.#token === null) return;
     if (this.#venceu()) {
-      this.#encerrar("expirou");
+      this.#vencido();
       return;
     }
     if (this.#requisicao !== null) return; // já há uma conferência em andamento
@@ -543,7 +605,7 @@ export class GerenciadorSessao {
     const confirmada = estado.fase === "ativa" || (estado.fase === "verificando" && estado.usuario !== null);
     if (token === null || !confirmada) return;
     if (this.#venceu()) {
-      this.#encerrar("expirou");
+      this.#vencido();
       return;
     }
     if (this.#leituraPerfil !== null || this.#envioPerfil !== null) return;
@@ -560,7 +622,7 @@ export class GerenciadorSessao {
         if (geracao !== this.#geracao || versao !== this.#versaoPerfil || controlador.signal.aborted) return;
         this.#leituraPerfil = null;
         if (this.#venceu()) {
-          this.#encerrar("expirou");
+          this.#vencido();
           return;
         }
         if (resultado.ok) {
@@ -582,7 +644,7 @@ export class GerenciadorSessao {
     const listar = this.#listar;
     if (token === null || listar === null || !this.#confirmada()) return;
     if (this.#venceu()) {
-      this.#encerrar("expirou");
+      this.#vencido();
       return;
     }
     this.#leituraServidores?.abort();
@@ -599,7 +661,7 @@ export class GerenciadorSessao {
         if (geracao !== this.#geracao || versao !== this.#versaoServidores || controlador.signal.aborted) return;
         this.#leituraServidores = null;
         if (this.#venceu()) {
-          this.#encerrar("expirou");
+          this.#vencido();
           return;
         }
         if (resultado.ok) {
@@ -622,7 +684,7 @@ export class GerenciadorSessao {
     if (token === null) return { tipo: "encerrada" };
     if (criar === null) return { tipo: "recusado" };
     if (this.#venceu()) {
-      this.#encerrar("expirou");
+      this.#vencido();
       return { tipo: "encerrada" };
     }
     if (this.#envioServidor !== null) return { tipo: "ocupado" };
@@ -635,7 +697,7 @@ export class GerenciadorSessao {
     if (geracao !== this.#geracao) return { tipo: "encerrada" };
     this.#envioServidor = null;
     if (this.#venceu()) {
-      this.#encerrar("expirou");
+      this.#vencido();
       return { tipo: "encerrada" };
     }
     if (resultado.ok) {
@@ -881,7 +943,7 @@ export class GerenciadorSessao {
     const token = this.#token;
     if (token === null || !this.#confirmada()) return null;
     if (this.#venceu()) {
-      this.#encerrar("expirou");
+      this.#vencido();
       return null;
     }
     const geracao = this.#geracao;
@@ -894,7 +956,7 @@ export class GerenciadorSessao {
     externo?.removeEventListener("abort", cancelar);
     if (geracao !== this.#geracao) return null;
     if (this.#venceu()) {
-      this.#encerrar("expirou");
+      this.#vencido();
       return null;
     }
     if (!resultado.ok && resultado.falha.tipo === "sessao-invalida") {
@@ -932,7 +994,7 @@ export class GerenciadorSessao {
     const token = this.#token;
     if (token === null) return { tipo: "encerrada" };
     if (this.#venceu()) {
-      this.#encerrar("expirou");
+      this.#vencido();
       return { tipo: "encerrada" };
     }
     if (this.#envioPerfil !== null) return { tipo: "ocupado" };
@@ -955,7 +1017,7 @@ export class GerenciadorSessao {
     if (geracao !== this.#geracao) return { tipo: "encerrada" };
     this.#envioPerfil = null;
     if (this.#venceu()) {
-      this.#encerrar("expirou");
+      this.#vencido();
       return { tipo: "encerrada" };
     }
     if (resultado.ok) {
@@ -983,10 +1045,98 @@ export class GerenciadorSessao {
     }
   }
 
-  // "Sair da conta": funciona sem servidor (a saída é só local).
+  // "Sair da conta": a saída local não depende do servidor. Se houver código,
+  // a sessão também é apagada lá (sem esperar nem repetir).
   sair(): void {
     if (this.#token === null && this.#estado.fase === "fora") return;
+    const codigo = this.#cofre.ler() ?? this.#codigo;
+    if (codigo !== null) this.#sairNoServidor?.(codigo).catch(() => {});
     this.#encerrar("saiu");
+  }
+
+  #podeRenovar(): boolean {
+    return this.#renovarApi !== null && (this.#cofre.ler() ?? this.#codigo) !== null;
+  }
+
+  // Prazo vencido (ou quase): renova se der; senão, a sessão acaba.
+  #vencido(): void {
+    if (this.#podeRenovar()) this.#renovar();
+    else this.#encerrar("expirou");
+  }
+
+  // Troca o código por um token novo. Uma por vez; entre abas, o exclusivo
+  // garante que cada uma use o código mais novo do cofre (outra aba pode ter
+  // acabado de trocar). Sair durante a troca descarta o resultado.
+  #renovar(): void {
+    const renovar = this.#renovarApi;
+    if (renovar === null || this.#renovacao !== null) return;
+    const geracao = this.#geracao;
+    const conhecido = this.#codigo;
+    const atual = { descartar: false, controlador: new AbortController() };
+    this.#renovacao = atual;
+    if (this.#token !== null && this.#venceu() && this.#estado.fase === "ativa") {
+      this.#mudar({ fase: "verificando", usuario: this.#estado.usuario });
+    }
+    void this.#exclusivo(async (): Promise<ResultadoLogin | null> => {
+      const codigo = this.#cofre.ler() ?? conhecido;
+      if (codigo === null || atual.descartar) return null;
+      const resultado = await renovar(codigo, { sinal: atual.controlador.signal }).catch((): ResultadoLogin => SEM_CONEXAO);
+      if (atual.descartar) return resultado;
+      if (resultado.ok) this.#cofre.gravar(resultado.sessao.renovacao ?? null);
+      else if (resultado.falha.tipo === "sessao-invalida" && this.#cofre.ler() === codigo) this.#cofre.gravar(null);
+      return resultado;
+    })
+      .catch((): ResultadoLogin => SEM_CONEXAO)
+      .then((resultado) => {
+        if (this.#renovacao === atual) this.#renovacao = null;
+        if (geracao !== this.#geracao || atual.descartar) return;
+        this.#aposRenovar(resultado);
+      });
+  }
+
+  #aposRenovar(resultado: ResultadoLogin | null): void {
+    if (resultado === null) {
+      this.#encerrar("expirou"); // outra aba saiu: o cofre ficou vazio
+      return;
+    }
+    if (resultado.ok) {
+      const { sessao } = resultado;
+      // Ao abrir o app (restaurar), entra como num login.
+      if (this.#idDaConta === null) {
+        this.iniciar(sessao);
+        return;
+      }
+      if (sessao.usuario.id !== this.#idDaConta) {
+        this.#encerrar("invalida"); // outra aba entrou com outra conta
+        return;
+      }
+      this.#token = sessao.token;
+      this.#expiraEm = sessao.expiraEm;
+      this.#codigo = sessao.renovacao ?? null;
+      this.#ultimaRenovacao = this.#relogio.agora();
+      if (this.#temporizador !== null) this.#relogio.cancelar(this.#temporizador);
+      this.#agendarFim();
+      this.#tempoReal?.renovar(sessao.token);
+      if (this.#estado.fase === "ativa") this.#tempoReal?.ligar();
+      else this.#confirmar(this.#estado.fase === "verificando" ? this.#estado.usuario : null);
+      return;
+    }
+    if (resultado.falha.tipo === "cancelado") return;
+    if (resultado.falha.tipo === "sessao-invalida") {
+      this.#encerrar("recusada");
+      return;
+    }
+    // Sem resposta confiável: tenta de novo enquanto o token vale; depois,
+    // a tela mostra "Tentar novamente" (e o foco na janela também tenta).
+    if (this.#token !== null && !this.#venceu()) {
+      if (this.#temporizador !== null) this.#relogio.cancelar(this.#temporizador);
+      this.#temporizador = this.#relogio.agendar(() => {
+        this.#temporizador = null;
+        this.#renovar();
+      }, ESPERA_NOVA_RENOVACAO_MS);
+      return;
+    }
+    this.#mudar({ fase: "falha", falha: falhaTemporaria(resultado.falha) ?? "erro-servidor" });
   }
 
   #confirmar(usuarioAtual: Usuario | null): void {
@@ -1012,7 +1162,7 @@ export class GerenciadorSessao {
   #tratar(resultado: ResultadoConta, perfilMudouDepois: boolean): void {
     // O prazo venceu enquanto esperava: não mostra nada.
     if (this.#venceu()) {
-      this.#encerrar("expirou");
+      this.#vencido();
       return;
     }
     if (resultado.ok) {
@@ -1046,14 +1196,16 @@ export class GerenciadorSessao {
     this.#encerrar(resultado.falha.tipo === "sessao-invalida" ? "recusada" : "invalida");
   }
 
+  // Com código de renovação, o alvo é um pouco antes do fim do token.
   #agendarFim(): void {
-    const restante = this.#expiraEm - this.#relogio.agora();
+    const antecedencia = this.#podeRenovar() ? ANTECEDENCIA_RENOVACAO_MS : 0;
+    const restante = this.#expiraEm - antecedencia - this.#relogio.agora();
     this.#temporizador = this.#relogio.agendar(
       () => {
         this.#temporizador = null;
         // Um temporizador pode disparar um pouco antes (ou ter sido dividido):
         // confere de novo no relógio antes de encerrar.
-        if (this.#venceu()) this.#encerrar("expirou");
+        if (this.#relogio.agora() >= this.#expiraEm - antecedencia) this.#vencido();
         else this.#agendarFim();
       },
       Math.min(Math.max(restante, 0), ESPERA_MAXIMA_MS),
@@ -1096,6 +1248,14 @@ export class GerenciadorSessao {
   }
 
   #encerrar(motivo: MotivoFim): void {
+    // Sair e excluir esquecem o login de vez. Nos outros motivos, só o código
+    // desta janela: outra aba pode ter acabado de entrar com um novo.
+    const guardado = this.#cofre.ler();
+    if (motivo === "saiu" || motivo === "excluida" || guardado === this.#codigo) this.#cofre.gravar(null);
+    if (this.#renovacao !== null) {
+      this.#renovacao.descartar = true;
+      this.#renovacao.controlador.abort();
+    }
     this.#limpar();
     this.#mudar(FORA);
     this.#aoEncerrar(motivo);
@@ -1133,6 +1293,11 @@ export class GerenciadorSessao {
     this.#idDaConta = null;
     this.#expiraEm = 0;
     this.#ultimaConfirmacao = 0;
+    // Uma renovação em andamento termina sozinha e grava o código novo no
+    // cofre (o servidor já trocou), mas a geração nova ignora a resposta.
+    this.#renovacao = null;
+    this.#codigo = null;
+    this.#ultimaRenovacao = -Infinity;
   }
 
   #mudar(estado: EstadoSessao): void {

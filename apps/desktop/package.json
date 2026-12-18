@@ -25,7 +25,7 @@
   "scripts": {
     "dev:frontend": "vite",
     "build:frontend": "tsc --noEmit && vite build",
-    "build:web": "tsc --noEmit && vite build --base /app/ --outDir ../web/public/app --emptyOutDir",
+    "build:web": "tsc --noEmit && vite build --mode web --base /app/ --outDir ../web/public/app --emptyOutDir",
     "build:frontend:diagnostico":"tsc --noEmit && vite build --mode diagnostico",
     "dev:desktop": "tauri dev",
     "build": "tauri build --debug --no-bundle",

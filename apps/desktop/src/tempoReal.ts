@@ -183,6 +183,12 @@ export class ClienteTempoReal {
     if (this.#estado.fase === "desligado") this.#conectar();
   }
 
+  // 1.8: token renovado. Na conexão já autenticada, estende o prazo dela sem
+  // reconectar; numa conexão nova, o auth normal já usa o token novo.
+  renovar(token: string): void {
+    if (this.#autenticado && this.#socket !== null) this.#socket.send(JSON.stringify({ type: "auth.renew", token }));
+  }
+
   // Botão "Reconectar": cancela a espera e tenta agora. Com uma tentativa já
   // em andamento, não abre outra.
   reconectar(): void {

@@ -19,6 +19,26 @@ export const users = sqliteTable("users", {
   bio: text("bio").notNull().default(""),
 });
 
+// Sessões renováveis (1.8). O código de renovação nunca é gravado: só o
+// SHA-256 dele. Cada renovação troca o código (token_hash) e guarda o anterior
+// (previous_hash): se o anterior voltar, alguém copiou o código, e a sessão é
+// apagada. Sair, ficar 90 dias sem uso ou apagar a conta apaga a linha.
+export const userSessions = sqliteTable(
+  "user_sessions",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    tokenHash: text("token_hash").notNull().unique(),
+    previousHash: text("previous_hash").unique(),
+    // UTC em ISO 8601, gerados pelo backend.
+    createdAt: text("created_at").notNull(),
+    lastUsedAt: text("last_used_at").notNull(),
+  },
+  (tabela) => [index("user_sessions_user_id_idx").on(tabela.userId)],
+);
+
 // Servidores (1.2.1): o espaço de uma comunidade. owner_id é a única fonte
 // de verdade sobre quem é dono. Sem ON DELETE: a exclusão da conta passa a
 // comunidade ao membro mais antigo ou a apaga antes (auth/exclusao.ts).
