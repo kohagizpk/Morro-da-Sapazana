@@ -16,7 +16,18 @@
 //   confirmado. Protocolo, quadro inválido, 4008, 4029 e 4030 não religam sozinhos.
 // - A "geração" muda a cada conexão e desligamento: eventos, fechamentos e
 //   temporizadores de uma conexão antiga são ignorados.
-import { type Presenca, type EventoWs, type ComandoWs, FORMATO_UUID, lerDescricaoSessao, WS_FECHAMENTO, WS_PRAZO_AUTENTICACAO_MS } from "@sapazana/shared";
+import {
+  type Presenca,
+  type EventoWs,
+  type ComandoWs,
+  FORMATO_UUID,
+  lerDescricaoSessao,
+  midiaJuntosValida,
+  posicaoJuntosValida,
+  problemaNoTextoDaMensagem,
+  WS_FECHAMENTO,
+  WS_PRAZO_AUTENTICACAO_MS,
+} from "@sapazana/shared";
 import type { Relogio } from "./sessao";
 
 // O pedaço do WebSocket do navegador que usamos (substituível nos testes).
@@ -90,7 +101,10 @@ export function esperaReconexao(tentativa: number, aleatorio: number): number {
 const EVENTO_MAXIMO_BYTES = 24 * 1024;
 
 // 2.1: eventos que vão para o motor da chamada.
-export type EventoChamada = Extract<EventoWs, { type: "calls.state" | "call.joined" | "call.error" | "call.left" | "call.signal" }>;
+export type EventoChamada = Extract<
+  EventoWs,
+  { type: "calls.state" | "call.joined" | "call.error" | "call.left" | "call.signal" | "call.chat" | "call.together" }
+>;
 const ids = (valor: unknown): valor is string[] => Array.isArray(valor) && valor.every(uuid);
 
 const DESLIGADO: EstadoTempoReal = { fase: "desligado" };
@@ -169,6 +183,23 @@ export function lerEventoWs(dados: unknown): EventoWs | null {
         ? { type: o.type, from: o.from, description }
         : null;
     }
+    case "call.together":
+      return exatas(o, ["type", "from", "media", "playing", "position"]) &&
+        uuid(o.from) &&
+        (o.media === null || midiaJuntosValida(o.media)) &&
+        typeof o.playing === "boolean" &&
+        posicaoJuntosValida(o.position)
+        ? { type: o.type, from: o.from, media: o.media, playing: o.playing, position: o.position }
+        : null;
+    case "call.chat":
+      return exatas(o, ["type", "from", "text", "sentAt"]) &&
+        uuid(o.from) &&
+        typeof o.text === "string" &&
+        problemaNoTextoDaMensagem(o.text) === null &&
+        typeof o.sentAt === "string" &&
+        !Number.isNaN(Date.parse(o.sentAt))
+        ? { type: o.type, from: o.from, text: o.text, sentAt: o.sentAt }
+        : null;
     default:
       return null;
   }
@@ -227,7 +258,12 @@ export class ClienteTempoReal {
 
   // 2.1: comando de chamada. false: sem conexão autenticada ou sem folga no
   // limite de comandos agora; nada foi enviado.
-  enviarChamada(comando: Extract<ComandoWs, { type: "calls.get" | "call.join" | "call.leave" | "call.signal" }>): boolean {
+  enviarChamada(
+    comando: Extract<
+      ComandoWs,
+      { type: "calls.get" | "call.join" | "call.leave" | "call.signal" | "call.chat" | "call.chat.enable" | "call.together" }
+    >,
+  ): boolean {
     const agora = this.#porta.relogio.agora();
     this.#enviados = this.#enviados.filter((t) => agora - t < JANELA_COMANDOS_MS);
     // Deixa 2 de folga para a inscrição do canal aberto.
@@ -372,6 +408,8 @@ export class ClienteTempoReal {
       case "call.error":
       case "call.left":
       case "call.signal":
+      case "call.chat":
+      case "call.together":
         this.#porta.chamada?.(evento);
         return;
       case "servers.changed":

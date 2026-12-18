@@ -221,7 +221,7 @@ img.mensagem__foto {
 
 .chamada__barra-texto {
   display: inline-flex;
-  flex: 1;
+  flex: 1 1 100%;
   align-items: center;
   gap: 8px;
   min-width: 0;
@@ -231,4 +231,238 @@ img.mensagem__foto {
 
 .chamada__sair {
   color: var(--erro-campo);
+}
+
+/* 2.2, 2.4 e 2.5 · ajustes de áudio, menu da Live e palco da chamada. */
+.chamada__ajustes {
+  position: relative;
+}
+
+.chamada__menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 260px;
+  max-width: 320px;
+  padding: 10px;
+  border: 1px solid var(--destaque);
+  border-radius: 10px;
+  background: var(--campo-fundo);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.3);
+}
+
+.chamada__menu-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.chamada__menu-item:hover,
+.chamada__menu-item:focus-visible {
+  background: var(--botao-conta-hover);
+}
+
+.chamada__campo {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.85rem;
+}
+
+.chamada__campo--linha {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+}
+
+.chamada__campo select {
+  max-width: 100%;
+  padding: 6px;
+  border: 1px solid var(--destaque);
+  border-radius: 8px;
+  background: var(--campo-fundo);
+  color: inherit;
+  font: inherit;
+}
+
+.chamada__nota {
+  margin: 0;
+  font-size: 0.8rem;
+  opacity: 0.8;
+}
+
+.chamada__nota--erro {
+  color: var(--erro-campo);
+  opacity: 1;
+}
+
+.chamada__medidor {
+  display: block;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--botao-conta-hover);
+  overflow: hidden;
+}
+
+.chamada__medidor > span {
+  display: block;
+  width: 0;
+  height: 100%;
+  background: var(--destaque);
+  transition: width 80ms linear;
+}
+
+.chamada__palco {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 8px;
+  margin: 0 0 12px;
+}
+
+.chamada__quadro {
+  position: relative;
+  margin: 0;
+  border-radius: 10px;
+  background: #000;
+  overflow: hidden;
+}
+
+.chamada__quadro video {
+  display: block;
+  width: 100%;
+  max-height: 55vh;
+  object-fit: contain;
+}
+
+.chamada__quadro figcaption {
+  position: absolute;
+  left: 8px;
+  bottom: 8px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: rgb(0 0 0 / 0.6);
+  color: #fff;
+  font-size: 0.8rem;
+}
+
+.chamada__nota--titulo {
+  font-weight: 600;
+  opacity: 1;
+}
+
+.chamada__menu-item:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.chamada__menu {
+  max-height: 60vh;
+  overflow-y: auto;
+}
+
+/* 2.3 · chat da chamada */
+.chamada__chat {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--destaque);
+  border-radius: 10px;
+  background: var(--campo-fundo);
+}
+
+.chamada__chat-lista {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 30vh;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.chamada__chat-lista li p {
+  margin: 2px 0 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.chamada__chat-autor {
+  margin-right: 8px;
+  font-weight: 600;
+}
+
+.chamada__chat-envio {
+  display: flex;
+  gap: 8px;
+}
+
+.chamada__chat-envio input {
+  flex: 1;
+  min-width: 0;
+  padding: 8px;
+  border: 1px solid var(--destaque);
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+
+/* 2.7 · Juntos */
+.chamada__juntos {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--destaque);
+  border-radius: 10px;
+}
+
+.chamada__juntos-acoes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.chamada__juntos-video {
+  width: 100%;
+  max-width: 960px;
+  aspect-ratio: 16 / 9;
+  border: 0;
+  border-radius: 8px;
+}
+
+.chamada__juntos-som {
+  width: 100%;
+  height: 166px;
+  border: 0;
+  border-radius: 8px;
+}
+
+.chamada__juntos-form {
+  min-width: 320px;
+}
+
+.chamada__juntos-form input {
+  padding: 8px;
+  border: 1px solid var(--destaque);
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
 }

@@ -596,6 +596,7 @@ impl Medicao {
         Ok(medicao)
     }
 
+    #[cfg_attr(not(any(dev, test)), allow(dead_code))]
     pub fn leitura(&self) -> Leitura {
         *travar(&self.0.leitura)
     }
@@ -687,7 +688,7 @@ pub fn descende_de(pid: u32, raiz: u32) -> Option<bool> {
 
 // ── Comandos do Tauri ───────────────────────────────────────────────────────
 
-#[cfg(all(dev, target_os = "linux"))]
+#[cfg(target_os = "linux")]
 pub mod comandos {
     use super::*;
     use serde_json::json;
@@ -705,7 +706,13 @@ pub mod comandos {
     }
 
     fn validar(webview: &Webview) -> Result<(), String> {
-        if crate::diagnostico_midia::contexto_valido(webview) {
+        // Em desenvolvimento, a origem do Vite conferida pelo diagnóstico; no
+        // app empacotado (2.5b), a janela principal com a interface do app.
+        #[cfg(dev)]
+        let valida = crate::diagnostico_midia::contexto_valido(webview);
+        #[cfg(not(dev))]
+        let valida = crate::janela_do_app(webview);
+        if valida {
             Ok(())
         } else {
             Err("origem-invalida".into())
@@ -740,6 +747,7 @@ pub mod comandos {
     }
 
     #[tauri::command]
+    #[cfg_attr(not(dev), allow(dead_code))]
     pub async fn audio_live_iniciar(webview: Webview, opcao: usize) -> Result<(), String> {
         ligar(&webview, opcao, None)
     }
@@ -751,6 +759,7 @@ pub mod comandos {
     }
 
     #[tauri::command]
+    #[cfg_attr(not(dev), allow(dead_code))]
     pub fn audio_live_estado(webview: Webview) -> Result<Value, String> {
         validar(&webview)?;
         let estado = webview.state::<Estado>();

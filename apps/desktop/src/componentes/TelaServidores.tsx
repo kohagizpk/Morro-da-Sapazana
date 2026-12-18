@@ -577,7 +577,9 @@ export default function TelaServidores({
           {anuncio}
         </p>
 
-        {chamada !== null && <BarraDaChamada chamada={chamada} onde={ondeDaChamada} />}
+        {chamada !== null && (
+          <BarraDaChamada chamada={chamada} onde={ondeDaChamada} acoes={imagens} idConta={usuario?.id ?? ""} />
+        )}
 
         {mostrarConta ? (
           <div className="servidores__conteudo">

@@ -2,12 +2,28 @@
 // canal e Entrar), a barra com Mutar e Sair que acompanha a pessoa em qualquer
 // tela, e o som das outras pessoas. O motor está em ../chamada.ts.
 import { useEffect, useRef, useState, type MouseEvent } from "react";
-import { CircleAlert, LoaderCircle, Mic, MicOff, Phone, PhoneOff, Plus, Volume2 } from "lucide-react";
+import {
+  CircleAlert,
+  Headphones,
+  HeadphoneOff,
+  LoaderCircle,
+  MessageSquare,
+  Mic,
+  MicOff,
+  Phone,
+  PhoneOff,
+  Plus,
+  Video,
+  VideoOff,
+  Volume2,
+} from "lucide-react";
+import { AjustesDeAudio, aplicarSaida, ChatDaChamada, MenuDaLive, PalcoDaChamada } from "./ControlesDaChamada";
 import { urlDaImagem, type Canal, type PessoaAmizade, type Servidor } from "../api";
-import type { Chamada } from "../chamada";
+import type { Chamada, MensagemDaChamada } from "../chamada";
 import { inicialDoNome, MENSAGENS_DA_CHAMADA } from "../mensagens";
 import type { GerenciadorSessao } from "../sessao";
 import Foto from "./Foto";
+import { BotaoJuntos, PainelJuntos } from "./Juntos";
 
 export type AcoesMembros = Pick<GerenciadorSessao, "listarMembros">;
 
@@ -20,6 +36,7 @@ function useMembros(serverId: string, acoes: AcoesMembros, naChamada: string[]):
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: "leitura" só pede uma nova leitura.
   useEffect(() => {
+    if (serverId === "") return; // fora da chamada
     const controle = new AbortController();
     void acoes.listarMembros(serverId, controle.signal).then((resultado) => {
       if (resultado?.ok) setLido({ serverId, mapa: new Map(resultado.membros.map((pessoa) => [pessoa.id, pessoa])) });
@@ -199,46 +216,138 @@ export default function PainelChamada({
 }
 
 // Aparece em qualquer tela enquanto a pessoa está (ou entrando) numa chamada.
-export function BarraDaChamada({ chamada, onde }: { chamada: Chamada; onde: string }) {
+export function BarraDaChamada({
+  chamada,
+  onde,
+  acoes,
+  idConta,
+}: {
+  chamada: Chamada;
+  onde: string;
+  acoes: AcoesMembros;
+  idConta: string;
+}) {
   const fase = chamada.fase;
+  const serverId = fase.fase === "fora" ? "" : fase.serverId;
+  const membros = useMembros(serverId, acoes, [...chamada.pessoas().keys(), ...chamada.chat.map((m) => m.de)]);
+  // 2.3: o chat abre num painel abaixo da barra; fechado, mostra quantas chegaram.
+  const [chatAberto, setChatAberto] = useState(false);
+  const [ultimaVista, setUltimaVista] = useState<MensagemDaChamada | null>(null);
+  const ultima = chamada.chat.at(-1) ?? null;
+  useEffect(() => {
+    if (chatAberto) setUltimaVista(ultima);
+  }, [chatAberto, ultima]);
   if (fase.fase === "fora") return null;
+  const naoLidas = chatAberto ? 0 : chamada.chat.length - 1 - chamada.chat.indexOf(ultimaVista as MensagemDaChamada);
   const entrando = fase.fase === "entrando";
+  const nomes = membros && new Map([...membros].map(([id, pessoa]) => [id, pessoa.displayName]));
+  const mudo = chamada.mudo || chamada.surdo;
   return (
-    <section className="chamada__barra" aria-label="Chamada de voz">
-      <p role="status" className="chamada__barra-texto">
-        {entrando ? (
-          <LoaderCircle className="painel-sessao__girando" aria-hidden="true" focusable="false" size={16} />
-        ) : (
-          <Phone aria-hidden="true" focusable="false" size={16} />
+    <>
+      <section className="chamada__barra" aria-label="Chamada de voz">
+        <p role="status" className="chamada__barra-texto">
+          {entrando ? (
+            <LoaderCircle className="painel-sessao__girando" aria-hidden="true" focusable="false" size={16} />
+          ) : (
+            <Phone aria-hidden="true" focusable="false" size={16} />
+          )}
+          {entrando ? "Entrando na chamada…" : `Em chamada: ${onde}`}
+        </p>
+        <button type="button" className="botao-conta" aria-pressed={mudo} onClick={() => chamada.alternarMudo()}>
+          {mudo ? (
+            <MicOff aria-hidden="true" focusable="false" size={16} />
+          ) : (
+            <Mic aria-hidden="true" focusable="false" size={16} />
+          )}
+          {mudo ? "Ativar microfone" : "Silenciar"}
+        </button>
+        <button
+          type="button"
+          className="botao-conta"
+          aria-pressed={chamada.surdo}
+          onClick={() => chamada.alternarSurdo()}
+        >
+          {chamada.surdo ? (
+            <HeadphoneOff aria-hidden="true" focusable="false" size={16} />
+          ) : (
+            <Headphones aria-hidden="true" focusable="false" size={16} />
+          )}
+          {chamada.surdo ? "Voltar a ouvir" : "Ensurdecer"}
+        </button>
+        {!entrando && (
+          <>
+            <button
+              type="button"
+              className="botao-conta"
+              aria-pressed={chamada.cameraLocal !== null}
+              onClick={() => (chamada.cameraLocal ? chamada.desligarCamera() : void chamada.ligarCamera())}
+            >
+              {chamada.cameraLocal ? (
+                <VideoOff aria-hidden="true" focusable="false" size={16} />
+              ) : (
+                <Video aria-hidden="true" focusable="false" size={16} />
+              )}
+              {chamada.cameraLocal ? "Desligar câmera" : "Câmera"}
+            </button>
+            <MenuDaLive chamada={chamada} />
+            <BotaoJuntos chamada={chamada} />
+          </>
         )}
-        {entrando ? "Entrando na chamada…" : `Em chamada: ${onde}`}
-      </p>
-      <button type="button" className="botao-conta" aria-pressed={chamada.mudo} onClick={() => chamada.alternarMudo()}>
-        {chamada.mudo ? <MicOff aria-hidden="true" focusable="false" size={16} /> : <Mic aria-hidden="true" focusable="false" size={16} />}
-        {chamada.mudo ? "Ativar microfone" : "Silenciar"}
-      </button>
-      <button type="button" className="botao-conta chamada__sair" onClick={() => chamada.sair()}>
-        <PhoneOff aria-hidden="true" focusable="false" size={16} />
-        Sair da chamada
-      </button>
-    </section>
+        {!entrando && (
+          <button
+            type="button"
+            className="botao-conta"
+            aria-pressed={chatAberto}
+            onClick={() => setChatAberto(!chatAberto)}
+          >
+            <MessageSquare aria-hidden="true" focusable="false" size={16} />
+            Chat
+            {naoLidas > 0 && (
+              <span className="chamada__contagem">
+                {naoLidas}
+                <span className="sr-only">{naoLidas === 1 ? " mensagem nova" : " mensagens novas"}</span>
+              </span>
+            )}
+          </button>
+        )}
+        <AjustesDeAudio chamada={chamada} />
+        <button type="button" className="botao-conta chamada__sair" onClick={() => chamada.sair()}>
+          <PhoneOff aria-hidden="true" focusable="false" size={16} />
+          Sair da chamada
+        </button>
+      </section>
+      {chamada.erroMidia !== null && (
+        <p role="alert" className="painel-sessao__alerta">
+          <CircleAlert aria-hidden="true" focusable="false" size={16} />
+          {MENSAGENS_DA_CHAMADA[chamada.erroMidia]}
+        </p>
+      )}
+      {chatAberto && !entrando && <ChatDaChamada chamada={chamada} nomes={nomes} idConta={idConta} />}
+      {!entrando && <PainelJuntos chamada={chamada} nomes={nomes} />}
+      <PalcoDaChamada chamada={chamada} nomes={nomes} />
+    </>
   );
 }
 
-function SomDaPessoa({ audio }: { audio: MediaStream }) {
+function SomDaPessoa({ audio, saida, surdo }: { audio: MediaStream; saida: string | null; surdo: boolean }) {
   const elemento = useRef<HTMLAudioElement>(null);
   useEffect(() => {
     if (elemento.current) elemento.current.srcObject = audio;
   }, [audio]);
+  useEffect(() => aplicarSaida(elemento.current, saida), [saida]);
   // biome-ignore lint/a11y/useMediaCaption: voz ao vivo de outra pessoa, não há legenda.
-  return <audio ref={elemento} autoPlay />;
+  return <audio ref={elemento} autoPlay muted={surdo} />;
 }
 
 // Fica na tela principal inteira: o som não pode parar ao trocar de tela.
 export function SomDaChamada({ chamada }: { chamada: Chamada }) {
   return (
     <>
-      {[...chamada.pessoas()].map(([id, pessoa]) => (pessoa.audio === null ? null : <SomDaPessoa key={id} audio={pessoa.audio} />))}
+      {[...chamada.pessoas()].map(([id, pessoa]) =>
+        pessoa.audio === null ? null : (
+          <SomDaPessoa key={id} audio={pessoa.audio} saida={chamada.saidaId} surdo={chamada.surdo} />
+        ),
+      )}
     </>
   );
 }

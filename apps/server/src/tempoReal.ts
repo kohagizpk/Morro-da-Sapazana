@@ -24,6 +24,8 @@ import {
   type EventoWs,
   type Presenca,
   lerComandoWs,
+  type MidiaJuntos,
+  POSICAO_JUNTOS_MAXIMA,
   WS_CAMINHO,
   WS_FECHAMENTO,
   WS_INTERVALO_PING_MS,
@@ -74,6 +76,8 @@ interface Conexao {
   inscricao: { serverId: string; channelId: string } | null;
   // 2.1: a chamada em que esta janela está (no máximo uma por conta).
   chamada: { serverId: string; channelId: string } | null;
+  // 2.3: esta janela entende "call.chat" (mandou "call.chat.enable").
+  chatDaChamada: boolean;
   // Comandos e entregas em ordem.
   fila: Promise<void>;
   comandos: number[];
@@ -94,6 +98,9 @@ export async function registrarTempoReal(
   const porCanal = new Map<string, Set<Conexao>>();
   // 2.1: chave do canal → janelas na chamada, na ordem de entrada (Set preserva).
   const porChamada = new Map<string, Set<Conexao>>();
+  // 2.7: a atividade "Juntos" de cada chamada, só na memória; some quando a
+  // chamada esvazia. "em": Date.now() de quando "position" valia.
+  const juntosPorChamada = new Map<string, { from: string; media: MidiaJuntos; playing: boolean; position: number; em: number }>();
 
   await app.register(websocket, {
     options: { maxPayload: WS_QUADRO_MAXIMO_BYTES },
@@ -188,6 +195,7 @@ export async function registrarTempoReal(
         expiraEm: 0,
         inscricao: null,
         chamada: null,
+        chatDaChamada: false,
         fila: Promise.resolve(),
         comandos: [],
         vivo: true,
@@ -266,6 +274,18 @@ export async function registrarTempoReal(
         }
         if (comando.type === "call.signal") {
           enfileirar(conexao, async () => repassarSinal(conexao, comando.to, comando.description));
+          return;
+        }
+        if (comando.type === "call.chat.enable") {
+          conexao.chatDaChamada = true;
+          return;
+        }
+        if (comando.type === "call.together") {
+          enfileirar(conexao, async () => repassarJuntos(conexao, comando.media, comando.playing, comando.position));
+          return;
+        }
+        if (comando.type === "call.chat") {
+          enfileirar(conexao, async () => repassarChat(conexao, comando.text));
           return;
         }
         // Cancela já a entrega antiga. A fila também remove inscrições ainda pendentes.
@@ -402,6 +422,8 @@ export async function registrarTempoReal(
     porChamada.set(id, janelas);
     conexao.chamada = { serverId, channelId };
     enviar(conexao, { type: "call.joined", serverId, channelId, participants: outras.map((c) => c.conta as string) });
+    const juntos = juntosPorChamada.get(id);
+    if (juntos && conexao.chatDaChamada) enviar(conexao, eventoJuntos(juntos));
     avisarChamadas(serverId);
   }
 
@@ -411,7 +433,10 @@ export async function registrarTempoReal(
     const id = chave(atual.serverId, atual.channelId);
     const janelas = porChamada.get(id);
     janelas?.delete(conexao);
-    if (janelas?.size === 0) porChamada.delete(id);
+    if (janelas?.size === 0) {
+      porChamada.delete(id);
+      juntosPorChamada.delete(id);
+    }
     conexao.chamada = null;
     avisarChamadas(atual.serverId);
   }
@@ -425,6 +450,41 @@ export async function registrarTempoReal(
       if (alvo.conta === para && alvo !== conexao) {
         enfileirar(alvo, async () => enviar(alvo, { type: "call.signal", from: conexao.conta as string, description }));
       }
+    }
+  }
+
+  // 2.3: para todas as janelas da MESMA chamada que entendem o chat, inclusive
+  // quem enviou. Fora de uma chamada, descarta. Nada é guardado nem registrado.
+  function repassarChat(conexao: Conexao, text: string): void {
+    const atual = conexao.chamada;
+    if (atual === null) return;
+    const evento = {
+      type: "call.chat",
+      from: conexao.conta as string,
+      text,
+      sentAt: new Date().toISOString(),
+    } as const;
+    for (const alvo of porChamada.get(chave(atual.serverId, atual.channelId)) ?? []) {
+      if (alvo.chatDaChamada) enfileirar(alvo, async () => enviar(alvo, evento));
+    }
+  }
+
+  function eventoJuntos(j: { from: string; media: MidiaJuntos; playing: boolean; position: number; em: number }) {
+    const position = j.playing ? Math.min(POSICAO_JUNTOS_MAXIMA, j.position + (Date.now() - j.em) / 1000) : j.position;
+    return { type: "call.together", from: j.from, media: j.media, playing: j.playing, position } as const;
+  }
+
+  // 2.7: para as outras janelas da mesma chamada que entendem o evento.
+  function repassarJuntos(conexao: Conexao, media: MidiaJuntos | null, playing: boolean, position: number): void {
+    const atual = conexao.chamada;
+    if (atual === null) return;
+    const id = chave(atual.serverId, atual.channelId);
+    const from = conexao.conta as string;
+    if (media === null) juntosPorChamada.delete(id);
+    else juntosPorChamada.set(id, { from, media, playing, position, em: Date.now() });
+    const evento = media === null ? ({ type: "call.together", from, media: null, playing: false, position: 0 } as const) : { type: "call.together" as const, from, media, playing, position };
+    for (const alvo of porChamada.get(id) ?? []) {
+      if (alvo !== conexao && alvo.chatDaChamada) enfileirar(alvo, async () => enviar(alvo, evento));
     }
   }
 

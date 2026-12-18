@@ -724,6 +724,95 @@ describe("2.1 · chamadas de voz", () => {
     });
   });
 
+  it("2.3 · chat da chamada só para quem está nela e avisou que entende", async () => {
+    await comServidor({}, async (a) => {
+      const { ana, bia, caio, S, vozGeral: geral, vozOutro: outro } = await comunidade(a);
+      const [A, B, V, C] = [a.cliente(), a.cliente(), a.cliente(), a.cliente()];
+      for (const [c, quem] of [
+        [A, ana],
+        [B, bia],
+        [V, bia],
+        [C, caio],
+      ] as const)
+        await c.autenticar(quem.token);
+      // V é uma versão antiga na mesma chamada: não avisou, não recebe.
+      A.enviar({ type: "call.chat.enable" });
+      B.enviar({ type: "call.chat.enable" });
+      C.enviar({ type: "call.chat.enable" });
+      A.enviar({ type: "call.join", serverId: S, channelId: geral });
+      await ate(A, "call.joined");
+      B.enviar({ type: "call.join", serverId: S, channelId: outro });
+      await ate(B, "call.joined");
+
+      // Bia está em outra chamada; Caio em nenhuma: ninguém além da Ana recebe.
+      A.enviar({ type: "call.chat", text: "oi, só eu aqui" });
+      const sozinha = await ate(A, "call.chat");
+      assert.equal(sozinha.from, ana.id);
+      assert.equal(sozinha.text, "oi, só eu aqui");
+      assert.ok(!Number.isNaN(Date.parse(sozinha.sentAt as string)));
+      C.enviar({ type: "call.chat", text: "de fora" });
+
+      B.enviar({ type: "call.join", serverId: S, channelId: geral });
+      await ate(B, "call.joined");
+      V.enviar({ type: "calls.get", serverId: S });
+      B.enviar({ type: "call.chat", text: "cheguei" });
+      for (const c of [A, B]) {
+        const e = await ate(c, "call.chat");
+        assert.deepEqual([e.from, e.text], [bia.id, "cheguei"]);
+      }
+
+      // Texto vazio ou só de espaços é comando inválido.
+      const D = a.cliente();
+      await D.autenticar(caio.token);
+      D.enviar({ type: "call.chat", text: "   " });
+      assert.equal((await D.fechou()).code, WS_FECHAMENTO.PROTOCOLO);
+
+      await espera(200);
+      for (const c of [V, C]) assert.ok(!c.eventos.some((e) => e.type === "call.chat"), "sem chat para quem não pode");
+    });
+  });
+
+  it("2.7 · Juntos vai a quem está na chamada, chega a quem entra depois e some quando ela esvazia", async () => {
+    await comServidor({}, async (a) => {
+      const { ana, bia, S, vozGeral: geral } = await comunidade(a);
+      const [A, B] = [a.cliente(), a.cliente()];
+      await A.autenticar(ana.token);
+      await B.autenticar(bia.token);
+      const video = { tipo: "youtube", id: "dQw4w9WgXcQ" };
+      for (const c of [A, B]) c.enviar({ type: "call.chat.enable" });
+      A.enviar({ type: "call.join", serverId: S, channelId: geral });
+      await ate(A, "call.joined");
+      A.enviar({ type: "call.together", media: video, playing: true, position: 10 });
+      await espera(300);
+
+      // Bia entra depois: recebe a atividade com a posição já andada.
+      B.enviar({ type: "call.join", serverId: S, channelId: geral });
+      await ate(B, "call.joined");
+      const tarde = await ate(B, "call.together");
+      assert.deepEqual([tarde.from, tarde.media, tarde.playing], [ana.id, video, true]);
+      assert.ok((tarde.position as number) > 10.2 && (tarde.position as number) < 12, `posição ${tarde.position}`);
+
+      B.enviar({ type: "call.together", media: video, playing: false, position: 30 });
+      assert.deepEqual(await ate(A, "call.together"), { type: "call.together", from: bia.id, media: video, playing: false, position: 30 });
+
+      // Formato errado fecha a conexão.
+      const D = a.cliente();
+      await D.autenticar(bia.token);
+      D.enviar({ type: "call.together", media: { tipo: "spotify", caminho: "/track/x" }, playing: true, position: 0 });
+      assert.equal((await D.fechou()).code, WS_FECHAMENTO.PROTOCOLO);
+
+      // Esvaziou: quem entra de novo não recebe nada antigo.
+      A.enviar({ type: "call.leave" });
+      B.enviar({ type: "call.leave" });
+      await ate(A, "call.left");
+      await ate(B, "call.left");
+      A.enviar({ type: "call.join", serverId: S, channelId: geral });
+      await ate(A, "call.joined");
+      await espera(200);
+      assert.ok(!A.eventos.some((e) => e.type === "call.together"));
+    });
+  });
+
   it("uma chamada por conta: a outra janela sai; o batimento tira quem perdeu o acesso", async () => {
     await comServidor({ intervaloPingMs: 150 }, async (a) => {
       const { ana, bia, S, vozGeral: geral, vozOutro: outro } = await comunidade(a);

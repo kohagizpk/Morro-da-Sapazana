@@ -1,7 +1,7 @@
 // 2.1 · Motor da chamada com conexões e microfone falsos (o Node não tem WebRTC).
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { Chamada, type PortaChamada } from "../src/chamada.ts";
+import { CHAT_GUARDADO, Chamada, type PortaChamada } from "../src/chamada.ts";
 
 const S = "0b8c1f7e-1111-4222-8333-944455556666";
 const C = "1b8c1f7e-1111-4222-8333-944455556666";
@@ -15,6 +15,7 @@ class ConexaoFalsa {
   static todas: ConexaoFalsa[] = [];
   ouvintes = new Map<string, ((e: unknown) => void)[]>();
   trilhas: unknown[] = [];
+  removidos: unknown[] = [];
   fechada = false;
   localDescription: { type: string; sdp: string } | null = null;
   remota: { type: string; sdp: string } | null = null;
@@ -26,6 +27,21 @@ class ConexaoFalsa {
   }
   addTrack(trilha: unknown) {
     this.trilhas.push(trilha);
+    const enviador = {
+      trilha,
+      trocadas: [] as unknown[],
+      replaceTrack: async (nova: unknown) => void enviador.trocadas.push(nova),
+    };
+    return enviador;
+  }
+  getTransceivers() {
+    return [];
+  }
+  removeTrack(enviador: unknown) {
+    this.removidos.push(enviador);
+  }
+  get remoteDescription() {
+    return this.remota;
   }
   close() {
     this.fechada = true;
@@ -60,10 +76,46 @@ class ConexaoFalsa {
   }
 }
 
+function novaTrilha(kind: string) {
+  return {
+    kind,
+    enabled: true,
+    parada: false,
+    stop() {
+      this.parada = true;
+    },
+    addEventListener(tipo: string, f: () => void) {
+      if (tipo === "ended") this.encerrar = f;
+    },
+    encerrar: () => {},
+  };
+}
+
+function fluxoDeVideo(trilha: ReturnType<typeof novaTrilha>, comSom = false) {
+  const som = novaTrilha("audio");
+  const todas = comSom ? [trilha, som] : [trilha];
+  return {
+    getTracks: () => todas,
+    getVideoTracks: () => [trilha],
+    getAudioTracks: () => todas.filter((t) => t.kind === "audio"),
+    addTrack: (t: ReturnType<typeof novaTrilha>) => todas.push(t),
+  } as never;
+}
+
 function montar(opcoes: { microfone?: "ok" | "negado"; enviar?: boolean } = {}) {
   ConexaoFalsa.todas = [];
   const enviados: Record<string, unknown>[] = [];
-  const trilha = { enabled: true, parada: false, stop() { this.parada = true; } };
+  const trilha = {
+    enabled: true,
+    parada: false,
+    stop() {
+      this.parada = true;
+    },
+    addEventListener() {},
+  };
+  const pedidos: (string | null)[] = [];
+  const telas: unknown[] = [];
+  const videos = { camera: novaTrilha("video"), tela: novaTrilha("video") };
   const agendados = new Map<number, () => void>();
   let proximo = 0;
   const porta: PortaChamada = {
@@ -72,9 +124,15 @@ function montar(opcoes: { microfone?: "ok" | "negado"; enviar?: boolean } = {}) 
       return opcoes.enviar ?? true;
     },
     criarConexao: () => new ConexaoFalsa() as never,
-    microfone: async () => {
+    microfone: async (id) => {
+      pedidos.push(id);
       if (opcoes.microfone === "negado") throw new Error("NotAllowedError");
       return { getTracks: () => [trilha], getAudioTracks: () => [trilha] } as never;
+    },
+    camera: async () => fluxoDeVideo(videos.camera),
+    tela: async (o) => {
+      telas.push(o);
+      return fluxoDeVideo(videos.tela, o.som);
     },
     agendar: (acao) => {
       agendados.set(++proximo, acao);
@@ -90,24 +148,24 @@ function montar(opcoes: { microfone?: "ok" | "negado"; enviar?: boolean } = {}) 
       acao();
     }
   };
-  return { chamada, enviados, trilha, correrPrazos };
+  return { chamada, enviados, trilha, correrPrazos, pedidos, telas, videos };
 }
 
 describe("2.1 · motor da chamada", () => {
   it("entra, oferece a quem já estava com os candidatos juntos e aceita a resposta", async () => {
     const { chamada, enviados, trilha } = montar();
     await chamada.entrar(S, C);
-    assert.deepEqual(enviados, [{ type: "call.join", serverId: S, channelId: C }]);
+    assert.deepEqual(enviados, [{ type: "call.chat.enable" }, { type: "call.join", serverId: S, channelId: C }]);
     assert.equal(chamada.fase.fase, "entrando");
 
     chamada.receber({ type: "call.joined", serverId: S, channelId: C, participants: [ANA] });
     await tick();
     const [conexao] = ConexaoFalsa.todas;
     assert.deepEqual(conexao.trilhas, [trilha], "manda o microfone");
-    assert.equal(enviados.length, 1, "ainda juntando candidatos");
+    assert.equal(enviados.length, 2, "ainda juntando candidatos");
     conexao.juntou();
     await tick();
-    assert.deepEqual(enviados[1], { type: "call.signal", to: ANA, description: { type: "offer", sdp: "oferta" } });
+    assert.deepEqual(enviados[2], { type: "call.signal", to: ANA, description: { type: "offer", sdp: "oferta" } });
 
     chamada.receber({ type: "call.signal", from: ANA, description: { type: "answer", sdp: "r" } });
     await tick();
@@ -200,5 +258,196 @@ describe("2.1 · motor da chamada", () => {
     chamada.receber({ type: "call.signal", from: ANA, description: { type: "offer", sdp: "o" } });
     await tick();
     assert.equal(ConexaoFalsa.todas.length, 0);
+  });
+
+  it("ensurdecer fecha o microfone e voltar do mudo também volta a ouvir", async () => {
+    const { chamada, trilha } = montar();
+    await chamada.entrar(S, C);
+    chamada.alternarMudo();
+    assert.equal(trilha.enabled, false);
+    chamada.alternarSurdo();
+    assert.equal(chamada.surdo, true);
+    chamada.alternarMudo();
+    assert.equal(chamada.surdo, false);
+    assert.equal(chamada.mudo, true, "continua no mudo de antes");
+    assert.equal(trilha.enabled, false);
+    chamada.alternarMudo();
+    assert.equal(trilha.enabled, true);
+    chamada.alternarSurdo();
+    chamada.alternarSurdo();
+    assert.equal(trilha.enabled, true);
+  });
+
+  it("troca o microfone sem derrubar a conexão e lembra o escolhido para a próxima chamada", async () => {
+    const { chamada, pedidos } = montar();
+    await chamada.trocarMicrofone("fone-2");
+    assert.deepEqual(pedidos, [], "fora da chamada só guarda a escolha");
+    await chamada.entrar(S, C);
+    assert.deepEqual(pedidos, ["fone-2"]);
+    chamada.receber({ type: "call.joined", serverId: S, channelId: C, participants: [ANA] });
+    await tick();
+    assert.equal(await chamada.trocarMicrofone(null), true);
+    assert.deepEqual(pedidos, ["fone-2", null]);
+    const enviador = ConexaoFalsa.todas[0];
+    assert.equal(enviador.fechada, false);
+  });
+
+  it("liga a câmera e a Live com renegociação sobre a mesma conexão, e desliga", async () => {
+    const { chamada, enviados, videos, telas } = montar();
+    await chamada.entrar(S, C);
+    chamada.receber({ type: "call.joined", serverId: S, channelId: C, participants: [ANA] });
+    await tick();
+    const [conexao] = ConexaoFalsa.todas;
+    conexao.juntou();
+    await tick();
+    chamada.receber({ type: "call.signal", from: ANA, description: { type: "answer", sdp: "r" } });
+    await tick();
+    assert.equal(conexao.signalingState, "stable");
+    const antes = enviados.length;
+
+    assert.equal(await chamada.ligarCamera(), true);
+    await tick();
+    assert.equal(conexao.trilhas.length, 2, "câmera entrou na mesma conexão");
+    assert.deepEqual(enviados.at(-1), { type: "call.signal", to: ANA, description: { type: "offer", sdp: "oferta" } });
+    assert.equal(enviados.length, antes + 1);
+
+    // Ligou a Live no meio da negociação: espera a resposta e negocia de novo.
+    assert.equal(await chamada.iniciarLive({ superficie: "window", som: true }), true);
+    assert.deepEqual(telas, [{ superficie: "window", som: true }]);
+    await tick();
+    assert.equal(enviados.length, antes + 1, "ainda esperando a resposta da câmera");
+    chamada.receber({ type: "call.signal", from: ANA, description: { type: "answer", sdp: "r2" } });
+    await tick();
+    assert.equal(conexao.trilhas.length, 4, "vídeo e som da Live");
+    assert.equal(enviados.length, antes + 2);
+
+    // O botão de parar do sistema encerra a Live.
+    videos.tela.encerrar();
+    assert.equal(chamada.liveLocal, null);
+    assert.equal(conexao.removidos.length, 2);
+
+    chamada.desligarCamera();
+    assert.equal(chamada.cameraLocal, null);
+    assert.equal(videos.camera.parada, true);
+  });
+
+  it("câmera recusada vira aviso; sair solta câmera e Live", async () => {
+    const { chamada, videos } = montar();
+    assert.equal(await chamada.ligarCamera(), false, "fora da chamada não liga");
+    await chamada.entrar(S, C);
+    chamada.receber({ type: "call.joined", serverId: S, channelId: C, participants: [] });
+    await chamada.ligarCamera();
+    await chamada.iniciarLive({ superficie: "monitor", som: false });
+    chamada.sair();
+    assert.equal(videos.camera.parada, true);
+    assert.equal(videos.tela.parada, true);
+    assert.equal(chamada.liveLocal, null);
+  });
+
+  it("oferta com o mesmo usuário ICE só renegocia; outro usuário troca a conexão", async () => {
+    const { chamada, enviados } = montar();
+    await chamada.entrar(S, C);
+    chamada.receber({ type: "call.joined", serverId: S, channelId: C, participants: [] });
+    chamada.receber({ type: "call.signal", from: BIA, description: { type: "offer", sdp: "a=ice-ufrag:abc\r\n" } });
+    await tick();
+    ConexaoFalsa.todas[0].juntou();
+    await tick();
+    const antes = enviados.length;
+    chamada.receber({ type: "call.signal", from: BIA, description: { type: "offer", sdp: "a=ice-ufrag:abc\r\nx" } });
+    await tick();
+    assert.equal(ConexaoFalsa.todas.length, 1, "mesma conexão");
+    assert.equal(enviados.length, antes + 1);
+    chamada.receber({ type: "call.signal", from: BIA, description: { type: "offer", sdp: "a=ice-ufrag:zzz\r\n" } });
+    await tick();
+    assert.equal(ConexaoFalsa.todas.length, 2, "outra conexão");
+  });
+
+  it("2.3 · chat: envia só dentro, guarda o que chega e esquece ao sair", async () => {
+    const { chamada, enviados } = montar();
+    assert.equal(chamada.enviarChat("antes"), false, "fora da chamada");
+    await chamada.entrar(S, C);
+    chamada.receber({ type: "call.chat", from: ANA, text: "cedo demais", sentAt: "2026-12-18T10:00:00.000Z" });
+    chamada.receber({ type: "call.joined", serverId: S, channelId: C, participants: [] });
+    assert.equal(chamada.enviarChat("oi"), true);
+    assert.deepEqual(enviados.at(-1), { type: "call.chat", text: "oi" });
+    chamada.receber({ type: "call.chat", from: ANA, text: "olá", sentAt: "2026-12-18T10:00:01.000Z" });
+    assert.deepEqual(chamada.chat, [{ de: ANA, texto: "olá", em: "2026-12-18T10:00:01.000Z" }]);
+    for (let i = 0; i < CHAT_GUARDADO + 5; i += 1)
+      chamada.receber({ type: "call.chat", from: ANA, text: `${i}`, sentAt: "2026-12-18T10:00:02.000Z" });
+    assert.equal(chamada.chat.length, CHAT_GUARDADO);
+    assert.equal(chamada.chat.at(-1)?.texto, `${CHAT_GUARDADO + 4}`);
+    chamada.sair();
+    assert.deepEqual(chamada.chat, []);
+  });
+
+  it("2.7 · Juntos: começa, segue a sala, encerra e some ao sair", async () => {
+    const { chamada, enviados } = montar();
+    const video = { tipo: "youtube", id: "dQw4w9WgXcQ" } as const;
+    assert.equal(chamada.definirJuntos(video, true, 0), false, "fora da chamada");
+    await chamada.entrar(S, C);
+    chamada.receber({ type: "call.joined", serverId: S, channelId: C, participants: [] });
+    assert.equal(chamada.definirJuntos(video, true, -5), true);
+    assert.deepEqual(enviados.at(-1), { type: "call.together", media: video, playing: true, position: 0 });
+    assert.equal(chamada.juntos?.de, null, "começou aqui");
+
+    chamada.receber({ type: "call.together", from: ANA, media: video, playing: false, position: 42 });
+    assert.deepEqual([chamada.juntos?.de, chamada.juntos?.tocando, chamada.posicaoJuntos()], [ANA, false, 42]);
+    chamada.receber({ type: "call.together", from: ANA, media: video, playing: true, position: 10 });
+    const j = chamada.juntos;
+    assert.equal(chamada.posicaoJuntos((j?.em ?? 0) + 3000), 13, "tocando, a posição anda");
+
+    chamada.receber({ type: "call.together", from: ANA, media: null, playing: false, position: 0 });
+    assert.equal(chamada.juntos, null);
+    chamada.definirJuntos(video, true, 0);
+    chamada.sair();
+    assert.equal(chamada.juntos, null);
+  });
+
+  it("2.5b · som de um aplicativo entra na Live com a tela pedida sem som, e sai junto", async () => {
+    const { chamada, telas } = montar();
+    await chamada.entrar(S, C);
+    chamada.receber({ type: "call.joined", serverId: S, channelId: C, participants: [ANA] });
+    await tick();
+    const trilha = novaTrilha("audio");
+    let solto = 0;
+    const som = Promise.resolve({ trilha: trilha as never, parar: () => void solto++ });
+    assert.equal(await chamada.iniciarLive({ superficie: "monitor", som: true }, som), true);
+    assert.deepEqual(telas, [{ superficie: "monitor", som: false }], "o som não vem do seletor da tela");
+    assert.deepEqual(chamada.liveLocal?.getAudioTracks(), [trilha]);
+    assert.equal(ConexaoFalsa.todas[0].trilhas.includes(trilha), true, "o som do aplicativo vai para quem assiste");
+    chamada.pararLive();
+    assert.equal(solto, 1, "parar a Live solta a captura");
+    chamada.sair();
+    assert.equal(solto, 1);
+  });
+
+  it("2.5b · som que falha deixa a Live só com imagem; tela recusada solta a captura", async () => {
+    const { chamada } = montar();
+    await chamada.entrar(S, C);
+    chamada.receber({ type: "call.joined", serverId: S, channelId: C, participants: [] });
+    assert.equal(
+      await chamada.iniciarLive({ superficie: "window", som: true }, Promise.reject(new Error("sem-pipewire"))),
+      true,
+    );
+    assert.equal(chamada.erroMidia, "som-live");
+    assert.deepEqual(chamada.liveLocal?.getAudioTracks(), []);
+    chamada.pararLive();
+
+    let solto = 0;
+    const som = Promise.resolve({ trilha: novaTrilha("audio") as never, parar: () => void solto++ });
+    const fora = montar();
+    assert.equal(await fora.chamada.iniciarLive({ superficie: "window", som: true }, som), false, "fora da chamada");
+    await tick();
+    assert.equal(solto, 1);
+
+    // Sair no meio do pedido de tela: a captura que chegou depois é solta.
+    let soltoDepois = 0;
+    const lento = new Promise<{ trilha: never; parar(): void }>((r) =>
+      setImmediate(() => r({ trilha: novaTrilha("audio") as never, parar: () => void soltoDepois++ })),
+    );
+    const pedido = chamada.iniciarLive({ superficie: "monitor", som: true }, lento);
+    chamada.sair();
+    assert.equal(await pedido, false);
+    assert.equal(soltoDepois, 1);
   });
 });

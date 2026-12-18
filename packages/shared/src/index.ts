@@ -283,6 +283,58 @@ export interface Amizade {
   user: PessoaAmizade;
 }
 
+// ── Juntos (2.7) ────────────────────────────────────────────────────────────
+
+// O que a sala toca junta. YouTube pelo id do vídeo; SoundCloud pelo caminho
+// da faixa ou da playlist ("/artista/faixa"). Nunca uma URL livre.
+export type MidiaJuntos = { tipo: "youtube"; id: string } | { tipo: "soundcloud"; caminho: string };
+// Spotify só é reconhecido para abrir no próprio serviço (sem tocar junto).
+export type LinkJuntos = MidiaJuntos | { tipo: "spotify"; caminho: string };
+
+const ID_YOUTUBE = /^[A-Za-z0-9_-]{11}$/;
+const CAMINHO_SOUNDCLOUD = /^\/[A-Za-z0-9_-]{1,100}\/(?:sets\/)?[A-Za-z0-9_-]{1,200}$/;
+const CAMINHO_SPOTIFY = /^\/(?:track|album|playlist|episode|show)\/[A-Za-z0-9]{22}$/;
+export const POSICAO_JUNTOS_MAXIMA = 1_000_000;
+
+export function midiaJuntosValida(valor: unknown): valor is MidiaJuntos {
+  if (typeof valor !== "object" || valor === null || Array.isArray(valor)) return false;
+  const o = valor as Record<string, unknown>;
+  if (o.tipo === "youtube") return SO_CHAVES(o, ["tipo", "id"]) && typeof o.id === "string" && ID_YOUTUBE.test(o.id);
+  if (o.tipo === "soundcloud")
+    return SO_CHAVES(o, ["tipo", "caminho"]) && typeof o.caminho === "string" && CAMINHO_SOUNDCLOUD.test(o.caminho);
+  return false;
+}
+
+// Lê o link colado na ação "Juntos". null: não é um link reconhecido.
+export function posicaoJuntosValida(valor: unknown): valor is number {
+  return typeof valor === "number" && Number.isFinite(valor) && valor >= 0 && valor <= POSICAO_JUNTOS_MAXIMA;
+}
+
+export function lerLinkJuntos(texto: string): LinkJuntos | null {
+  // Sem a classe URL: este pacote não depende do navegador nem do Node.
+  const partes = /^https?:\/\/([^/?#:@]+)(?::\d+)?(\/[^?#]*)?(\?[^#]*)?(?:#.*)?$/i.exec(texto.trim());
+  if (partes === null) return null;
+  const host = partes[1].toLowerCase().replace(/^(?:www|m)\./, "");
+  const caminho = (partes[2] ?? "").replace(/\/+$/, "");
+  if (host === "youtube.com" || host === "music.youtube.com") {
+    const id =
+      caminho === "/watch"
+        ? /[?&]v=([^&]*)/.exec(partes[3] ?? "")?.[1]
+        : /^\/(?:shorts|embed|live)\/([^/]+)$/.exec(caminho)?.[1];
+    return id && ID_YOUTUBE.test(id) ? { tipo: "youtube", id } : null;
+  }
+  if (host === "youtu.be") {
+    const id = caminho.slice(1);
+    return ID_YOUTUBE.test(id) ? { tipo: "youtube", id } : null;
+  }
+  if (host === "soundcloud.com") return CAMINHO_SOUNDCLOUD.test(caminho) ? { tipo: "soundcloud", caminho } : null;
+  if (host === "open.spotify.com") {
+    const limpo = caminho.replace(/^\/intl-[a-z]{2}(?:-[A-Za-z]{2})?/, "");
+    return CAMINHO_SPOTIFY.test(limpo) ? { tipo: "spotify", caminho: limpo } : null;
+  }
+  return null;
+}
+
 // ── Avisos em tempo real (1.3.4a) ───────────────────────────────────────────
 // WebSocket em /ws, na mesma porta da API. Só avisa que algo mudou: o conteúdo,
 // a ordem e as permissões continuam vindo do GET .../messages.
@@ -330,7 +382,16 @@ export type ComandoWs =
   | { type: "calls.get"; serverId: string }
   | { type: "call.join"; serverId: string; channelId: string }
   | { type: "call.leave" }
-  | { type: "call.signal"; to: string; description: DescricaoSessao };
+  | { type: "call.signal"; to: string; description: DescricaoSessao }
+  // 2.3: chat da chamada. Vai só para quem está na mesma chamada, na hora; o
+  // servidor não guarda nem registra. "call.chat.enable" (uma vez, depois do
+  // auth.ok) diz que esta janela entende o evento "call.chat": versões antigas
+  // do app tratariam o evento como erro de protocolo e cairiam da chamada.
+  | { type: "call.chat.enable" }
+  | { type: "call.chat"; text: string }
+  // 2.7: o que a chamada toca junto (media null: encerra a atividade).
+  // position em segundos. Só quem mandou "call.chat.enable" recebe.
+  | { type: "call.together"; media: MidiaJuntos | null; playing: boolean; position: number };
 
 export type EventoWs =
   // Apenas invalida as listas privadas. Dados vêm dos GET autenticados.
@@ -361,7 +422,12 @@ export type EventoWs =
   | { type: "call.error"; serverId: string; channelId: string; error: "not-found" | "full" }
   // requested: pediu para sair. elsewhere: entrou por outra janela. removed: perdeu o acesso.
   | { type: "call.left"; reason: "requested" | "elsewhere" | "removed" }
-  | { type: "call.signal"; from: string; description: DescricaoSessao };
+  | { type: "call.signal"; from: string; description: DescricaoSessao }
+  // 2.3: inclusive de volta para quem enviou (confirma e mantém a ordem).
+  | { type: "call.chat"; from: string; text: string; sentAt: string }
+  // 2.7: a atividade da chamada, com a posição já atualizada pelo servidor na
+  // hora do envio. Chega também a quem entra depois.
+  | { type: "call.together"; from: string; media: MidiaJuntos | null; playing: boolean; position: number };
 
 // Códigos de fechamento. 1xxx são do protocolo; 4xxx são deste app.
 export const WS_FECHAMENTO = {
@@ -433,6 +499,22 @@ export function lerComandoWs(texto: string): ComandoWs | null {
       const description = lerDescricaoSessao(objeto.description);
       return description ? { type: "call.signal", to: objeto.to, description } : null;
     }
+    case "call.together":
+      return SO_CHAVES(objeto, ["type", "media", "playing", "position"]) &&
+        (objeto.media === null || midiaJuntosValida(objeto.media)) &&
+        typeof objeto.playing === "boolean" &&
+        posicaoJuntosValida(objeto.position)
+        ? { type: "call.together", media: objeto.media, playing: objeto.playing, position: objeto.position }
+        : null;
+    case "call.chat.enable":
+      return SO_CHAVES(objeto, ["type"]) ? { type: "call.chat.enable" } : null;
+    case "call.chat":
+      // Mesmas regras de texto das mensagens dos canais.
+      return SO_CHAVES(objeto, ["type", "text"]) &&
+        typeof objeto.text === "string" &&
+        problemaNoTextoDaMensagem(objeto.text) === null
+        ? { type: "call.chat", text: objeto.text }
+        : null;
     default:
       return null;
   }

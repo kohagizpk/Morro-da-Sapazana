@@ -58,6 +58,7 @@ import { GerenciadorAmizades } from "./amizades.ts";
 import { GerenciadorConversa } from "./conversa.ts";
 import { ClienteTempoReal, type EstadoTempoReal, type SocketTempoReal } from "./tempoReal.ts";
 import { Chamada } from "./chamada.ts";
+import { lerPreferencias } from "./preferenciasChamada.ts";
 
 // Falhas que não dizem nada sobre o token: dá para tentar de novo.
 export type FalhaTemporaria = "sem-conexao" | "tempo-esgotado" | "erro-servidor";
@@ -517,15 +518,47 @@ export class GerenciadorSessao {
         : new Chamada({
             enviar: (comando) => tempoReal.enviarChamada(comando),
             criarConexao: (config) => new RTCPeerConnection(config),
-            microfone: () =>
-              navigator.mediaDevices.getUserMedia({
-                audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+            microfone: async (id, ruido) => {
+              const fluxo = await navigator.mediaDevices.getUserMedia({
+                audio: {
+                  ...(id === null ? {} : { deviceId: { exact: id } }),
+                  echoCancellation: true,
+                  noiseSuppression: ruido !== "desligada",
+                  autoGainControl: true,
+                },
                 video: false,
+              });
+              if (ruido !== "media" && ruido !== "alta") return fluxo;
+              const { filtrarMicrofone } = await import("./filtroDoMicrofone.ts");
+              return filtrarMicrofone(fluxo, ruido);
+            },
+            camera: () =>
+              navigator.mediaDevices.getUserMedia({
+                audio: false,
+                video: { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } },
               }),
+            // O seletor do sistema deixa a pessoa escolher; "displaySurface" só indica o que mostrar primeiro.
+            tela: ({ superficie, som }) =>
+              navigator.mediaDevices.getDisplayMedia({
+                video: { displaySurface: superficie, frameRate: { ideal: 30 } },
+                // 2.5b: restrictOwnAudio tira do som capturado o que esta página
+                // toca (as vozes da chamada), para quem assiste não se ouvir de volta.
+                audio: som
+                  ? { echoCancellation: false, noiseSuppression: false, autoGainControl: false, restrictOwnAudio: true }
+                  : false,
+                // Extras do Chromium; os outros navegadores ignoram.
+                selfBrowserSurface: "exclude",
+                systemAudio: som ? "include" : "exclude",
+                monitorTypeSurfaces: superficie === "monitor" ? "include" : "exclude",
+              } as DisplayMediaStreamOptions),
             agendar: (acao, ms) => this.#relogio.agendar(acao, ms),
             cancelar: (id) => this.#relogio.cancelar(id),
             avisar: () => this.#avisar(),
           });
+    // 2.2d: lembra o microfone, a saída e a supressão de ruído deste computador.
+    const preferencias = lerPreferencias();
+    void this.chamada?.trocarMicrofone(preferencias.microfone, preferencias.ruido);
+    this.chamada?.definirSaida(preferencias.saida);
   }
 
   // Para o React (useSyncExternalStore): funções fixas, sem "this" solto.

@@ -232,6 +232,12 @@ describe("tempo real: eventos do servidor", () => {
   it("aceita só o formato exato do contrato", () => {
     assert.deepEqual(lerEventoWs('{"type":"auth.ok"}'), { type: "auth.ok" });
     assert.deepEqual(lerEventoWs(JSON.stringify(criada(SERV_A, CANAL_1, 7))), criada(SERV_A, CANAL_1, 7));
+    const chat = { type: "call.chat", from: SERV_A, text: "oi 🐸", sentAt: "2026-12-18T10:00:00.000Z" };
+    assert.deepEqual(lerEventoWs(JSON.stringify(chat)), chat);
+    const juntos = { type: "call.together", from: SERV_A, media: { tipo: "youtube", id: "dQw4w9WgXcQ" }, playing: true, position: 1.5 };
+    assert.deepEqual(lerEventoWs(JSON.stringify(juntos)), juntos);
+    assert.equal(lerEventoWs(JSON.stringify({ ...juntos, media: { tipo: "youtube", id: "x" } })), null);
+    assert.equal(lerEventoWs(JSON.stringify({ ...juntos, position: -1 })), null);
     const recusados: unknown[] = [
       new Uint8Array([1]),
       "não é json",
@@ -247,6 +253,9 @@ describe("tempo real: eventos do servidor", () => {
       JSON.stringify({ type: "auth.ok", x: "a".repeat(600) }),
       JSON.stringify({ type: "servers.changed", serverId: SERV_A }),
       JSON.stringify({ type: "channels.changed" }),
+      JSON.stringify({ type: "call.chat", from: SERV_A, text: "   ", sentAt: "2026-12-18T10:00:00.000Z" }),
+      JSON.stringify({ type: "call.chat", from: SERV_A, text: "oi", sentAt: "ontem" }),
+      JSON.stringify({ type: "call.chat", from: SERV_A, text: "oi" }),
       JSON.stringify({ type: "channels.changed", serverId: "x" }),
       JSON.stringify({ type: "invites.changed", serverId: SERV_A, name: "vazado" }),
     ];

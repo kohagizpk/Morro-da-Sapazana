@@ -1,0 +1,64 @@
+// 2.5b · Som da Live sem as vozes da chamada.
+// - App no Linux: o som vem só do aplicativo escolhido, capturado pelo PipeWire
+//   no Rust (diagnostico_audio.rs). O Sapazana nunca aparece na lista, então a
+//   voz de quem está na chamada não tem como voltar pela Live.
+// - Navegador e Windows (Chromium/WebView2): o seletor do sistema captura o som
+//   e "restrictOwnAudio" tira dele o que a própria página toca (as vozes).
+import { invoke, isTauri } from "@tauri-apps/api/core";
+import type { SomExterno } from "./chamada";
+import { abrirPonte } from "./diagnostico/ponteLive";
+
+export const SOM_POR_APLICATIVO = isTauri() && /Linux/.test(navigator.userAgent);
+
+// O som capturado da tela fica sem as vozes da chamada.
+export function somIsolado(): boolean {
+  if (SOM_POR_APLICATIVO) return true;
+  const suportadas = navigator.mediaDevices?.getSupportedConstraints?.() as Record<string, boolean> | undefined;
+  return suportadas?.restrictOwnAudio === true;
+}
+
+export interface AplicativoComSom {
+  opcao: number;
+  nome: string;
+  // Por que não dá para escolher (null: dá).
+  recusa: string | null;
+}
+
+const RECUSAS: Record<string, string> = {
+  "processo-desconhecido": "não dá para confirmar qual programa é",
+  "mistura-do-sistema": "é a mistura do sistema",
+  "sem-portas": "sem saída de som agora",
+};
+
+export function textoDaRecusa(codigo: string): string {
+  return RECUSAS[codigo] ?? "indisponível";
+}
+
+export async function listarAplicativos(): Promise<AplicativoComSom[]> {
+  const lista = await invoke<unknown>("audio_live_listar");
+  if (!Array.isArray(lista)) return [];
+  return lista.flatMap((item) => {
+    const { opcao, nome, recusa } = (item ?? {}) as Record<string, unknown>;
+    if (typeof opcao !== "number" || typeof nome !== "string") return [];
+    return [{ opcao, nome, recusa: typeof recusa === "string" ? recusa : null }];
+  });
+}
+
+// Chamar direto no clique: o AudioContext da ponte nasce antes do primeiro await.
+export async function capturarAplicativo(opcao: number): Promise<SomExterno> {
+  const ponte = await abrirPonte();
+  try {
+    await invoke("audio_live_transmitir", { opcao, canal: ponte.canal });
+  } catch (erro) {
+    ponte.fechar();
+    throw erro;
+  }
+  return {
+    trilha: ponte.trilha,
+    parar() {
+      void invoke("audio_live_parar").catch(() => {});
+      ponte.trilha.stop();
+      ponte.fechar();
+    },
+  };
+}

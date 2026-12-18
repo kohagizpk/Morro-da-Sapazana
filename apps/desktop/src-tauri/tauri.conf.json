@@ -2,7 +2,7 @@
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Morro da Sapazana",
   "mainBinaryName": "morro-da-sapazana",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "identifier": "io.github.kohagizpk.sapazana",
   "build": {
     "beforeDevCommand": "npm run dev:frontend",
@@ -20,7 +20,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; connect-src 'self' ipc: http://ipc.localhost http://127.0.0.1:3000 ws://127.0.0.1:3000 https://sapazana-piloto-9c27ad6b.squareweb.app wss://sapazana-piloto-9c27ad6b.squareweb.app; img-src 'self' http://127.0.0.1:3000 https://sapazana-piloto-9c27ad6b.squareweb.app"
+      "csp": "default-src 'self'; connect-src 'self' ipc: http://ipc.localhost http://127.0.0.1:3000 ws://127.0.0.1:3000 https://sapazana-piloto-9c27ad6b.squareweb.app wss://sapazana-piloto-9c27ad6b.squareweb.app; img-src 'self' http://127.0.0.1:3000 https://sapazana-piloto-9c27ad6b.squareweb.app; media-src 'self' blob:; frame-src https://www.youtube-nocookie.com https://w.soundcloud.com"
     }
   },
   "bundle": {

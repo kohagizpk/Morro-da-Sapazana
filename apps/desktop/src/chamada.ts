@@ -11,7 +11,7 @@
 //   a pessoa entra de novo.
 // - Sem servidor de retransmissão (TURN): algumas redes não conectam direto.
 //   O par fica "falhou" e a tela avisa.
-import type { DescricaoSessao, EstadoChamada } from "@sapazana/shared";
+import { type DescricaoSessao, type EstadoChamada, type MidiaJuntos, POSICAO_JUNTOS_MAXIMA } from "@sapazana/shared";
 import type { EventoChamada } from "./tempoReal";
 
 // STUN só descobre o endereço público de quem chama; não passa áudio.
@@ -23,6 +23,9 @@ export const TENTATIVAS_POR_PESSOA = 2;
 type Conexao = Pick<
   RTCPeerConnection,
   | "addTrack"
+  | "removeTrack"
+  | "getTransceivers"
+  | "remoteDescription"
   | "close"
   | "createAnswer"
   | "createOffer"
@@ -36,20 +39,76 @@ type Conexao = Pick<
 >;
 
 export interface PortaChamada {
-  enviar(comando: { type: "calls.get"; serverId: string } | { type: "call.join"; serverId: string; channelId: string } | { type: "call.leave" } | { type: "call.signal"; to: string; description: DescricaoSessao }): boolean;
+  enviar(
+    comando:
+      | { type: "calls.get"; serverId: string }
+      | { type: "call.join"; serverId: string; channelId: string }
+      | { type: "call.leave" }
+      | { type: "call.signal"; to: string; description: DescricaoSessao }
+      | { type: "call.chat"; text: string }
+      | { type: "call.chat.enable" }
+      | { type: "call.together"; media: MidiaJuntos | null; playing: boolean; position: number },
+  ): boolean;
   criarConexao(config: RTCConfiguration): Conexao;
-  microfone(): Promise<MediaStream>;
+  // id: o microfone escolhido (null: o padrão do sistema). ruido: nível de redução de ruído.
+  microfone(id: string | null, ruido: NivelRuido): Promise<MediaStream>;
+  camera(): Promise<MediaStream>;
+  // Tela inteira ("monitor") ou só uma janela ("window"), com ou sem o som.
+  tela(opcoes: OpcoesLive): Promise<MediaStream>;
   agendar(acao: () => void, ms: number): unknown;
   cancelar(id: unknown): void;
   avisar(): void;
 }
+
+export interface OpcoesLive {
+  superficie: "monitor" | "window";
+  som: boolean;
+}
+
+// 2.2c · desligada: sem supressão. baixa: a do navegador. media/alta: mais
+// corte de graves e portão entre as falas (filtroDoMicrofone.ts).
+export const NIVEIS_RUIDO = ["desligada", "baixa", "media", "alta"] as const;
+export type NivelRuido = (typeof NIVEIS_RUIDO)[number];
+
+// 2.7 · Juntos: o que a chamada toca junta. de: quem mexeu por último (null:
+// esta janela). posicao (s) valia no instante "em" (Date.now()).
+export interface EstadoJuntos {
+  de: string | null;
+  midia: MidiaJuntos;
+  tocando: boolean;
+  posicao: number;
+  em: number;
+}
+
+// 2.3 · Chat da chamada: só existe enquanto a pessoa está nela.
+export interface MensagemDaChamada {
+  de: string;
+  texto: string;
+  em: string;
+}
+export const CHAT_GUARDADO = 200;
 
 export type EstadoPessoa = "conectando" | "conectado" | "falhou";
 export interface Pessoa {
   estado: EstadoPessoa;
   // Áudio recebido; a tela toca num <audio autoplay>.
   audio: MediaStream | null;
+  // Câmera (2.4): vídeo que viaja no mesmo fluxo da voz.
+  camera: MediaStream | null;
+  // Live (2.5): tela ou janela, num fluxo à parte (vídeo e, se tiver, o som).
+  live: MediaStream | null;
 }
+
+// Som da Live vindo de fora do seletor de tela (2.5b: um aplicativo capturado
+// no app Linux). Quem cria entrega a trilha; parar solta a captura.
+export interface SomExterno {
+  trilha: MediaStreamTrack;
+  parar(): void;
+}
+
+// Falha ao ligar câmera ou Live; a tela mostra e a pessoa tenta de novo.
+// "som-live": a Live seguiu só com a imagem.
+export type ErroMidia = "camera" | "live" | "som-live";
 
 export type ErroChamada = "microfone" | "sem-conexao" | "cheia" | "sem-acesso" | "outra-janela" | "caiu";
 
@@ -58,12 +117,29 @@ export type FaseChamada =
   | { fase: "entrando"; serverId: string; channelId: string }
   | { fase: "dentro"; serverId: string; channelId: string };
 
+type Enviador = Pick<RTCRtpSender, "replaceTrack">;
+
 interface Par {
   conexao: Conexao;
   // Quem ofereceu refaz a conexão se falhar.
   ofereci: boolean;
   tentativas: number;
   pessoa: Pessoa;
+  // O fluxo em que a nossa voz viaja: a câmera vai junto, a Live num fluxo à parte.
+  fluxoVoz: MediaStream | null;
+  voz: Enviador[];
+  camera: RTCRtpSender[];
+  live: RTCRtpSender[];
+  // Id do fluxo da voz da outra pessoa: vídeo nele é câmera, vídeo em outro é Live.
+  vozDela: string | null;
+  // Mudou a mídia enquanto negociava: negociar de novo quando assentar.
+  refazer: boolean;
+}
+
+// Identifica a conexão pelo usuário ICE: uma oferta com o mesmo usuário é só uma
+// renegociação (ligar câmera ou Live); outro usuário é uma conexão nova.
+export function usuarioIce(sdp: string | undefined): string | null {
+  return sdp?.match(/^a=ice-ufrag:(\S+)/m)?.[1] ?? null;
 }
 
 export class Chamada {
@@ -71,6 +147,16 @@ export class Chamada {
   #fase: FaseChamada = { fase: "fora" };
   #microfone: MediaStream | null = null;
   #mudo = false;
+  #surdo = false;
+  #microfoneId: string | null = null;
+  #ruido: NivelRuido = "baixa";
+  #saidaId: string | null = null;
+  #camera: MediaStream | null = null;
+  #live: MediaStream | null = null;
+  #somDaLive: SomExterno | null = null;
+  #chat: MensagemDaChamada[] = [];
+  #juntos: EstadoJuntos | null = null;
+  #erroMidia: ErroMidia | null = null;
   #pares = new Map<string, Par>();
   // Quem está em cada chamada, por servidor (para a lista de canais).
   #chamadas = new Map<string, EstadoChamada[]>();
@@ -97,6 +183,56 @@ export class Chamada {
   get mudo(): boolean {
     return this.#mudo;
   }
+  // Ensurdecer: não ouve ninguém e o microfone também fica fechado.
+  get surdo(): boolean {
+    return this.#surdo;
+  }
+  get microfoneId(): string | null {
+    return this.#microfoneId;
+  }
+  get ruido(): NivelRuido {
+    return this.#ruido;
+  }
+  get cameraLocal(): MediaStream | null {
+    return this.#camera;
+  }
+  get liveLocal(): MediaStream | null {
+    return this.#live;
+  }
+  get chat(): readonly MensagemDaChamada[] {
+    return this.#chat;
+  }
+
+  // false: fora da chamada ou sem conexão agora (o texto fica na caixa).
+  enviarChat(texto: string): boolean {
+    if (this.#fase.fase !== "dentro") return false;
+    return this.#porta.enviar({ type: "call.chat", text: texto });
+  }
+
+  get juntos(): EstadoJuntos | null {
+    return this.#juntos;
+  }
+
+  // Onde a atividade deve estar agora, em segundos.
+  posicaoJuntos(agora = Date.now()): number {
+    const j = this.#juntos;
+    if (j === null) return 0;
+    return j.tocando ? j.posicao + (agora - j.em) / 1000 : j.posicao;
+  }
+
+  // Começa, pausa, avança ou (midia null) encerra a atividade para a sala.
+  definirJuntos(midia: MidiaJuntos | null, tocando: boolean, posicao: number): boolean {
+    if (this.#fase.fase !== "dentro") return false;
+    const p = Math.min(POSICAO_JUNTOS_MAXIMA, Math.max(0, posicao));
+    if (!this.#porta.enviar({ type: "call.together", media: midia, playing: tocando, position: p })) return false;
+    this.#juntos = midia === null ? null : { de: null, midia, tocando, posicao: p, em: Date.now() };
+    this.#avisar();
+    return true;
+  }
+
+  get erroMidia(): ErroMidia | null {
+    return this.#erroMidia;
+  }
   // O microfone desta pessoa (só dentro da chamada), para medir quando ela fala.
   get microfoneLocal(): MediaStream | null {
     return this.#microfone;
@@ -119,7 +255,7 @@ export class Chamada {
     this.#mudar({ fase: "entrando", serverId, channelId });
     let microfone: MediaStream;
     try {
-      microfone = await this.#porta.microfone();
+      microfone = await this.#porta.microfone(this.#microfoneId, this.#ruido);
     } catch {
       if (geracao === this.#geracao) this.#sairCom("microfone");
       return;
@@ -129,7 +265,10 @@ export class Chamada {
       return;
     }
     this.#microfone = microfone;
-    for (const trilha of microfone.getAudioTracks()) trilha.enabled = !this.#mudo;
+    this.#abrirOuFecharMicrofone();
+    this.#vigiarMicrofone(microfone);
+    // 2.3: avisa que esta janela entende o chat; versões antigas não mandam e não o recebem.
+    this.#porta.enviar({ type: "call.chat.enable" });
     if (!this.#porta.enviar({ type: "call.join", serverId, channelId })) this.#sairCom("sem-conexao");
   }
 
@@ -140,9 +279,226 @@ export class Chamada {
   }
 
   alternarMudo(): void {
-    this.#mudo = !this.#mudo;
-    for (const trilha of this.#microfone?.getAudioTracks() ?? []) trilha.enabled = !this.#mudo;
+    // Sair do mudo enquanto está surdo também volta a ouvir.
+    if (this.#surdo) this.#surdo = false;
+    else this.#mudo = !this.#mudo;
+    this.#abrirOuFecharMicrofone();
     this.#avisar();
+  }
+
+  alternarSurdo(): void {
+    this.#surdo = !this.#surdo;
+    this.#abrirOuFecharMicrofone();
+    this.#avisar();
+  }
+
+  #abrirOuFecharMicrofone(): void {
+    for (const trilha of this.#microfone?.getAudioTracks() ?? []) trilha.enabled = !this.#mudo && !this.#surdo;
+  }
+
+  // Troca o microfone (null: o padrão do sistema) antes ou durante a chamada,
+  // sem derrubar ninguém nem desfazer o mudo.
+  async trocarMicrofone(id: string | null, ruido: NivelRuido = this.#ruido): Promise<boolean> {
+    this.#microfoneId = id;
+    this.#ruido = ruido;
+    if (this.#microfone === null) {
+      this.#avisar();
+      return true;
+    }
+    const geracao = this.#geracao;
+    let novo: MediaStream;
+    try {
+      novo = await this.#porta.microfone(id, ruido);
+    } catch {
+      return false;
+    }
+    if (geracao !== this.#geracao) {
+      for (const trilha of novo.getTracks()) trilha.stop();
+      return false;
+    }
+    const antigo = this.#microfone;
+    this.#microfone = novo;
+    this.#abrirOuFecharMicrofone();
+    const trilha = novo.getAudioTracks()[0] ?? null;
+    for (const par of this.#pares.values())
+      for (const enviador of par.voz) void enviador.replaceTrack(trilha).catch(() => {});
+    for (const velha of antigo?.getTracks() ?? []) velha.stop();
+    this.#vigiarMicrofone(novo);
+    this.#avisar();
+    return true;
+  }
+
+  // O microfone sumiu (desligaram o fone): volta para o padrão do sistema.
+  #vigiarMicrofone(fluxo: MediaStream): void {
+    fluxo.getAudioTracks()[0]?.addEventListener("ended", () => {
+      if (this.#microfone === fluxo && this.#fase.fase === "dentro") void this.trocarMicrofone(null);
+    });
+  }
+
+  // Saída de som (fone ou alto-falante); null: o padrão do sistema. A tela
+  // aplica o id nos elementos de áudio e vídeo.
+  get saidaId(): string | null {
+    return this.#saidaId;
+  }
+  definirSaida(id: string | null): void {
+    this.#saidaId = id;
+    this.#avisar();
+  }
+
+  // 2.4 · Câmera.
+  async ligarCamera(): Promise<boolean> {
+    if (this.#fase.fase !== "dentro" || this.#camera !== null) return false;
+    const geracao = this.#geracao;
+    this.#erroMidia = null;
+    let fluxo: MediaStream;
+    try {
+      fluxo = await this.#porta.camera();
+    } catch {
+      if (geracao === this.#geracao) {
+        this.#erroMidia = "camera";
+        this.#avisar();
+      }
+      return false;
+    }
+    if (geracao !== this.#geracao || this.#camera !== null) {
+      for (const trilha of fluxo.getTracks()) trilha.stop();
+      return false;
+    }
+    this.#camera = fluxo;
+    fluxo.getVideoTracks()[0]?.addEventListener("ended", () => this.desligarCamera());
+    for (const [id, par] of this.#pares) {
+      this.#adicionar(par, fluxo, par.fluxoVoz, "camera");
+      void this.#renegociar(id);
+    }
+    this.#avisar();
+    return true;
+  }
+
+  desligarCamera(): void {
+    const fluxo = this.#camera;
+    if (fluxo === null) return;
+    this.#camera = null;
+    for (const trilha of fluxo.getTracks()) trilha.stop();
+    for (const [id, par] of this.#pares) {
+      this.#remover(par, "camera");
+      void this.#renegociar(id);
+    }
+    this.#avisar();
+  }
+
+  // 2.5 · Live: a tela inteira ou uma janela, com ou sem som.
+  // somExterno (2.5b): o som vem de outro lugar (um aplicativo no app Linux);
+  // a tela é pedida sem som. Se só o som falhar, a Live segue com a imagem.
+  async iniciarLive(opcoes: OpcoesLive, somExterno?: Promise<SomExterno>): Promise<boolean> {
+    const soltar = () =>
+      void somExterno?.then(
+        (s) => s.parar(),
+        () => {},
+      );
+    if (this.#fase.fase !== "dentro" || this.#live !== null) {
+      soltar();
+      return false;
+    }
+    const geracao = this.#geracao;
+    this.#erroMidia = null;
+    let fluxo: MediaStream;
+    try {
+      fluxo = await this.#porta.tela(somExterno ? { ...opcoes, som: false } : opcoes);
+    } catch {
+      soltar();
+      // Cancelar o seletor do sistema também cai aqui; a tela só avisa se foi erro.
+      if (geracao === this.#geracao) {
+        this.#erroMidia = "live";
+        this.#avisar();
+      }
+      return false;
+    }
+    let som: SomExterno | null = null;
+    if (somExterno) {
+      try {
+        som = await somExterno;
+      } catch {
+        if (geracao === this.#geracao) this.#erroMidia = "som-live";
+      }
+    }
+    if (geracao !== this.#geracao || this.#live !== null) {
+      for (const trilha of fluxo.getTracks()) trilha.stop();
+      som?.parar();
+      return false;
+    }
+    if (som !== null) {
+      fluxo.addTrack(som.trilha);
+      this.#somDaLive = som;
+    }
+    this.#live = fluxo;
+    // O botão "parar de compartilhar" do próprio sistema encerra a Live.
+    fluxo.getVideoTracks()[0]?.addEventListener("ended", () => this.pararLive());
+    for (const [id, par] of this.#pares) {
+      this.#adicionar(par, fluxo, fluxo, "live");
+      void this.#renegociar(id);
+    }
+    this.#avisar();
+    return true;
+  }
+
+  pararLive(): void {
+    const fluxo = this.#live;
+    if (fluxo === null) return;
+    this.#live = null;
+    for (const trilha of fluxo.getTracks()) trilha.stop();
+    this.#somDaLive?.parar();
+    this.#somDaLive = null;
+    for (const [id, par] of this.#pares) {
+      this.#remover(par, "live");
+      void this.#renegociar(id);
+    }
+    this.#avisar();
+  }
+
+  limparErroMidia(): void {
+    if (this.#erroMidia === null) return;
+    this.#erroMidia = null;
+    this.#avisar();
+  }
+
+  #adicionar(par: Par, fluxo: MediaStream, junto: MediaStream | null, tipo: "camera" | "live"): void {
+    if (junto === null) return;
+    const trilhas = tipo === "camera" ? fluxo.getVideoTracks() : fluxo.getTracks();
+    for (const trilha of trilhas) {
+      par[tipo].push(par.conexao.addTrack(trilha, junto));
+    }
+  }
+
+  async #descrever(conexao: Conexao, tipo: "offer" | "answer"): Promise<void> {
+    this.#soVp8(conexao);
+    await conexao.setLocalDescription(await (tipo === "offer" ? conexao.createOffer() : conexao.createAnswer()));
+  }
+
+  // O servidor recusa descrições com mais de SDP_MAXIMO_CARACTERES. Com todos os
+  // codecs de vídeo, câmera e Live juntas passam disso (~10,6 mil); só VP8 dá ~5,8 mil.
+  // Vale também para as linhas de vídeo criadas por ofertas das outras pessoas.
+  #soVp8(conexao: Conexao): void {
+    try {
+      const codecs =
+        RTCRtpSender.getCapabilities?.("video")?.codecs.filter((c) => /^video\/(VP8|rtx)$/i.test(c.mimeType)) ?? [];
+      if (!codecs.some((c) => /VP8/i.test(c.mimeType))) return;
+      for (const transceptor of conexao.getTransceivers()) {
+        if (transceptor.receiver.track.kind === "video") transceptor.setCodecPreferences(codecs);
+      }
+    } catch {
+      // Sem controle de codec: segue com os padrões.
+    }
+  }
+
+  #remover(par: Par, tipo: "camera" | "live"): void {
+    for (const enviador of par[tipo]) {
+      try {
+        par.conexao.removeTrack(enviador);
+      } catch {
+        // a conexão já fechou
+      }
+    }
+    par[tipo] = [];
   }
 
   receber(evento: EventoChamada | { type: "reconectou" }): void {
@@ -177,22 +533,67 @@ export class Chamada {
       case "call.left":
         if (fase.fase !== "fora") this.#sairCom(evento.reason === "elsewhere" ? "outra-janela" : evento.reason === "removed" ? "sem-acesso" : undefined);
         return;
+      case "call.together":
+        if (fase.fase !== "dentro") return;
+        this.#juntos =
+          evento.media === null
+            ? null
+            : { de: evento.from, midia: evento.media, tocando: evento.playing, posicao: evento.position, em: Date.now() };
+        this.#avisar();
+        return;
+      case "call.chat":
+        if (fase.fase !== "dentro") return;
+        this.#chat = [...this.#chat, { de: evento.from, texto: evento.text, em: evento.sentAt }].slice(-CHAT_GUARDADO);
+        this.#avisar();
+        return;
       case "call.signal":
         if (fase.fase !== "dentro") return;
-        if (evento.description.type === "offer") void this.#responder(evento.from, evento.description);
-        else void this.#aceitarResposta(evento.from, evento.description);
+        if (evento.description.type === "answer") void this.#aceitarResposta(evento.from, evento.description);
+        else if (this.#mesmaConexao(evento.from, evento.description))
+          void this.#renegociarResposta(evento.from, evento.description);
+        else void this.#responder(evento.from, evento.description);
     }
   }
 
   #novoPar(id: string, ofereci: boolean, tentativas: number): Par {
     this.#fechar(id);
     const conexao = this.#porta.criarConexao({ iceServers: SERVIDORES_ICE, bundlePolicy: "max-bundle" });
-    const par: Par = { conexao, ofereci, tentativas, pessoa: { estado: "conectando", audio: null } };
+    const par: Par = {
+      conexao,
+      ofereci,
+      tentativas,
+      pessoa: { estado: "conectando", audio: null, camera: null, live: null },
+      fluxoVoz: this.#microfone,
+      voz: [],
+      camera: [],
+      live: [],
+      vozDela: null,
+      refazer: false,
+    };
     this.#pares.set(id, par);
-    for (const trilha of this.#microfone?.getAudioTracks() ?? []) conexao.addTrack(trilha, this.#microfone as MediaStream);
+    for (const trilha of this.#microfone?.getAudioTracks() ?? [])
+      par.voz.push(conexao.addTrack(trilha, this.#microfone as MediaStream));
+    // Quem entra depois já recebe a câmera e a Live em andamento. Quem responde
+    // precisa negociar de novo: a resposta não pode criar linhas de mídia novas.
+    if (this.#camera !== null) this.#adicionar(par, this.#camera, par.fluxoVoz, "camera");
+    if (this.#live !== null) this.#adicionar(par, this.#live, this.#live, "live");
+    par.refazer = !ofereci && (this.#camera !== null || this.#live !== null);
     conexao.addEventListener("track", (evento) => {
       if (this.#pares.get(id) !== par) return;
-      par.pessoa = { ...par.pessoa, audio: evento.streams[0] ?? new MediaStream([evento.track]) };
+      const fluxo = evento.streams[0] ?? new MediaStream([evento.track]);
+      // A primeira voz que chega define o fluxo da pessoa.
+      if (par.vozDela === null && evento.track.kind === "audio") par.vozDela = fluxo.id;
+      if (fluxo.id === par.vozDela) {
+        par.pessoa = evento.track.kind === "audio" ? { ...par.pessoa, audio: fluxo } : { ...par.pessoa, camera: fluxo };
+      } else {
+        par.pessoa = { ...par.pessoa, live: fluxo };
+      }
+      // A outra ponta tirou a câmera ou a Live: o fluxo perde o vídeo.
+      fluxo.addEventListener("removetrack", () => {
+        if (this.#pares.get(id) !== par || fluxo.getVideoTracks().length > 0) return;
+        par.pessoa = fluxo.id === par.vozDela ? { ...par.pessoa, camera: null } : { ...par.pessoa, live: null };
+        this.#avisar();
+      });
       this.#avisar();
     });
     conexao.addEventListener("connectionstatechange", () => {
@@ -212,7 +613,7 @@ export class Chamada {
     const geracao = this.#geracao;
     const par = this.#novoPar(id, true, tentativas);
     try {
-      await par.conexao.setLocalDescription(await par.conexao.createOffer());
+      await this.#descrever(par.conexao, "offer");
       const descricao = await this.#descricaoCompleta(par.conexao);
       if (!this.#valido(geracao, id, par)) return;
       if (!this.#porta.enviar({ type: "call.signal", to: id, description: descricao })) this.#estadoDe(par, "falhou");
@@ -227,10 +628,11 @@ export class Chamada {
     const par = this.#novoPar(id, false, 0);
     try {
       await par.conexao.setRemoteDescription(oferta);
-      await par.conexao.setLocalDescription(await par.conexao.createAnswer());
+      await this.#descrever(par.conexao, "answer");
       const descricao = await this.#descricaoCompleta(par.conexao);
       if (!this.#valido(geracao, id, par)) return;
       if (!this.#porta.enviar({ type: "call.signal", to: id, description: descricao })) this.#estadoDe(par, "falhou");
+      else this.#negociarDeNovoSeFaltar(id, par);
     } catch {
       if (this.#valido(geracao, id, par)) this.#estadoDe(par, "falhou");
     }
@@ -238,11 +640,66 @@ export class Chamada {
 
   async #aceitarResposta(id: string, resposta: DescricaoSessao): Promise<void> {
     const par = this.#pares.get(id);
-    if (par === undefined || !par.ofereci || par.conexao.signalingState !== "have-local-offer") return;
+    if (par === undefined || par.conexao.signalingState !== "have-local-offer") return;
     try {
       await par.conexao.setRemoteDescription(resposta);
+      this.#negociarDeNovoSeFaltar(id, par);
     } catch {
       if (this.#pares.get(id) === par) this.#estadoDe(par, "falhou");
+    }
+  }
+
+  // Oferta com o mesmo usuário ICE da conexão que já temos: só mudou a mídia.
+  #mesmaConexao(id: string, oferta: DescricaoSessao): boolean {
+    const par = this.#pares.get(id);
+    const atual = usuarioIce(par?.conexao.remoteDescription?.sdp);
+    return atual !== null && atual === usuarioIce(oferta.sdp);
+  }
+
+  #negociarDeNovoSeFaltar(id: string, par: Par): void {
+    if (!par.refazer || par.conexao.signalingState !== "stable") return;
+    par.refazer = false;
+    void this.#renegociar(id);
+  }
+
+  // Oferta nova sobre a mesma conexão (a outra pessoa ligou ou desligou câmera ou Live).
+  async #renegociar(id: string): Promise<void> {
+    const par = this.#pares.get(id);
+    if (par === undefined) return;
+    if (par.conexao.signalingState !== "stable") {
+      par.refazer = true;
+      return;
+    }
+    const geracao = this.#geracao;
+    try {
+      await this.#descrever(par.conexao, "offer");
+      const descricao = await this.#descricaoCompleta(par.conexao);
+      if (!this.#valido(geracao, id, par)) return;
+      this.#porta.enviar({ type: "call.signal", to: id, description: descricao });
+    } catch {
+      // Sem a negociação o vídeo não chega, mas a voz continua.
+    }
+  }
+
+  async #renegociarResposta(id: string, oferta: DescricaoSessao): Promise<void> {
+    const par = this.#pares.get(id);
+    if (par === undefined) return;
+    const geracao = this.#geracao;
+    try {
+      if (par.conexao.signalingState === "have-local-offer") {
+        // As duas pontas ofereceram ao mesmo tempo: quem ofereceu a conexão vence.
+        if (par.ofereci) return;
+        await par.conexao.setLocalDescription({ type: "rollback" });
+        par.refazer = true;
+      }
+      await par.conexao.setRemoteDescription(oferta);
+      await this.#descrever(par.conexao, "answer");
+      const descricao = await this.#descricaoCompleta(par.conexao);
+      if (!this.#valido(geracao, id, par)) return;
+      this.#porta.enviar({ type: "call.signal", to: id, description: descricao });
+      this.#negociarDeNovoSeFaltar(id, par);
+    } catch {
+      // Mantém a conexão como está.
     }
   }
 
@@ -289,7 +746,16 @@ export class Chamada {
     this.#geracao++;
     for (const id of [...this.#pares.keys()]) this.#fechar(id);
     for (const trilha of this.#microfone?.getTracks() ?? []) trilha.stop();
+    for (const trilha of this.#camera?.getTracks() ?? []) trilha.stop();
+    for (const trilha of this.#live?.getTracks() ?? []) trilha.stop();
+    this.#somDaLive?.parar();
+    this.#somDaLive = null;
+    this.#chat = [];
+    this.#juntos = null;
     this.#microfone = null;
+    this.#camera = null;
+    this.#live = null;
+    this.#erroMidia = null;
   }
 
   #sairCom(erro: ErroChamada | undefined): void {
