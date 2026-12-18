@@ -10,9 +10,8 @@ export type AcoesConvitesDaDm = Pick<GerenciadorSessao,
 
 const data = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short" });
 
-export default function ConvitesNaDm({ amizadeId, amigoId, servidores, acoes, abrirServidor }: {
+export default function ConvitesNaDm({ amizadeId, servidores, acoes, abrirServidor }: {
   amizadeId: string;
-  amigoId: string;
   servidores: Servidor[];
   acoes: AcoesConvitesDaDm;
   abrirServidor: (servidor: Servidor) => void;
@@ -60,11 +59,9 @@ export default function ConvitesNaDm({ amizadeId, amigoId, servidores, acoes, ab
     }
   }
 
-  const proprios = servidores.filter((s) => s.isOwner);
-  if (!convites.length && !falha && !aviso && !proprios.length) return null;
+  if (!convites.length && !falha && !aviso) return null;
   return (
     <section className="dm-convites" aria-label="Convites de servidor">
-      {proprios.length > 0 && <AtalhoConvidar servidores={proprios} amigoId={amigoId} acoes={acoes} esperaAte={bloqueios.geracao} />}
       {falha && <button type="button" className="botao-conta" onClick={() => atualizar((n) => n + 1)}>Recarregar convites</button>}
       {convites.length > 0 && (
         <ul className="dm-convites__lista" aria-label="Convites recebidos nesta conversa">
@@ -92,48 +89,5 @@ export default function ConvitesNaDm({ amizadeId, amigoId, servidores, acoes, ab
       )}
       {aviso && <p role={aviso.erro ? "alert" : "status"}>{aviso.texto}</p>}
     </section>
-  );
-}
-
-function AtalhoConvidar({ servidores, amigoId, acoes, esperaAte }: {
-  servidores: Servidor[];
-  amigoId: string;
-  acoes: AcoesConvitesDaDm;
-  esperaAte: number | null;
-}) {
-  const [selecionado, setSelecionado] = useState("");
-  const [enviando, setEnviando] = useState(false);
-  const [aviso, setAviso] = useState<{ texto: string; erro: boolean } | null>(null);
-  const espera = useEspera(esperaAte);
-  const servidor = servidores.find((s) => s.id === selecionado);
-  return (
-    <details className="dm-convites__atalho">
-      <summary>Convidar para servidor</summary>
-      <form className="dm-convites__escolher" onSubmit={async (e) => {
-        e.preventDefault();
-        if (!servidor || enviando || espera) return;
-        setEnviando(true);
-        setAviso(null);
-        try {
-          const r = await acoes.convidarAmigo(servidor.id, amigoId);
-          if (r.tipo === "criado") setAviso({ erro: false, texto: `Convite para ${servidor.name} enviado.` });
-          else if (r.tipo === "incerto") setAviso({ erro: true, texto: "Envio sem confirmação. Confira os convites ativos do servidor." });
-          else if (r.tipo === "nao-encontrado") setAviso({ erro: true, texto: "A pessoa pode já participar ou ter um convite ativo." });
-          else if (r.tipo !== "limite") setAviso({ erro: true, texto: "Não foi possível enviar o convite." });
-        } finally {
-          setEnviando(false);
-        }
-      }}>
-        <label htmlFor="servidor-convite-dm">Servidor</label>
-        <select id="servidor-convite-dm" value={selecionado} disabled={enviando} onChange={(e) => setSelecionado(e.currentTarget.value)}>
-          <option value="">Escolha um servidor</option>
-          {servidores.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-        </select>
-        <button type="submit" className="botao-conta" disabled={!servidor || enviando || !!espera}>
-          {enviando ? "Enviando…" : espera ?? "Enviar convite"}
-        </button>
-      </form>
-      {aviso && <p role={aviso.erro ? "alert" : "status"}>{aviso.texto}</p>}
-    </details>
   );
 }

@@ -4,7 +4,7 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { ArrowLeft, CircleAlert, Hash, LoaderCircle, Plus, RotateCw } from "lucide-react";
 import { NOME_CANAL_MAXIMO } from "@sapazana/shared";
-import type { Canal, Servidor, TipoCanal } from "../api";
+import type { Canal, PessoaAmizade, Servidor, TipoCanal } from "../api";
 import type { EstadoConversa } from "../conversa";
 import type { EstadoTempoReal } from "../tempoReal";
 import type { EstadoCanais, ResultadoCriarCanal } from "../sessao";
@@ -129,7 +129,9 @@ export function VisaoCanal({
   tempoReal,
   aoReconectar,
   aoVoltar,
+  aoAbrirPessoa,
 }: {
+  aoAbrirPessoa?: (pessoa: PessoaAmizade, gatilho: HTMLElement) => void;
   servidor: Servidor;
   canal: Canal;
   conversa: EstadoConversa;
@@ -168,6 +170,7 @@ export function VisaoCanal({
       tempoReal={tempoReal}
       aoReconectar={aoReconectar}
       barra={barra}
+      aoAbrirPessoa={aoAbrirPessoa}
     />
   );
 }

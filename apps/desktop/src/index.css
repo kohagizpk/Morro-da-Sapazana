@@ -2176,3 +2176,19 @@ body {
     grid-template-columns: 74px minmax(0, 1fr);
   }
 }
+
+/* Foto e nome na mensagem abrem o cartão de perfil. */
+.mensagem__abrir {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  align-self: start;
+}
+
+.mensagem__abrir--nome:hover .mensagem__nome {
+  text-decoration: underline;
+}

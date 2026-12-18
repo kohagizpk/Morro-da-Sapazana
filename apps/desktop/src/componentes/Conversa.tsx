@@ -8,6 +8,7 @@ import {
   useState,
   type FormEvent,
   type KeyboardEvent,
+  type MouseEvent,
   type ReactNode,
 } from "react";
 import { ArrowDown, CircleAlert, LoaderCircle, RotateCw, Send, Trash2, Unplug } from "lucide-react";
@@ -17,7 +18,7 @@ import {
   tamanhoDaMensagem,
   type ProblemaTextoMensagem,
 } from "@sapazana/shared";
-import { DIRETA, urlDaImagem, type Canal, type Mensagem } from "../api";
+import { DIRETA, urlDaImagem, type Canal, type Mensagem, type PessoaAmizade } from "../api";
 import Foto from "./Foto";
 import type {
   Conversa as EstadoAberto,
@@ -39,8 +40,6 @@ const DATA_COMPLETA = new Intl.DateTimeFormat("pt-BR", { dateStyle: "full", time
 // Distância do fim que ainda conta como "lendo as últimas".
 const PERTO_DO_FIM_PX = 48;
 
-export const AVISO_MENSAGENS =
-  "Teste só com dados fictícios. Quem participa do servidor, inclusive quem entrar depois, lê as mensagens dos últimos 30 dias. Quem administra o servidor também pode ler: não há criptografia de ponta a ponta.";
 
 function textoDoProblema(problema: ProblemaTextoMensagem): string {
   switch (problema) {
@@ -91,8 +90,10 @@ export default function Conversa({
   aoReconectar,
   barra,
   privada = false,
+  aoAbrirPessoa,
 }: {
   privada?: boolean;
+  aoAbrirPessoa?: (pessoa: PessoaAmizade, gatilho: HTMLElement) => void;
   canal: Pick<Canal, "id" | "name">;
   estado: EstadoConversa;
   bloqueio: number | null;
@@ -281,6 +282,7 @@ export default function Conversa({
           aoAnteriores={carregarAnteriores}
           aoAtualizar={atualizar}
           aoRecarregar={recarregar}
+          aoAbrirPessoa={aoAbrirPessoa}
         />
         {pendente && envio !== null && (
           <div className="conversa__pendente">
@@ -340,7 +342,7 @@ export default function Conversa({
           disabled={semAcesso}
           placeholder={`Mensagem para ${canal.name}`}
           aria-invalid={erro !== null && contador > MENSAGEM_MAXIMO}
-          aria-describedby="contador-mensagem aviso-mensagens"
+          aria-describedby="contador-mensagem"
           onKeyDown={aoTecla}
           onChange={(evento) => {
             setRascunho(evento.target.value);
@@ -354,7 +356,7 @@ export default function Conversa({
               contador > MENSAGEM_MAXIMO ? "servidores__contador servidores__contador--excesso" : "servidores__contador"
             }
           >
-            {contador} de {MENSAGEM_MAXIMO}
+            {contador >= MENSAGEM_MAXIMO * 0.9 && `${contador} de ${MENSAGEM_MAXIMO}`}
           </p>
           <button
             type="submit"
@@ -378,11 +380,6 @@ export default function Conversa({
             Muitas mensagens em pouco tempo. O envio volta a funcionar quando a contagem terminar, em qualquer canal.
           </p>
         )}
-        <p id="aviso-mensagens" className="conversa__aviso">
-          {privada
-            ? "Use dados fictícios. Histórico de 30 dias. Só vocês dois têm acesso pelo app. Quem administra a instalação pode ler as mensagens. Não há criptografia de ponta a ponta."
-            : AVISO_MENSAGENS}
-        </p>
       </form>
     </div>
   );
@@ -395,7 +392,9 @@ function Historico({
   aoAnteriores,
   aoAtualizar,
   aoRecarregar,
+  aoAbrirPessoa,
 }: {
+  aoAbrirPessoa?: (pessoa: PessoaAmizade, gatilho: HTMLElement) => void;
   deste: EstadoAberto | null;
   idConta: string;
   canal: Pick<Canal, "id" | "name">;
@@ -475,7 +474,7 @@ function Historico({
       ) : (
         <ol className="conversa__lista" aria-label={`Mensagens de ${canal.name}`}>
           {mensagens.map((m) => (
-            <ItemMensagem key={m.id} mensagem={m} propria={m.author.id === idConta} />
+            <ItemMensagem key={m.id} mensagem={m} propria={m.author.id === idConta} aoAbrirPessoa={aoAbrirPessoa} />
           ))}
         </ol>
       )}
@@ -488,7 +487,7 @@ function Historico({
           </p>
           <ol className="conversa__lista" aria-label="Enviadas agora">
             {confirmadas.map((m) => (
-              <ItemMensagem key={m.id} mensagem={m} propria />
+              <ItemMensagem key={m.id} mensagem={m} propria aoAbrirPessoa={aoAbrirPessoa} />
             ))}
           </ol>
         </>
@@ -497,23 +496,35 @@ function Historico({
   );
 }
 
-function ItemMensagem({ mensagem, propria }: { mensagem: Mensagem; propria: boolean }) {
+function ItemMensagem({ mensagem, propria, aoAbrirPessoa }: { mensagem: Mensagem; propria: boolean; aoAbrirPessoa?: (pessoa: PessoaAmizade, gatilho: HTMLElement) => void }) {
   const data = new Date(mensagem.createdAt);
   const { displayName, username } = mensagem.author;
+  const abrir = aoAbrirPessoa ? (e: MouseEvent<HTMLElement>) => aoAbrirPessoa(mensagem.author, e.currentTarget) : undefined;
+  const foto = (
+    <Foto
+      url={urlDaImagem({ tipo: "avatar", id: mensagem.author.id })}
+      className="mensagem__avatar mensagem__foto"
+      fallback={
+        <span className="mensagem__avatar" aria-hidden="true">
+          {inicialDoServidor(displayName)}
+        </span>
+      }
+    />
+  );
   return (
     <li className={propria ? "mensagem mensagem--propria" : "mensagem"}>
-      <Foto
-        url={urlDaImagem({ tipo: "avatar", id: mensagem.author.id })}
-        className="mensagem__avatar mensagem__foto"
-        fallback={
-          <span className="mensagem__avatar" aria-hidden="true">
-            {inicialDoServidor(displayName)}
-          </span>
-        }
-      />
+      {abrir ? (
+        <button type="button" className="mensagem__abrir" onClick={abrir} aria-label={`Ver perfil de ${displayName}`}>{foto}</button>
+      ) : foto}
       <div className="mensagem__corpo">
         <p className="mensagem__cabeca">
-          <strong className="mensagem__nome">{displayName}</strong>
+          {abrir ? (
+            <button type="button" className="mensagem__abrir mensagem__abrir--nome" onClick={abrir}>
+              <strong className="mensagem__nome">{displayName}</strong>
+            </button>
+          ) : (
+            <strong className="mensagem__nome">{displayName}</strong>
+          )}
           <span className="mensagem__arroba">@{username}</span>
           {propria && <span className="mensagem__voce">você</span>}
           <time className="mensagem__hora" dateTime={mensagem.createdAt} title={DATA_COMPLETA.format(data)}>

@@ -1,6 +1,6 @@
-// 1.8: na versão Web, o código de renovação fica no localStorage do site,
-// para o login sobreviver ao F5 e a fechar o navegador (pedido da Julia). O
-// token de acesso continua só na memória. O app de computador não usa isto.
+// 1.8: o código de renovação fica no localStorage (do site e do app de
+// computador), para o login sobreviver ao F5 e a fechar o app (pedido da
+// Julia). O token de acesso continua só na memória.
 // Proteção: a CSP do site só roda scripts do próprio site, e um código
 // copiado e usado é detectado pelo servidor, que derruba a sessão.
 import { FORMATO_RENOVACAO } from "./api";

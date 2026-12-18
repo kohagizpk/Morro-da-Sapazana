@@ -608,6 +608,7 @@ export default function TelaServidores({
               acoes={acoesConversa}
               tempoReal={tempoReal}
               aoReconectar={aoReconectar}
+              aoAbrirPessoa={abrirCartao}
               barra={() => (
                 <>
                   <div className="conversa__barra">
@@ -618,7 +619,7 @@ export default function TelaServidores({
                       requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-amizade="${amigo.id}"]`)?.focus());
                     }}>Voltar aos amigos</button>
                   </div>
-                  <ConvitesNaDm key={amigo.id} amizadeId={amigo.id} amigoId={amigo.user.id}
+                  <ConvitesNaDm key={amigo.id} amizadeId={amigo.id}
                     servidores={lista} acoes={convites} abrirServidor={escolherServidor} />
                 </>
               )}
@@ -686,6 +687,7 @@ export default function TelaServidores({
               tempoReal={tempoReal}
               aoReconectar={aoReconectar}
               aoVoltar={estreita ? voltarAosCanais : undefined}
+              aoAbrirPessoa={abrirCartao}
             />
           </div>
         ) : (

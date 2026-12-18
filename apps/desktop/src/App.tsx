@@ -13,8 +13,6 @@ import { aplicarTema, lerTemaSalvo, salvarTema, type Tema } from "./tema";
 // condições viram false e o Vite descarta estes módulos (código, textos e
 // estilos). O atalho ainda confere se está no Tauri.
 const COM_DIAGNOSTICO = import.meta.env.DEV || import.meta.env.MODE === "diagnostico";
-// Versão Web (npm run build:web, --mode web): o login fica guardado no navegador.
-const NA_WEB = import.meta.env.MODE === "web";
 const TelaDiagnostico = COM_DIAGNOSTICO ? lazy(() => import("./diagnostico/TelaDiagnostico")) : null;
 const AtalhoDiagnostico = COM_DIAGNOSTICO ? lazy(() => import("./diagnostico/AtalhoDiagnostico")) : null;
 
@@ -53,7 +51,9 @@ export default function App() {
         listarAmigos, listarSolicitacoesAmizade, enviarSolicitacaoAmizade, responderSolicitacaoAmizade,
         renovar: (codigo, { sinal }) => renovarSessao(codigo, { sinal }),
         sairNoServidor: (codigo) => sairDaSessao(codigo),
-        ...(NA_WEB ? { cofre: cofreDoNavegador, exclusivo: exclusivoEntreAbas } : {}),
+        // Web e app de computador: o login sobrevive a fechar o app.
+        cofre: cofreDoNavegador,
+        exclusivo: exclusivoEntreAbas,
         abrirSocket: (url) => new WebSocket(url),
         urlTempoReal: URL_TEMPO_REAL,
         aoEncerrar: (motivo) =>
