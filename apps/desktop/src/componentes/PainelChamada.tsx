@@ -1,7 +1,7 @@
 // 2.1 · Telas da chamada de voz: a lista no servidor aberto (quem está em cada
 // canal e Entrar), a barra com Mutar e Sair que acompanha a pessoa em qualquer
 // tela, e o som das outras pessoas. O motor está em ../chamada.ts.
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type MouseEvent } from "react";
 import { CircleAlert, LoaderCircle, Mic, MicOff, Phone, PhoneOff, Plus, Volume2 } from "lucide-react";
 import { urlDaImagem, type Canal, type PessoaAmizade, type Servidor } from "../api";
 import type { Chamada } from "../chamada";
@@ -83,9 +83,11 @@ export default function PainelChamada({
   acoes,
   conectado,
   aoCriar,
+  aoMenu,
 }: {
-  // Só o dono: o + ao lado do título.
+  // Só o dono: o + ao lado do título e o botão direito num canal de voz.
   aoCriar?: (gatilho: HTMLElement) => void;
+  aoMenu?: (canal: Canal, evento: MouseEvent<HTMLElement>) => void;
   servidor: Servidor;
   // Só os canais de voz do servidor.
   canais: Canal[];
@@ -141,7 +143,9 @@ export default function PainelChamada({
                   type="button"
                   className="canais__item chamada__linha"
                   aria-current={estouAqui ? "true" : undefined}
+                  aria-haspopup={aoMenu ? "menu" : undefined}
                   data-canal={canal.id}
+                  onContextMenu={aoMenu && ((evento) => aoMenu(canal, evento))}
                   aria-disabled={estouAqui || !conectado || undefined}
                   aria-label={estouAqui ? `Você está na chamada de ${canal.name}` : `Entrar na chamada de ${canal.name}`}
                   title={conectado ? canal.name : "Sem conexão em tempo real agora"}

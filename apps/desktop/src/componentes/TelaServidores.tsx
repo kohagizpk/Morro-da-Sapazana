@@ -423,6 +423,7 @@ export default function TelaServidores({
             servidor={ativo}
             canais={canais.fase === "pronto" && canais.serverId === ativo.id ? canais.canais.filter((canal) => canal.kind === "voice") : []}
             aoCriar={ativo.isOwner ? (gatilho) => abrirCriacaoCanal(gatilho, "voice") : undefined}
+            aoMenu={ativo.isOwner ? abrirMenuCanal : undefined}
             chamada={chamada}
             idConta={usuario.id}
             acoes={imagens}
