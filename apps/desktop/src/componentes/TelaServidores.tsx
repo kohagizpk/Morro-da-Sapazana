@@ -30,6 +30,7 @@ import type { Chamada } from "../chamada";
 import { IconeDoServidor, JanelaDoIcone, removerIcone, type AcoesIcone } from "./IconeDoServidor";
 import PainelChamada, { BarraDaChamada, SomDaChamada, type AcoesMembros } from "./PainelChamada";
 import Foto from "./Foto";
+import MenuContexto from "./MenuContexto";
 import { urlDaImagem } from "../api";
 
 export type AcoesCanais = Pick<GerenciadorSessao, "abrirCanais" | "fecharCanais" | "carregarCanais" | "criarCanal">;
@@ -650,7 +651,8 @@ export default function TelaServidores({
         )}
       </section>
       {menu && (
-        <MenuDoServidor
+        <MenuContexto
+          rotulo="Opções do servidor"
           x={menu.x}
           y={menu.y}
           fechar={fecharMenu}
@@ -729,59 +731,6 @@ function BotaoServidorFaixa({
     >
       <IconeDoServidor servidor={servidor} versao={versaoIcone} />
     </button>
-  );
-}
-
-// Menu do botão direito, como no Discord. Fecha ao clicar fora, com Escape ou
-// ao escolher; setas sobem e descem entre as opções.
-function MenuDoServidor({
-  x,
-  y,
-  itens,
-  fechar,
-}: {
-  x: number;
-  y: number;
-  itens: { rotulo: string; icone: ReactNode; agir: () => void; perigo?: boolean }[];
-  fechar: (devolverFoco?: boolean) => void;
-}) {
-  const caixa = useRef<HTMLDivElement>(null);
-  const [posicao, setPosicao] = useState({ x, y });
-  useEffect(() => {
-    const elemento = caixa.current;
-    if (!elemento) return;
-    // Não deixa o menu sair da janela.
-    const { width, height } = elemento.getBoundingClientRect();
-    setPosicao({ x: Math.min(x, window.innerWidth - width - 8), y: Math.min(y, window.innerHeight - height - 8) });
-    elemento.querySelector<HTMLElement>("[role=menuitem]")?.focus();
-  }, [x, y]);
-
-  function aoTecla(evento: KeyboardEvent<HTMLDivElement>) {
-    const opcoes = [...(caixa.current?.querySelectorAll<HTMLElement>("[role=menuitem]") ?? [])];
-    const atual = opcoes.indexOf(document.activeElement as HTMLElement);
-    if (evento.key === "Escape" || evento.key === "Tab") {
-      evento.preventDefault();
-      fechar();
-    } else if (evento.key === "ArrowDown" || evento.key === "ArrowUp") {
-      evento.preventDefault();
-      const passo = evento.key === "ArrowDown" ? 1 : -1;
-      opcoes[(atual + passo + opcoes.length) % opcoes.length]?.focus();
-    }
-  }
-
-  return (
-    <>
-      <div className="menu-contexto__fundo" onClick={() => fechar(false)} onContextMenu={(evento) => { evento.preventDefault(); fechar(false); }} />
-      <div ref={caixa} className="menu-contexto" role="menu" aria-label="Opções do servidor" style={{ left: posicao.x, top: posicao.y }} onKeyDown={aoTecla}>
-        {itens.map((item) => (
-          <button key={item.rotulo} type="button" role="menuitem" className={item.perigo ? "menu-contexto__item menu-contexto__item--perigo" : "menu-contexto__item"}
-            onClick={() => { fechar(false); item.agir(); }}>
-            {item.icone}
-            {item.rotulo}
-          </button>
-        ))}
-      </div>
-    </>
   );
 }
 

@@ -1,19 +1,27 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Ban, UserMinus } from "lucide-react";
 import type { PessoaAmizade } from "../api";
+import MenuContexto, { posicaoDoMenu, type PosicaoMenu } from "./MenuContexto";
 import type { GerenciadorSessao } from "../sessao";
 
 export type AcoesContatos = Pick<GerenciadorSessao, "alterarContato" | "listarBloqueados">;
 
-export function AcoesDaPessoa({ id, nome, amigo, contatos, aoConcluir }: {
+// Como no Discord: o botão direito na pessoa (ou a tecla de menu) abre Remover
+// amigo e Bloquear; a confirmação aparece na própria linha.
+export function AcoesDaPessoa({ id, nome, amigo, contatos, aoConcluir, children }: {
   id: string;
   nome: string;
   amigo: boolean;
   contatos: AcoesContatos;
   aoConcluir: () => void;
+  // A pessoa (ou o botão que abre a conversa): é onde o botão direito funciona.
+  children: ReactNode;
 }) {
+  const [menu, setMenu] = useState<PosicaoMenu | null>(null);
   const [acao, setAcao] = useState<"remove" | "block" | null>(null);
   const [enviando, setEnviando] = useState(false);
   const [falhou, setFalhou] = useState(false);
+  const confirmarRef = useRef<HTMLButtonElement>(null);
   async function confirmar() {
     if (!acao || enviando) return;
     setEnviando(true);
@@ -25,27 +33,48 @@ export function AcoesDaPessoa({ id, nome, amigo, contatos, aoConcluir }: {
       aoConcluir();
     }
   }
+  function escolher(nova: "remove" | "block") {
+    setFalhou(false);
+    setAcao(nova);
+    requestAnimationFrame(() => confirmarRef.current?.focus());
+  }
+  function fecharMenu(devolverFoco = true) {
+    const origem = menu?.origem;
+    setMenu(null);
+    if (devolverFoco) requestAnimationFrame(() => (origem?.querySelector<HTMLElement>("button") ?? origem)?.focus());
+  }
 
   return (
-    <details className="amigos__opcoes">
-      <summary aria-label={`Opções de @${nome}`}>Opções</summary>
-      {acao ? (
-        <div className="amigos__acoes">
+    <>
+      {/* Sem botão próprio (pedidos pendentes), a pessoa recebe o foco para a tecla de menu funcionar. */}
+      <div className="amigos__alvo" tabIndex={amigo ? undefined : 0} aria-label={amigo ? undefined : `@${nome}, botão direito para opções`}
+        onContextMenu={(evento) => { evento.preventDefault(); setMenu(posicaoDoMenu(evento)); }}>
+        {children}
+      </div>
+      {menu && (
+        <MenuContexto
+          rotulo={`Opções de @${nome}`}
+          x={menu.x}
+          y={menu.y}
+          fechar={fecharMenu}
+          itens={[
+            ...(amigo ? [{ rotulo: "Remover amigo", icone: <UserMinus aria-hidden="true" focusable="false" size={16} />, agir: () => escolher("remove") }] : []),
+            { rotulo: "Bloquear", icone: <Ban aria-hidden="true" focusable="false" size={16} />, agir: () => escolher("block"), perigo: true },
+          ]}
+        />
+      )}
+      {acao && (
+        <div className="amigos__acoes amigos__confirmar">
           <p>{acao === "remove" ? "Remover amizade?" : `Bloquear @${nome}?`}
             {amigo && " O histórico da DM será apagado para os dois."}
             {acao === "block" && " Vocês não poderão enviar novas solicitações enquanto houver bloqueio."}
           </p>
-          <button type="button" className="botao-conta" disabled={enviando} onClick={confirmar}>Confirmar</button>
+          <button ref={confirmarRef} type="button" className="botao-conta" disabled={enviando} onClick={confirmar}>Confirmar</button>
           <button type="button" className="botao-conta" disabled={enviando} onClick={() => { setAcao(null); setFalhou(false); }}>Cancelar</button>
           {falhou && <p role="alert">Não foi possível confirmar. Confira a lista e tente novamente.</p>}
         </div>
-      ) : (
-        <div className="amigos__acoes">
-          {amigo && <button type="button" className="botao-conta" onClick={() => setAcao("remove")}>Remover amigo</button>}
-          <button type="button" className="botao-conta" onClick={() => setAcao("block")}>Bloquear</button>
-        </div>
       )}
-    </details>
+    </>
   );
 }
 

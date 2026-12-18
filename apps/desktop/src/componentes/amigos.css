@@ -236,9 +236,26 @@
   min-width: 0;
 }
 
-.amigos__abrir {
+.amigos__alvo {
   display: flex;
   flex: 1 1 200px;
+  min-width: 0;
+  border-radius: 8px;
+}
+
+.amigos__alvo:focus-visible {
+  outline: 2px solid var(--destaque);
+  outline-offset: 2px;
+}
+
+/* A confirmação de remover/bloquear ocupa a linha inteira, embaixo da pessoa. */
+.amigos__confirmar {
+  flex: 1 1 100%;
+}
+
+.amigos__abrir {
+  display: flex;
+  flex: 1 1 auto;
   min-width: 0;
   margin: -6px 0;
   padding: 6px 8px;
@@ -351,22 +368,17 @@
   background: linear-gradient(white, white) center / 5px 2px no-repeat #e34255;
 }
 
-.amigos__opcoes summary,
 .amigos > details > summary {
   width: fit-content;
   padding: 8px;
   cursor: pointer;
 }
 
-.amigos__opcoes[open] {
-  flex-basis: 100%;
-}
-
-.amigos__opcoes .amigos__acoes {
+.amigos__confirmar {
   margin-top: 6px;
 }
 
-.amigos__opcoes .amigos__acoes > p {
+.amigos__confirmar > p {
   flex-basis: 100%;
   margin: 0;
 }
