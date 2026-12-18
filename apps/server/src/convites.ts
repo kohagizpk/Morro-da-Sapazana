@@ -64,6 +64,10 @@ export interface OpcoesConvites {
   // Tentativas de entrada por conta (válidas ou não).
   limiteEntrada: LimiteTentativas;
   avisarConviteDireto: (amizadeId: string) => void;
+  // 1.4.8c: convites ativos do servidor mudaram (vai só para o dono).
+  avisarConvites: (serverId: string) => void;
+  // 1.4.8c: a lista de servidores da conta mudou (entrou por convite).
+  avisarServidores: (ids: string[]) => void;
 }
 
 export function hashDoCodigo(codigo: string): string {
@@ -195,6 +199,7 @@ export function registrarRotasConvites(app: FastifyInstance, opcoes: OpcoesConvi
           RETURNING friendship_id`) as [string] | undefined;
         if (!gravado) return resposta.code(404).send(ERRO_NAO_ENCONTRADO);
         opcoes.avisarConviteDireto(gravado[0]);
+        opcoes.avisarConvites(serverId);
         return resposta.code(201).send({ invite: { ...convite, recipientId: destinatario } });
       }
 
@@ -203,6 +208,7 @@ export function registrarRotasConvites(app: FastifyInstance, opcoes: OpcoesConvi
         SELECT ${convite.id}, id, ${hashDoCodigo(codigo)}, ${convite.createdAt}, ${convite.expiresAt}
         FROM servers WHERE id = ${serverId} AND owner_id = ${idConta} RETURNING id`);
       if (!gravado) return resposta.code(404).send(ERRO_NAO_ENCONTRADO);
+      opcoes.avisarConvites(serverId);
       return resposta.code(201).send({ invite: { ...convite, code: codigo } });
     },
   );
@@ -275,6 +281,7 @@ export function registrarRotasConvites(app: FastifyInstance, opcoes: OpcoesConvi
         .get();
       if (revogado === undefined) return resposta.code(404).send(ERRO_NAO_ENCONTRADO);
       if (revogado.friendshipId !== null) opcoes.avisarConviteDireto(revogado.friendshipId);
+      opcoes.avisarConvites(serverId);
       return resposta.code(204).send();
     },
   );
@@ -383,6 +390,7 @@ export function registrarRotasConvites(app: FastifyInstance, opcoes: OpcoesConvi
         if (servidor === undefined) return resposta.code(404).send(ERRO_CONVITE);
         const { ownerId, friendshipId, ...dados } = servidor;
         if (friendshipId !== null) opcoes.avisarConviteDireto(friendshipId);
+        opcoes.avisarServidores([idConta]);
         return resposta.code(200).send({ server: { ...dados, isOwner: ownerId === idConta } });
       },
     );

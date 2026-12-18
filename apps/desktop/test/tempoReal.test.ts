@@ -245,8 +245,64 @@ describe("tempo real: eventos do servidor", () => {
       JSON.stringify({ type: "message.created", serverId: SERV_A, channelId: CANAL_1, messageId: 7 }),
       JSON.stringify({ type: "desconhecido" }),
       JSON.stringify({ type: "auth.ok", x: "a".repeat(600) }),
+      JSON.stringify({ type: "servers.changed", serverId: SERV_A }),
+      JSON.stringify({ type: "channels.changed" }),
+      JSON.stringify({ type: "channels.changed", serverId: "x" }),
+      JSON.stringify({ type: "invites.changed", serverId: SERV_A, name: "vazado" }),
     ];
     for (const quadro of recusados) assert.equal(lerEventoWs(quadro), null, String(quadro).slice(0, 40));
+    assert.deepEqual(lerEventoWs('{"type":"servers.changed"}'), { type: "servers.changed" });
+    for (const type of ["channels.changed", "invites.changed"]) {
+      assert.deepEqual(lerEventoWs(JSON.stringify({ type, serverId: SERV_A })), { type, serverId: SERV_A });
+    }
+  });
+});
+
+describe("tempo real: listas atualizadas por aviso (1.4.8c)", () => {
+  it("servidores, canais do servidor aberto e convites; a reconexão relê tudo", async () => {
+    const leituras = { servidores: 0, canais: [] as string[] };
+    const { g, sockets, relogio, ligar } = await montar({
+      listarServidores: async () => {
+        leituras.servidores++;
+        return { ok: true, servidores: [] };
+      },
+      listarCanais: async (_token, serverId) => {
+        leituras.canais.push(serverId);
+        return { ok: true, canais: [] };
+      },
+    });
+    const s = await ligar();
+    g.abrirCanais(SERV_A);
+    await tick();
+    const base = { servidores: leituras.servidores, canais: leituras.canais.length };
+    const revisao = g.revisaoConvites();
+
+    s.receber({ type: "servers.changed" });
+    await tick();
+    assert.equal(leituras.servidores, base.servidores + 1);
+
+    // Aviso de outro servidor não relê o aberto.
+    s.receber({ type: "channels.changed", serverId: SERV_B });
+    await tick();
+    assert.equal(leituras.canais.length, base.canais);
+    s.receber({ type: "channels.changed", serverId: SERV_A });
+    await tick();
+    assert.deepEqual(leituras.canais.slice(base.canais), [SERV_A]);
+    assert.equal(g.canais().fase, "pronto");
+
+    s.receber({ type: "invites.changed", serverId: SERV_A });
+    await tick();
+    assert.equal(g.revisaoConvites(), revisao + 1);
+    assert.equal(g.tempoReal().fase, "ligado");
+
+    // Queda e reconexão: os avisos perdidos viram uma releitura de cada lista.
+    s.cair(1006);
+    await relogio.avancar(ESPERAS_RECONEXAO_MS[0]);
+    assert.equal(sockets.length, 2);
+    await ligar();
+    assert.equal(leituras.servidores, base.servidores + 2);
+    assert.deepEqual(leituras.canais.slice(base.canais), [SERV_A, SERV_A]);
+    assert.equal(g.revisaoConvites(), revisao + 2);
   });
 });
 

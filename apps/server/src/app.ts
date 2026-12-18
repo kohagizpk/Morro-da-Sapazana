@@ -183,10 +183,12 @@ export async function construirApp(opcoes: OpcoesApp): Promise<FastifyInstance> 
     registrarRotaConta(app, { db: conexao.db });
     registrarExclusao(app, conexao.db, avisar.amizades);
     registrarRotasPerfil(app, { db: conexao.db, aoMudar: avisar.amizades });
-    registrarRotasServidores(app, { db: conexao.db });
-    registrarRotasCanais(app, { db: conexao.db });
+    registrarRotasServidores(app, { db: conexao.db, aoMudar: avisar.servidores });
+    registrarRotasCanais(app, { db: conexao.db, aoMudar: avisar.canais });
     registrarRotasConvites(app, {
       avisarConviteDireto: (id) => avisar.direta(id, "direct.invites.changed"),
+      avisarConvites: avisar.convites,
+      avisarServidores: avisar.servidores,
       db: conexao.db,
       agora: opcoes.agora ?? Date.now,
       limiteGeracao: opcoes.limiteGeracaoConvites ?? LIMITE_GERACAO_CONVITES_PADRAO,

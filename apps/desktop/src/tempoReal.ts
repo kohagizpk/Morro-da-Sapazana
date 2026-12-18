@@ -41,6 +41,10 @@ export interface PortaTempoReal {
   sincronizarAmigos(): void;
   sincronizarDireta?(channelId?: string): void;
   sincronizarConvitesDiretos?(channelId?: string): void;
+  // 1.4.8c. Sem serverId: reconexão, relê o que estiver aberto.
+  sincronizarServidores?(): void;
+  sincronizarCanais?(serverId?: string): void;
+  sincronizarConvites?(serverId?: string): void;
   semAcesso(alvo: Alvo): void;
   // A conexão não está disponível (falhou, travou ou foi desligada).
   indisponivel(): void;
@@ -103,6 +107,10 @@ export function lerEventoWs(dados: unknown): EventoWs | null {
     case "direct.invites.changed":
     case "direct.changed":
       return exatas(o, ["type", "channelId"]) && uuid(o.channelId) ? { type: o.type, channelId: o.channelId } : null;
+    case "channels.changed":
+    case "invites.changed":
+      return exatas(o, ["type", "serverId"]) && uuid(o.serverId) ? { type: o.type, serverId: o.serverId } : null;
+    case "servers.changed":
     case "friends.changed":
     case "auth.ok":
     case "unsubscribe.ok":
@@ -296,10 +304,23 @@ export class ClienteTempoReal {
       this.#porta.sincronizarAmigos();
       this.#porta.sincronizarDireta?.();
       this.#porta.sincronizarConvitesDiretos?.();
+      // Avisos perdidos durante a queda: relê as listas abertas.
+      this.#porta.sincronizarServidores?.();
+      this.#porta.sincronizarCanais?.();
+      this.#porta.sincronizarConvites?.();
       this.#bombear();
       return;
     }
     switch (evento.type) {
+      case "servers.changed":
+        this.#porta.sincronizarServidores?.();
+        return;
+      case "channels.changed":
+        this.#porta.sincronizarCanais?.(evento.serverId);
+        return;
+      case "invites.changed":
+        this.#porta.sincronizarConvites?.(evento.serverId);
+        return;
       case "direct.invites.changed":
         this.#porta.sincronizarConvitesDiretos?.(evento.channelId);
         return;

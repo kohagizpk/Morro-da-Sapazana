@@ -160,36 +160,8 @@ export default function TelaServidores({
     else acoesCanais.fecharCanais();
   }, [acoesCanais, idAtivo]);
 
-  // Atualização automática das listas (sem botão): ao voltar o foco da janela e
-  // quando o tempo real reconecta. A lista atual fica na tela até a nova chegar.
-  // shortcut: sem aviso do servidor sobre servidores e canais, só atualiza nesses
-  // dois momentos; trocar por eventos de WebSocket na 1.4.8.
-  const sincronizar = useRef<() => void>(() => {});
-  sincronizar.current = () => {
-    if (usuario === null) return;
-    aoCarregarServidores();
-    if (idAtivo && canais.fase === "pronto") acoesCanais.carregarCanais(idAtivo);
-  };
-  useEffect(() => {
-    let ultima = Date.now();
-    const sincronizarComIntervalo = () => {
-      if (document.visibilityState === "hidden" || Date.now() - ultima < 15_000) return;
-      ultima = Date.now();
-      sincronizar.current();
-    };
-    window.addEventListener("focus", sincronizarComIntervalo);
-    document.addEventListener("visibilitychange", sincronizarComIntervalo);
-    return () => {
-      window.removeEventListener("focus", sincronizarComIntervalo);
-      document.removeEventListener("visibilitychange", sincronizarComIntervalo);
-    };
-  }, []);
-  const faseAnteriorTempoReal = useRef(tempoReal.fase);
-  useEffect(() => {
-    const anterior = faseAnteriorTempoReal.current;
-    faseAnteriorTempoReal.current = tempoReal.fase;
-    if (tempoReal.fase === "ligado" && (anterior === "reconectando" || anterior === "pausado")) sincronizar.current();
-  }, [tempoReal.fase]);
+  // Servidores, canais e convites se atualizam pelos avisos do tempo real e ao
+  // reconectar (1.4.8c, no gerenciador da sessão). Sem botão de atualizar.
 
   // Um histórico aberto por vez. O destino privado vem da lista de amizades aceitas.
   const [dmId, setDmId] = useState<string | null>(null);

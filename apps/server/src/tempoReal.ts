@@ -27,7 +27,7 @@ import {
   WS_PRAZO_AUTENTICACAO_MS,
   WS_QUADRO_MAXIMO_BYTES,
 } from "@sapazana/shared";
-import { sql } from "drizzle-orm";
+import { type SQL, sql } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import type { WebSocket } from "ws";
 import { sessaoDoToken } from "./auth/token.ts";
@@ -404,6 +404,29 @@ export async function registrarTempoReal(
     }).catch(() => console.error("Falha ao avisar a conversa privada."));
   }
 
+  // 1.4.8c. Os destinatários são lidos depois da gravação: só quem participa
+  // (ou é dono) agora. O aviso leva só o id do servidor, que a conta já conhece.
+  function servidores(ids: string[]): void {
+    avisarContas(ids, { type: "servers.changed" });
+  }
+
+  function avisarConsulta(consulta: SQL, evento: EventoWs, falha: string): void {
+    if (conexoes.size === 0) return;
+    void db.all(consulta)
+      .then((linhas) => avisarContas((linhas as [string][]).map(([id]) => id), evento))
+      .catch(() => console.error(falha));
+  }
+
+  function canais(serverId: string): void {
+    avisarConsulta(sql`SELECT user_id FROM server_members WHERE server_id = ${serverId}`,
+      { type: "channels.changed", serverId }, "Falha ao avisar os canais.");
+  }
+
+  function convites(serverId: string): void {
+    avisarConsulta(sql`SELECT owner_id FROM servers WHERE id = ${serverId}`,
+      { type: "invites.changed", serverId }, "Falha ao avisar os convites.");
+  }
+
   // A preferência de silêncio tem prioridade, depois uma janela em uso.
   function presenca(id: string): Presenca | undefined {
     let estado: Presenca | undefined;
@@ -424,5 +447,5 @@ export async function registrarTempoReal(
       .catch(() => console.error("Falha ao sincronizar presença."));
   }
 
-  return { mensagem, amizades, direta, presenca };
+  return { mensagem, amizades, direta, presenca, servidores, canais, convites };
 }

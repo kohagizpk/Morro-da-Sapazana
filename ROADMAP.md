@@ -66,10 +66,10 @@ O MVP deve permitir conversar com amigos e compartilhar a tela com áudio sem re
     - [x] **1.4.7a** [Vincular o convite ao servidor e ao destinatário](docs/TESTE_1_4_7A.md). Validar amizade, bloqueios, permissão, participação, prazo e revogação. Testar duplicatas, aceite simultâneo e tentativa por terceiros.
     - [x] **1.4.7b** Em [Convites → Convidar amigo](docs/TESTE_1_4_7B.md), mostrar a lista de amigos com “Convidar” em cada linha, sem exigir digitação. A busca opcional filtra localmente por trechos do nome ou @ a cada letra digitada ou apagada. Limpar a busca restaura a lista. Manter a opção de gerar um código.
     - [x] **1.4.7c** [Entregar o cartão “Entrar no servidor” na DM](docs/TESTE_1_4_7C.md) e sincronizar o aceite e a barra de servidores. Oferecer também o atalho “Convidar para servidor” na conversa.
-- [ ] **1.4.8** Atualização automática em toda a interface, sem botões de atualizar. Mantém “Tentar de novo” só quando há falha.
-  - [x] **1.4.8a** Conversa, canais e servidores atualizam ao reconectar o tempo real e ao voltar o foco da janela. Botões “Atualizar” removidos.
-  - [x] **1.4.8b** Lista de convites atualiza ao voltar o foco; o botão só aparece em caso de falha.
-  - [ ] **1.4.8c** O servidor avisa por WebSocket quando servidores, canais, membros e convites mudam, e o desktop reconcilia sem esperar o foco. Exige desenho de eventos e permissões (revisar com o Opus).
+- [x] **1.4.8** [Atualização automática em toda a interface](docs/TESTE_1_4_8.md), sem botões de atualizar. Mantém “Tentar de novo” só quando há falha.
+  - [x] **1.4.8a** Remover os botões “Atualizar” da conversa e dos canais.
+  - [x] **1.4.8b** Lista de convites sem botão fixo; “Tentar de novo” só em caso de falha.
+  - [x] **1.4.8c** O servidor avisa por WebSocket quando servidores, canais e convites mudam (só a quem pode ler a lista, sem conteúdo). O desktop relê a lista afetada e, ao reconectar, relê tudo o que estiver aberto.
 - [ ] **1.5** Publicar o servidor e validar uma conversa entre dois PCs pela internet.
   - [x] **1.5-prep** Endereço da API por `VITE_API_URL` (só https) e origens da versão Web por `SAPAZANA_ORIGENS` (CORS e WebSocket, só https exato). Pendente: a CSP do Tauri (`connect-src`) precisa do endereço real da Square Cloud no build publicado.
   - [x] **1.5a** [Testar Node.js, Argon2id, migrações, SQLite, persistência e WSS na Square Cloud com dados fictícios](docs/TESTE_1_5A.md).

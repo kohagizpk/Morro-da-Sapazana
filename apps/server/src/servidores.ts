@@ -49,7 +49,8 @@ export function lerNovoServidor(corpo: unknown): { ok: true; name: string } | { 
   return { ok: true, name: limparNomeDoServidor(name) };
 }
 
-export function registrarRotasServidores(app: FastifyInstance, opcoes: { db: Banco }): void {
+// aoMudar: depois de criar, avisa as outras janelas da mesma conta (1.4.8c).
+export function registrarRotasServidores(app: FastifyInstance, opcoes: { db: Banco; aoMudar: (ids: string[]) => void }): void {
   const { db } = opcoes;
 
   const contaDaSessao = consultarSessao(app, db);
@@ -88,6 +89,7 @@ export function registrarRotasServidores(app: FastifyInstance, opcoes: { db: Ban
           .returning({ id: serverMembers.serverId }),
       ]);
       if (!inseridos.length) return resposta.code(403).send({ erro: "Limite de 50 servidores por dono." });
+      opcoes.aoMudar([idConta]);
       return resposta.code(201).send({ server: servidor });
     },
   );

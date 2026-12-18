@@ -337,6 +337,52 @@ describe("tempo real: avisos", () => {
     });
   });
 
+  it("1.4.8c: avisos de servidores, canais e convites só para quem pode ler a lista", async () => {
+    await comServidor({}, async (a) => {
+      const { ana, bia, caio, S } = await comunidade(a);
+      const daAna = a.cliente();
+      await daAna.autenticar(ana.token);
+      const daBia = a.cliente();
+      await daBia.autenticar(bia.token);
+      const doCaio = a.cliente();
+      await doCaio.autenticar(caio.token);
+
+      // Canal novo: os dois membros, sem o nome do canal; Caio nada.
+      assert.equal((await a.pedir("POST", `/servers/${S}/channels`, ana.token, { name: "novo" })).status, 201);
+      assert.deepEqual(await daAna.proximo(), { type: "channels.changed", serverId: S });
+      assert.deepEqual(await daBia.proximo(), { type: "channels.changed", serverId: S });
+      // Recusas (membro sem ser dono, nome repetido) não avisam ninguém.
+      assert.equal((await a.pedir("POST", `/servers/${S}/channels`, bia.token, { name: "intruso" })).status, 404);
+      assert.equal((await a.pedir("POST", `/servers/${S}/channels`, ana.token, { name: "novo" })).status, 409);
+
+      // Convites: só a dona lista, então só a dona recebe.
+      const convite = (await a.pedir("POST", `/servers/${S}/invites`, ana.token, {})).corpo.invite as { id: string; code: string };
+      assert.deepEqual(await daAna.proximo(), { type: "invites.changed", serverId: S });
+      assert.equal((await a.pedir("POST", `/servers/${S}/invites`, bia.token, {})).status, 404);
+
+      // Caio entra: só a lista dele muda.
+      assert.equal((await a.pedir("POST", "/invites/accept", caio.token, { code: convite.code })).status, 200);
+      assert.deepEqual(await doCaio.proximo(), { type: "servers.changed" });
+
+      const revogacao = await a.app.inject({
+        method: "POST",
+        url: `/servers/${S}/invites/${convite.id}/revoke`,
+        payload: {},
+        headers: { authorization: `Bearer ${ana.token}` },
+      });
+      assert.equal(revogacao.statusCode, 204);
+      assert.deepEqual(await daAna.proximo(), { type: "invites.changed", serverId: S });
+
+      // Servidor novo da Bia: só as janelas dela.
+      assert.equal((await a.pedir("POST", "/servers", bia.token, { name: "Da Bia" })).status, 201);
+      assert.deepEqual(await daBia.proximo(), { type: "servers.changed" });
+
+      await daAna.nada();
+      await daBia.nada();
+      await doCaio.nada();
+    });
+  });
+
   it("dois canais: troca, A-B-A sem esperar, falha que remove a anterior e cancelamento", async () => {
     await comServidor({}, async (a) => {
       const { ana, bia, S, geral, outro, enviar } = await comunidade(a);

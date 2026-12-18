@@ -313,6 +313,8 @@ export class GerenciadorSessao {
   // tem o servidor recém-criado, não pode apagá-lo da lista.
   #versaoServidores = 0;
   #revisaoConvitesDiretos = 0;
+  // Muda a cada aviso invites.changed e a cada reconexão (1.4.8c).
+  #revisaoConvites = 0;
   // Pedidos de convite em andamento (cancelados ao sair) e envios em curso.
   readonly #pedidosConvite = new Set<AbortController>();
   readonly #enviando = new Set<Envio>();
@@ -420,6 +422,21 @@ export class GerenciadorSessao {
             },
             sincronizarConvitesDiretos: () => {
               this.#revisaoConvitesDiretos++;
+              this.#avisar();
+            },
+            // 1.4.8c: relê só o que já foi carregado. Uma leitura em curso é
+            // trocada por outra, que já enxerga a mudança avisada.
+            sincronizarServidores: () => {
+              if (this.#servidores.fase !== "vazio") this.carregarServidores();
+            },
+            sincronizarCanais: (serverId) => {
+              const atual = this.#canais;
+              if (atual.fase !== "vazio" && (serverId === undefined || atual.serverId === serverId)) {
+                this.carregarCanais(atual.serverId);
+              }
+            },
+            sincronizarConvites: () => {
+              this.#revisaoConvites++;
               this.#avisar();
             },
             sincronizarDireta: (id) => {
@@ -710,6 +727,7 @@ export class GerenciadorSessao {
   }
 
   readonly revisaoConvitesDiretos = () => this.#revisaoConvitesDiretos;
+  readonly revisaoConvites = () => this.#revisaoConvites;
 
   readonly listarConvitesDaDm = (amizade: string, sinal: AbortSignal) =>
     this.#comToken((token, s) => listarConvitesDiretos(token, amizade, { sinal: s }), sinal);

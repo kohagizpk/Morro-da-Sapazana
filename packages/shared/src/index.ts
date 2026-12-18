@@ -305,6 +305,13 @@ export type EventoWs =
   | { type: "friends.changed" }
   | { type: "direct.changed"; channelId: string }
   | { type: "direct.invites.changed"; channelId: string }
+  // 1.4.8c: só invalidam listas. A conta relê pelo GET, que reconfere o acesso.
+  // A lista de servidores da conta mudou (criou ou entrou em outra janela).
+  | { type: "servers.changed" }
+  // Os canais de um servidor do qual a conta participa mudaram.
+  | { type: "channels.changed"; serverId: string }
+  // Os convites ativos de um servidor do qual a conta é dona mudaram.
+  | { type: "invites.changed"; serverId: string }
   | { type: "auth.ok" }
   | { type: "subscribe.ok"; serverId: string; channelId: string }
   // Mesmo erro para canal inexistente, de outro servidor ou sem acesso.

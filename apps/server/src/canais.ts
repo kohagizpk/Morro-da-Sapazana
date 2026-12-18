@@ -75,7 +75,8 @@ function ehNomeRepetido(erro: unknown): boolean {
   return false;
 }
 
-export function registrarRotasCanais(app: FastifyInstance, opcoes: { db: Banco }): void {
+// aoMudar: depois de gravar um canal, avisa os membros do servidor (1.4.8c).
+export function registrarRotasCanais(app: FastifyInstance, opcoes: { db: Banco; aoMudar: (serverId: string) => void }): void {
   const { db } = opcoes;
 
   const contaDaSessao = consultarSessao(app, db);
@@ -164,6 +165,7 @@ export function registrarRotasCanais(app: FastifyInstance, opcoes: { db: Banco }
         if (!dono) return resposta.code(404).send(ERRO_NAO_ENCONTRADO);
         return resposta.code(403).send({ erro: "Limite de 200 canais por servidor." });
       }
+      opcoes.aoMudar(serverId);
       return resposta.code(201).send({ channel: canal });
     },
   );

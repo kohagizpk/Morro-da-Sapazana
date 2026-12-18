@@ -7,7 +7,7 @@ import { inicialDoNome } from "../mensagens";
 import "./convites.css";
 
 export type AcoesConvites = Pick<GerenciadorSessao,
-  "assinar" | "bloqueiosConvite" | "listarConvites" | "gerarConvite" | "revogarConvite" | "entrarComConvite" | "listarAmigosParaConvite" | "convidarAmigo">;
+  "assinar" | "revisaoConvites" | "bloqueiosConvite" | "listarConvites" | "gerarConvite" | "revogarConvite" | "entrarComConvite" | "listarAmigosParaConvite" | "convidarAmigo">;
 
 interface Props {
   acoes: AcoesConvites;
@@ -182,23 +182,16 @@ function Painel({ servidor, acoes, espera, ocupar }: { ocupar: (valor: boolean) 
     return () => { cancelado = true; };
   }, [acoes, servidor.id, revisao]);
 
-  // Atualização automática ao voltar à janela: relê sem esconder a lista e sem
-  // interromper uma confirmação de revogação ou uma operação em curso.
-  const lendoEmSilencio = useRef<() => void>(() => {});
-  lendoEmSilencio.current = () => {
-    if (fase === "pronto" && alvo === null && !escolhendo) recarregar((n) => n + 1);
-  };
+  // 1.4.8c: um aviso do servidor relê a lista sem escondê-la. Durante uma
+  // operação, leitura ou confirmação de revogação, o aviso espera e é aplicado
+  // depois, para a lista nunca ficar com uma leitura anterior à mudança.
+  const revisaoAviso = useSyncExternalStore(acoes.assinar, acoes.revisaoConvites);
+  const avisoAplicado = useRef(revisaoAviso);
   useEffect(() => {
-    const aoVoltar = () => {
-      if (document.visibilityState !== "hidden") lendoEmSilencio.current();
-    };
-    window.addEventListener("focus", aoVoltar);
-    document.addEventListener("visibilitychange", aoVoltar);
-    return () => {
-      window.removeEventListener("focus", aoVoltar);
-      document.removeEventListener("visibilitychange", aoVoltar);
-    };
-  }, []);
+    if (avisoAplicado.current === revisaoAviso || fase !== "pronto" || alvo !== null || escolhendo) return;
+    avisoAplicado.current = revisaoAviso;
+    recarregar((n) => n + 1);
+  }, [revisaoAviso, fase, alvo, escolhendo]);
 
   async function alterar(id?: string) {
     if (ocupado || (!id && (espera || novo))) return;
