@@ -2,7 +2,7 @@
 // área do canal escolhido, com a conversa (1.3.3b). Tudo vem do gerenciador da
 // sessão (memória); sem consultas periódicas.
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
-import { ArrowLeft, CircleAlert, Hash, LoaderCircle, Plus, RefreshCw, RotateCw, Volume2 } from "lucide-react";
+import { ArrowLeft, CircleAlert, Hash, LoaderCircle, Plus, RotateCw, Volume2 } from "lucide-react";
 import { NOME_CANAL_MAXIMO } from "@sapazana/shared";
 import type { Canal, Servidor } from "../api";
 import type { EstadoConversa } from "../conversa";
@@ -34,7 +34,6 @@ export function ListaCanais({
   aoAtualizarServidores: () => void;
 }) {
   const deste = doServidor(estado, servidor);
-  const lendo = deste === null || deste.fase === "carregando" || (deste.fase === "pronto" && deste.lendo);
   let conteudo: ReactNode;
   if (deste === null || deste.fase === "carregando") {
     conteudo = (
@@ -91,16 +90,6 @@ export function ListaCanais({
       <section aria-labelledby="titulo-canais-texto">
         <div className="canais__cabeca">
           <h2 id="titulo-canais-texto">Canais de texto</h2>
-          <button
-            type="button"
-            className="canais__acao"
-            aria-label={lendo ? "Atualizando canais" : "Atualizar canais"}
-            title="Atualizar canais"
-            disabled={lendo}
-            onClick={aoAtualizar}
-          >
-            <RefreshCw aria-hidden="true" focusable="false" size={14} />
-          </button>
           {servidor.isOwner && (
             <button
               type="button"
@@ -148,7 +137,7 @@ export function VisaoCanal({
   aoReconectar: () => void;
   aoVoltar: () => void;
 }) {
-  const barra = (atualizar: () => void, lendo: boolean) => (
+  const barra = () => (
     <div className="conversa__barra">
       <p className="canais__origem">
         <Hash aria-hidden="true" focusable="false" size={16} />
@@ -156,10 +145,6 @@ export function VisaoCanal({
           Canal de texto de <strong>{servidor.name}</strong>
         </span>
       </p>
-      <button type="button" className="botao-conta" aria-label={lendo ? "Atualizando conversa" : "Atualizar conversa"} disabled={lendo} onClick={atualizar}>
-        <RefreshCw aria-hidden="true" focusable="false" size={15} />
-        Atualizar
-      </button>
       <button type="button" className="botao-conta" onClick={aoVoltar}>
         <ArrowLeft aria-hidden="true" focusable="false" size={16} />
         Voltar aos detalhes

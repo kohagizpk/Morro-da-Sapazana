@@ -262,7 +262,7 @@ export default function Conversa({
             ) : (
               <>
                 <Unplug aria-hidden="true" focusable="false" size={15} />
-                {PAUSA[tempoReal.motivo]} Use Atualizar para ver mensagens novas.
+                {PAUSA[tempoReal.motivo]} Use Reconectar para voltar a receber mensagens novas.
               </>
             )}
           </p>
