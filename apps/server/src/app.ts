@@ -1,6 +1,7 @@
 // Monta o servidor Fastify SEM abrir a porta. Assim os testes conseguem
 // usar app.inject() com um banco temporário, e o server.ts só abre a porta.
 import { randomBytes, timingSafeEqual } from "node:crypto";
+import { isIP } from "node:net";
 import rateLimit from "@fastify/rate-limit";
 import Fastify, { type FastifyError, type FastifyInstance } from "fastify";
 import { registrarRotasAmizades } from "./amizades.ts";
@@ -34,6 +35,12 @@ export interface OpcoesApp {
   origensExtras?: readonly string[];
   // Segredo de acesso exclusivo do piloto. Em desenvolvimento, fica ausente.
   acessoPiloto?: Buffer;
+  // Endereços (IP, faixa CIDR ou "uniquelocal"/"loopback") dos proxies da
+  // hospedagem (1.5b). Só uma conexão vinda deles tem o X-Forwarded-For lido,
+  // e só até o primeiro endereço não confiável: o que o cliente escreve à
+  // esquerda é ignorado. Contagem de saltos não é aceita (o Fastify a recusa
+  // porque não confere quem conectou). Local: nenhum.
+  proxiesConfiaveis?: readonly string[];
   // Convites criados por conta. Padrão: 20 por hora.
   limiteGeracaoConvites?: LimiteTentativas;
   // Tentativas de entrar por convite, por conta. Padrão: 10 a cada 15 minutos.
@@ -88,10 +95,24 @@ function mensagemErroDoCliente(erro: FastifyError, status: number): string {
   return "Requisição inválida.";
 }
 
+// IP, IP/prefixo ou um dos nomes de faixas privadas do proxy-addr. Nunca uma
+// faixa que inclua a internet inteira: aí qualquer cliente forjaria o IP.
+const NOMES_DE_FAIXA = new Set(["loopback", "linklocal", "uniquelocal"]);
+export function validarProxies(lista: readonly string[]): string[] {
+  return lista.map((entrada) => {
+    const [ip, prefixo, ...resto] = entrada.split("/");
+    const tipo = isIP(ip ?? "");
+    const prefixoOk =
+      prefixo === undefined || (/^\d{1,3}$/.test(prefixo) && Number(prefixo) >= (tipo === 6 ? 16 : 8) && Number(prefixo) <= (tipo === 6 ? 128 : 32));
+    if (NOMES_DE_FAIXA.has(entrada) || (tipo !== 0 && prefixoOk && resto.length === 0)) return entrada;
+    throw new Error(`Proxy confiável inválido: ${JSON.stringify(entrada)}. Use um IP, uma faixa CIDR ou uniquelocal.`);
+  });
+}
+
 export async function construirApp(opcoes: OpcoesApp): Promise<FastifyInstance> {
-  // Etapa local: chave aleatória de 32 bytes, criada uma vez por instância e
-  // guardada só na memória. Reiniciar o servidor invalida os tokens antigos
-  // (as contas continuam no banco). Rever esta estratégia antes da 1.5.
+  // Local: chave aleatória de 32 bytes, só na memória; reiniciar invalida os
+  // tokens (as contas continuam no banco). Publicado: o piloto passa a chave
+  // de SAPAZANA_JWT, e as sessões sobrevivem ao reinício (1.5b).
   const chaveJwt = Buffer.from(opcoes.chaveJwt ?? randomBytes(TAMANHO_MINIMO_CHAVE));
   if (chaveJwt.length < TAMANHO_MINIMO_CHAVE) {
     throw new Error(`A chave do token precisa ter pelo menos ${TAMANHO_MINIMO_CHAVE} bytes.`);
@@ -101,7 +122,12 @@ export async function construirApp(opcoes: OpcoesApp): Promise<FastifyInstance> 
 
   try {
     // Sem logger: o Fastify não registra requisições, corpos nem senhas.
-    const app = Fastify({ requestTimeout: PRAZO_REQUISICAO_MS, connectionTimeout: PRAZO_CONEXAO_MS });
+    const proxies = validarProxies(opcoes.proxiesConfiaveis ?? []);
+    const app = Fastify({
+      requestTimeout: PRAZO_REQUISICAO_MS,
+      connectionTimeout: PRAZO_CONEXAO_MS,
+      trustProxy: proxies.length === 0 ? false : proxies.join(","),
+    });
 
     const origens = [...ORIGENS_DO_APP, ...validarOrigensExtras(opcoes.origensExtras ?? [])];
     const acessoPiloto = opcoes.acessoPiloto;
@@ -112,6 +138,23 @@ export async function construirApp(opcoes: OpcoesApp): Promise<FastifyInstance> 
         const bytes = typeof informado === "string" ? Buffer.from(informado) : null;
         if (bytes?.length === acessoPiloto.length && timingSafeEqual(acessoPiloto, bytes)) return;
         return resposta.header("cache-control", "no-store").code(404).send({ erro: "Rota não encontrada." });
+      });
+      // Só no piloto e só com o segredo: mostra como o proxy entrega o IP, para
+      // escolher saltosProxy. Devolve apenas dados da própria requisição.
+      app.get("/piloto/rede", { onRequest: async (_r, resposta) => { resposta.header("cache-control", "no-store"); } }, async (requisicao) => {
+        const texto = (nome: string) => {
+          const valor = requisicao.headers[nome];
+          return typeof valor === "string" ? valor : null;
+        };
+        return {
+          ip: requisicao.ip,
+          ips: requisicao.ips ?? [],
+          remoto: requisicao.socket.remoteAddress ?? null,
+          xForwardedFor: texto("x-forwarded-for"),
+          xRealIp: texto("x-real-ip"),
+          cfConnectingIp: texto("cf-connecting-ip"),
+          proxiesConfiaveis: proxies,
+        };
       });
     }
 

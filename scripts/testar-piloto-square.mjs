@@ -4,8 +4,8 @@ import WebSocket from "ws";
 
 const [endereco, modo] = process.argv.slice(2);
 const chave = process.env.SAPAZANA_PILOTO;
-if (!endereco || !["criar", "conferir"].includes(modo) || !/^[0-9a-f]{64}$/.test(chave ?? "")) {
-  console.error("Informe a URL do piloto, o modo criar ou conferir e a variável SAPAZANA_PILOTO.");
+if (!endereco || !["criar", "conferir", "rede", "carga"].includes(modo) || !/^[0-9a-f]{64}$/.test(chave ?? "")) {
+  console.error("Informe a URL do piloto, o modo criar, conferir, rede ou carga e a variável SAPAZANA_PILOTO.");
   process.exit(1);
 }
 
@@ -37,6 +37,36 @@ async function pedir(caminho, { corpo, token, piloto = true, status = 200 } = {}
 
 assert.deepEqual(await pedir("/health", { piloto: false }), { status: "ok" });
 await pedir("/auth/me", { piloto: false, status: 404 });
+
+// 1.5b · Como o proxy entrega o IP. Mostra só dados desta conexão.
+if (modo === "rede") {
+  const rede = await pedir("/piloto/rede");
+  console.log(JSON.stringify(rede, null, 2));
+  console.log("Copie o valor de \"remoto\" (endereço do proxy) e confira se \"ip\" é o seu IP público.");
+  process.exit(0);
+}
+
+// 1.5b · Carga leve: 8 logins simultâneos (Argon2id; abaixo do limite de 10
+// por IP em 15 min) e 50 leituras simultâneas. Memória e CPU: veja o painel.
+if (modo === "carga") {
+  const medir = async (tarefa) => {
+    const inicio = performance.now();
+    await tarefa();
+    return performance.now() - inicio;
+  };
+  const resumo = (tempos) => {
+    const ordem = [...tempos].sort((a, b) => a - b);
+    const p = (q) => Math.round(ordem[Math.min(ordem.length - 1, Math.floor(q * ordem.length))]);
+    return `mediana ${p(0.5)} ms, p95 ${p(0.95)} ms, máximo ${p(1)} ms`;
+  };
+  const logins = await Promise.all(Array.from({ length: 8 }, () => medir(() => pedir("/auth/login", { corpo: credenciais }))));
+  console.log(`8 logins simultâneos: ${resumo(logins)}.`);
+  const { accessToken } = await pedir("/auth/login", { corpo: credenciais });
+  const leituras = await Promise.all(Array.from({ length: 50 }, () => medir(() => pedir("/servers", { token: accessToken }))));
+  console.log(`50 leituras simultâneas de /servers: ${resumo(leituras)}.`);
+  console.log("Aguarde 15 minutos antes de repetir: o limite de login por IP é 10 a cada 15 minutos.");
+  process.exit(0);
+}
 if (modo === "criar") await pedir("/auth/register", { corpo: credenciais, status: 201 });
 const login = await pedir("/auth/login", { corpo: credenciais });
 assert.ok(typeof login.accessToken === "string" && login.accessToken.length > 0, "Login sem token");
