@@ -11,7 +11,10 @@ const porta = Number(process.env.PORT ?? 80);
 // 1.5b: endereços do proxy da hospedagem, separados por vírgula (veja /piloto/rede).
 const lista = (nome: string) => (process.env[nome] ?? "").split(",").map((o) => o.trim()).filter(Boolean);
 const proxiesConfiaveis = lista("SAPAZANA_PROXIES");
-if (!segredo || !HEX_64.test(segredo)) {
+// 1.5c: só com SAPAZANA_ABERTO=sim o servidor aceita quem não manda o segredo
+// do piloto. Qualquer outro valor mantém o acesso fechado.
+const aberto = process.env.SAPAZANA_ABERTO === "sim";
+if (!aberto && (!segredo || !HEX_64.test(segredo))) {
   console.error("Defina SAPAZANA_PILOTO com 64 caracteres hexadecimais antes de iniciar.");
   process.exit(1);
 }
@@ -40,7 +43,7 @@ async function copiar(): Promise<void> {
 try {
   const app = await construirApp({
     caminhoBanco,
-    acessoPiloto: Buffer.from(segredo),
+    acessoPiloto: aberto || !segredo ? undefined : Buffer.from(segredo),
     chaveJwt: Buffer.from(chaveJwt, "hex"),
     proxiesConfiaveis,
     // Opcional: origens https da versão Web, separadas por vírgula.
@@ -52,7 +55,7 @@ try {
   }
   try {
     await app.listen({ host: "0.0.0.0", port: porta });
-    console.log(`Piloto pronto. Node ${process.version}, SQLite com migrações aplicadas, porta ${porta}, proxies confiáveis: ${proxiesConfiaveis.length ? proxiesConfiaveis.join(", ") : "nenhum"}.`);
+    console.log(`Piloto ${aberto ? "ABERTO ao público" : "fechado"}. Node ${process.version}, SQLite com migrações aplicadas, porta ${porta}, proxies confiáveis: ${proxiesConfiaveis.length ? proxiesConfiaveis.join(", ") : "nenhum"}.`);
     // Uma cópia ao iniciar e outra a cada 24 h, guardando as 7 mais recentes.
     await copiar();
     setInterval(() => { void copiar(); }, UM_DIA_MS).unref();

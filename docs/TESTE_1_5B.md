@@ -61,6 +61,14 @@ Também passou no piloto local, compilado: início com backup conferido, modos `
 - Restauração real: `squarecloud app file read /dados-piloto/backups/<cópia>.sqlite --app <appID> -y -o <arquivo>` baixa a cópia (172 KB). `restaurar.js` a conferiu e restaurou num destino novo; o piloto local subiu sobre ela, o login da conta fictícia deu 200 e a comunidade fictícia estava lá.
 - Snapshots da Square (`app snapshot`) só criam e restauram dentro da plataforma; não há download pela CLI. Para ter a cópia na sua máquina, use `app file read` nos backups.
 
+## 1.5c · Servidor aberto ao público (2026-12-18)
+
+- `SAPAZANA_ABERTO=sim` (e só esse valor) faz o piloto dispensar o segredo `x-sapazana-piloto`. Sem a variável, continua fechado. Em modo aberto `SAPAZANA_PILOTO` é opcional e `/piloto/rede` não existe.
+- Está ligado na aplicação desde o envio com o snapshot `f67d292b-1cc5-4bf9-8513-d2efb8af223b`. Para voltar a fechar: `squarecloud app env set SAPAZANA_ABERTO=nao --app <appID>` e reiniciar.
+- Proteções que seguem valendo: limites de cadastro e login por IP, tokens com chave fixa, CORS e validação.
+- Não há convite obrigatório para criar conta. Qualquer pessoa com o endereço pode se cadastrar.
+- Para usar o app: `VITE_API_URL=https://sapazana-piloto-9c27ad6b.squareweb.app` no build; a CSP do Tauri já aceita esse endereço.
+
 ## Pendente
 
 - Cópia automática fora da instância (R2).
