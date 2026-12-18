@@ -140,6 +140,20 @@ interface Par {
 
 // Identifica a conexão pelo usuário ICE: uma oferta com o mesmo usuário é só uma
 // renegociação (ligar câmera ou Live); outro usuário é uma conexão nova.
+// A voz padrão do WebRTC vai a ~32 kbps e com corte de agudos em algumas redes,
+// o que soa "abafado". Pede 96 kbps, sem corte de silêncio, só para a voz (opus).
+export function vozMaisClara(sdp: string): string {
+  const opus = sdp.match(/^a=rtpmap:(\d+) opus\/48000/m)?.[1];
+  if (opus === undefined) return sdp;
+  const linha = new RegExp(`^(a=fmtp:${opus} .*?)\\r?$`, "m");
+  return sdp.replace(linha, (inteira, base: string) => {
+    const extras = ["maxaveragebitrate=96000", "usedtx=0", "stereo=0", "useinbandfec=1"].filter(
+      (p) => !base.includes(p.split("=")[0] + "="),
+    );
+    return base + (extras.length ? `;${extras.join(";")}` : "") + (inteira.endsWith("\r") ? "\r" : "");
+  });
+}
+
 export function usuarioIce(sdp: string | undefined): string | null {
   return sdp?.match(/^a=ice-ufrag:(\S+)/m)?.[1] ?? null;
 }
@@ -159,6 +173,11 @@ export class Chamada {
   #chat: MensagemDaChamada[] = [];
   #juntos: EstadoJuntos | null = null;
   #erroMidia: ErroMidia | null = null;
+  // Volume de cada pessoa só para quem ouve (0 a 1); vale até fechar o app.
+  #volumes = new Map<string, number>();
+  // Telas (chaves "<id>-live" ou "<id>-camera") que esta pessoa fechou, e a que está em foco.
+  #fechadas = new Set<string>();
+  #foco: string | null = null;
   #pares = new Map<string, Par>();
   // Quem está em cada chamada, por servidor (para a lista de canais).
   #chamadas = new Map<string, EstadoChamada[]>();
@@ -209,6 +228,36 @@ export class Chamada {
   enviarChat(texto: string): boolean {
     if (this.#fase.fase !== "dentro") return false;
     return this.#porta.enviar({ type: "call.chat", text: texto });
+  }
+
+  volumeDe(id: string): number {
+    return this.#volumes.get(id) ?? 1;
+  }
+  definirVolume(id: string, volume: number): void {
+    this.#volumes.set(id, Math.min(1, Math.max(0, volume)));
+    this.#avisar();
+  }
+
+  get telasFechadas(): ReadonlySet<string> {
+    return this.#fechadas;
+  }
+  get telaEmFoco(): string | null {
+    return this.#foco;
+  }
+  // Fechar é só para quem fecha: a tela deixa de ser baixada e tocada aqui.
+  fecharTela(chave: string): void {
+    this.#fechadas.add(chave);
+    if (this.#foco === chave) this.#foco = null;
+    this.#avisar();
+  }
+  reabrirTelas(): void {
+    this.#fechadas.clear();
+    this.#avisar();
+  }
+  // null: volta a mostrar todas lado a lado.
+  focarTela(chave: string | null): void {
+    this.#foco = chave;
+    this.#avisar();
   }
 
   get juntos(): EstadoJuntos | null {
@@ -477,7 +526,10 @@ export class Chamada {
 
   async #descrever(conexao: Conexao, tipo: "offer" | "answer"): Promise<void> {
     this.#soVp8(conexao);
-    await conexao.setLocalDescription(await (tipo === "offer" ? conexao.createOffer() : conexao.createAnswer()));
+    const descricao = await (tipo === "offer" ? conexao.createOffer() : conexao.createAnswer());
+    await conexao.setLocalDescription(
+      descricao?.sdp === undefined ? descricao : { type: descricao.type, sdp: vozMaisClara(descricao.sdp) },
+    );
   }
 
   // O servidor recusa descrições com mais de SDP_MAXIMO_CARACTERES. Com todos os
@@ -758,6 +810,8 @@ export class Chamada {
     this.#somDaLive = null;
     this.#chat = [];
     this.#juntos = null;
+    this.#fechadas.clear();
+    this.#foco = null;
     this.#microfone = null;
     this.#camera = null;
     this.#live = null;

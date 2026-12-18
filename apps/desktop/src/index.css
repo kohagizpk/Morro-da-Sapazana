@@ -1038,6 +1038,7 @@ body {
 .servidores {
   display: grid;
   grid-template-columns: 74px 206px minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
   height: 100%;
   background: var(--fundo);
   transition: background-color var(--duracao) ease;
@@ -1504,6 +1505,8 @@ body {
   flex-direction: column;
   min-width: 0;
   min-height: 0;
+  /* Com chamada, telas e Juntos, a área rola por dentro; os painéis laterais ficam parados. */
+  overflow-y: auto;
 }
 
 .servidores__topo {
@@ -1552,7 +1555,8 @@ body {
 
 .servidores__conteudo {
   flex: 1 1 auto;
-  min-height: 0;
+  /* Não deixa a conversa sumir quando a cena da chamada ocupa a tela. */
+  min-height: min(40vh, 320px);
   overflow-y: auto;
   padding: 24px 32px 48px;
 }

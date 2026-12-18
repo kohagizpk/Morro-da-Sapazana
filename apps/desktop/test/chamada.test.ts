@@ -1,7 +1,7 @@
 // 2.1 · Motor da chamada com conexões e microfone falsos (o Node não tem WebRTC).
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { CHAT_GUARDADO, Chamada, type PortaChamada } from "../src/chamada.ts";
+import { CHAT_GUARDADO, Chamada, type PortaChamada, vozMaisClara } from "../src/chamada.ts";
 
 const S = "0b8c1f7e-1111-4222-8333-944455556666";
 const C = "1b8c1f7e-1111-4222-8333-944455556666";
@@ -456,5 +456,27 @@ describe("2.1 · motor da chamada", () => {
     chamada.sair();
     assert.equal(await pedido, false);
     assert.equal(soltoDepois, 1);
+  });
+
+  it("volume por pessoa, fechar e focar telas, e voz mais clara no SDP", () => {
+    const m = montar();
+    assert.equal(m.chamada.volumeDe("a"), 1);
+    m.chamada.definirVolume("a", 0.4);
+    m.chamada.definirVolume("b", 7);
+    assert.equal(m.chamada.volumeDe("a"), 0.4);
+    assert.equal(m.chamada.volumeDe("b"), 1);
+
+    m.chamada.focarTela("a-live");
+    m.chamada.fecharTela("a-live");
+    assert.equal(m.chamada.telaEmFoco, null);
+    assert.deepEqual([...m.chamada.telasFechadas], ["a-live"]);
+    m.chamada.reabrirTelas();
+    assert.equal(m.chamada.telasFechadas.size, 0);
+
+    const sdp = "m=audio 9 UDP/TLS/RTP/SAVPF 111\r\na=rtpmap:111 opus/48000/2\r\na=fmtp:111 minptime=10;useinbandfec=1\r\na=sendrecv\r\n";
+    const novo = vozMaisClara(sdp);
+    assert.match(novo, /a=fmtp:111 minptime=10;useinbandfec=1;maxaveragebitrate=96000;usedtx=0;stereo=0\r\n/);
+    assert.equal(vozMaisClara(novo), novo);
+    assert.equal(vozMaisClara("m=video 9 RTP/AVP 96\r\n"), "m=video 9 RTP/AVP 96\r\n");
   });
 });

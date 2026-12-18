@@ -208,6 +208,10 @@ img.mensagem__foto {
 }
 
 .chamada__barra {
+  /* Os botões da chamada ficam à vista enquanto se rola a cena e a conversa. */
+  position: sticky;
+  top: 0;
+  z-index: 15;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -440,8 +444,7 @@ img.mensagem__foto {
 }
 
 .chamada__juntos-video {
-  width: 100%;
-  max-width: 960px;
+  width: min(100%, 960px, calc(32vh * 16 / 9));
   aspect-ratio: 16 / 9;
   border: 0;
   border-radius: 8px;
@@ -465,4 +468,112 @@ img.mensagem__foto {
   background: transparent;
   color: inherit;
   font: inherit;
+}
+
+/* Cena da chamada: Juntos e telas lado a lado quando cabem, um sobre o outro quando não. */
+.chamada__cena {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+  align-items: start;
+  gap: 8px;
+  margin: 0 0 12px;
+}
+
+.chamada__cena:empty {
+  display: none;
+}
+
+.chamada__cena .chamada__juntos,
+.chamada__cena .chamada__palco {
+  min-width: 0;
+  margin: 0;
+}
+
+.chamada__quadro video {
+  max-height: 32vh;
+}
+
+.chamada__quadro-acoes {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  display: flex;
+  gap: 4px;
+  opacity: 0;
+  transition: opacity 120ms;
+}
+
+.chamada__quadro:hover .chamada__quadro-acoes,
+.chamada__quadro:focus-within .chamada__quadro-acoes {
+  opacity: 1;
+}
+
+.chamada__quadro-botao {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border: 0;
+  border-radius: 8px;
+  background: rgb(0 0 0 / 0.65);
+  color: #fff;
+  cursor: pointer;
+}
+
+.chamada__quadro-botao:hover {
+  background: rgb(0 0 0 / 0.85);
+}
+
+/* Foco: uma tela grande e as outras viram miniaturas em fila. */
+.chamada__palco--foco {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+}
+
+.chamada__palco--foco .chamada__quadro {
+  flex: 0 0 160px;
+}
+
+.chamada__palco--foco .chamada__quadro video {
+  max-height: 90px;
+}
+
+.chamada__palco--foco .chamada__quadro--foco {
+  flex: 1 1 100%;
+  order: -1;
+}
+
+.chamada__palco--foco .chamada__quadro--foco video {
+  max-height: 46vh;
+}
+
+/* Com uma tela em foco, o palco ocupa a largura toda da cena. */
+.chamada__cena:has(.chamada__palco--foco) .chamada__palco {
+  grid-column: 1 / -1;
+}
+
+.chamada__reabrir {
+  grid-column: 1 / -1;
+  justify-self: start;
+}
+
+.chamada__volume {
+  position: fixed;
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 224px;
+  padding: 10px;
+  border: 1px solid var(--destaque);
+  border-radius: 10px;
+  background: var(--campo-fundo);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.3);
+}
+
+.chamada__volume label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
 }

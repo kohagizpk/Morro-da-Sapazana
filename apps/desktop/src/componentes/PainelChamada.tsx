@@ -55,6 +55,47 @@ function useMembros(serverId: string, acoes: AcoesMembros, naChamada: string[]):
   return mapa;
 }
 
+// Botão direito numa pessoa da chamada: volume só para quem ouve (0 a 100%).
+function MenuDeVolume({ nome, volume, posicao, aoMudar, aoFechar }: {
+  nome: string;
+  volume: number;
+  posicao: { x: number; y: number };
+  aoMudar: (volume: number) => void;
+  aoFechar: () => void;
+}) {
+  const caixa = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    caixa.current?.querySelector("input")?.focus();
+    const fora = (e: globalThis.MouseEvent) => {
+      if (!caixa.current?.contains(e.target as Node)) aoFechar();
+    };
+    const tecla = (e: KeyboardEvent) => e.key === "Escape" && aoFechar();
+    document.addEventListener("mousedown", fora);
+    document.addEventListener("keydown", tecla);
+    return () => {
+      document.removeEventListener("mousedown", fora);
+      document.removeEventListener("keydown", tecla);
+    };
+  }, [aoFechar]);
+  return (
+    <div
+      ref={caixa}
+      role="dialog"
+      aria-label={`Volume de ${nome}`}
+      className="chamada__volume"
+      style={{ left: Math.min(posicao.x, window.innerWidth - 240), top: Math.min(posicao.y, window.innerHeight - 120) }}
+    >
+      <label>
+        Volume de {nome}: {Math.round(volume * 100)}%
+        <input type="range" min={0} max={100} step={5} value={Math.round(volume * 100)} onChange={(e) => aoMudar(Number(e.target.value) / 100)} />
+      </label>
+      <button type="button" className="botao-conta" onClick={() => aoMudar(1)} disabled={volume === 1}>
+        Voltar a 100%
+      </button>
+    </div>
+  );
+}
+
 function Participante({ id, idConta, membros, chamada, falando, aoAbrir }: {
   id: string;
   idConta: string;
@@ -67,8 +108,20 @@ function Participante({ id, idConta, membros, chamada, falando, aoAbrir }: {
   const pessoa = membros?.get(id);
   const nome = pessoa?.displayName ?? "Alguém";
   const estado = voce ? undefined : chamada.pessoas().get(id)?.estado;
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  const volume = chamada.volumeDe(id);
   return (
-    <li className="chamada__pessoa">
+    <li
+      className="chamada__pessoa"
+      onContextMenu={
+        voce
+          ? undefined
+          : (evento) => {
+              evento.preventDefault();
+              setMenu({ x: evento.clientX, y: evento.clientY });
+            }
+      }
+    >
       <button
         type="button"
         className="chamada__abrir"
@@ -97,6 +150,13 @@ function Participante({ id, idConta, membros, chamada, falando, aoAbrir }: {
           <span className="sr-only">no mudo</span>
         </span>
       )}
+      {volume < 1 && !voce && (
+        <span className="chamada__estado" title={`Volume de ${nome}: ${Math.round(volume * 100)}%`}>
+          <Volume2 aria-hidden="true" focusable="false" size={14} />
+          {Math.round(volume * 100)}%
+        </span>
+      )}
+      {menu !== null && <MenuDeVolume nome={nome} volume={volume} posicao={menu} aoMudar={(v) => chamada.definirVolume(id, v)} aoFechar={() => setMenu(null)} />}
       {estado === "conectando" && <span className="chamada__estado">conectando…</span>}
       {estado === "falhou" && (
         <span className="chamada__estado chamada__estado--falha" title="A rede de uma das pessoas pode estar bloqueando a chamada direta.">
@@ -323,17 +383,24 @@ export function BarraDaChamada({
         </p>
       )}
       {chatAberto && !entrando && <ChatDaChamada chamada={chamada} nomes={nomes} idConta={idConta} />}
-      {!entrando && <PainelJuntos chamada={chamada} nomes={nomes} />}
-      <PalcoDaChamada chamada={chamada} nomes={nomes} />
+      {/* Juntos e telas dividem uma cena de altura limitada, que rola por dentro:
+          a conversa e o resto da tela não somem para baixo. */}
+      <div className="chamada__cena">
+        {!entrando && <PainelJuntos chamada={chamada} nomes={nomes} />}
+        <PalcoDaChamada chamada={chamada} nomes={nomes} />
+      </div>
     </>
   );
 }
 
-function SomDaPessoa({ audio, saida, surdo }: { audio: MediaStream; saida: string | null; surdo: boolean }) {
+function SomDaPessoa({ audio, saida, surdo, volume }: { audio: MediaStream; saida: string | null; surdo: boolean; volume: number }) {
   const elemento = useRef<HTMLAudioElement>(null);
   useEffect(() => {
     if (elemento.current) elemento.current.srcObject = audio;
   }, [audio]);
+  useEffect(() => {
+    if (elemento.current) elemento.current.volume = volume;
+  }, [volume]);
   useEffect(() => aplicarSaida(elemento.current, saida), [saida]);
   // biome-ignore lint/a11y/useMediaCaption: voz ao vivo de outra pessoa, não há legenda.
   return <audio ref={elemento} autoPlay muted={surdo} />;
@@ -345,7 +412,7 @@ export function SomDaChamada({ chamada }: { chamada: Chamada }) {
     <>
       {[...chamada.pessoas()].map(([id, pessoa]) =>
         pessoa.audio === null ? null : (
-          <SomDaPessoa key={id} audio={pessoa.audio} saida={chamada.saidaId} surdo={chamada.surdo} />
+          <SomDaPessoa key={id} audio={pessoa.audio} saida={chamada.saidaId} surdo={chamada.surdo} volume={chamada.volumeDe(id)} />
         ),
       )}
     </>
