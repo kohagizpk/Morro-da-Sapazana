@@ -1,7 +1,7 @@
 // Estrutura das tabelas do banco. Depois de mudar este arquivo, gere uma
 // migração nova com: npm run db:generate -w @sapazana/server
 import { sql } from "drizzle-orm";
-import { check, index, integer, primaryKey, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
+import { blob, check, index, integer, primaryKey, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
 
 export const users = sqliteTable("users", {
   // Identificador aleatório (UUID) criado pelo servidor.
@@ -37,6 +37,26 @@ export const userSessions = sqliteTable(
     lastUsedAt: text("last_used_at").notNull(),
   },
   (tabela) => [index("user_sessions_user_id_idx").on(tabela.userId)],
+);
+
+// Fotos de perfil e banners (1.6a.2). Só a versão refeita pelo servidor
+// (imagens.ts: WebP, tamanho fixo, sem metadados). Uma de cada tipo por conta;
+// version muda a cada troca (ETag). Apagar a conta apaga as fotos.
+// shortcut: as fotos ficam no SQLite e entram nos 7 backups; trocar por armazenamento de arquivos se o disco (10 GB) apertar.
+export const userImages = sqliteTable(
+  "user_images",
+  {
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    kind: text("kind", { enum: ["avatar", "banner"] }).notNull(),
+    data: blob("data", { mode: "buffer" }).notNull(),
+    version: text("version").notNull(),
+  },
+  (tabela) => [
+    primaryKey({ columns: [tabela.userId, tabela.kind] }),
+    check("user_images_kind", sql`kind IN ('avatar', 'banner')`),
+  ],
 );
 
 // Servidores (1.2.1): o espaço de uma comunidade. owner_id é a única fonte

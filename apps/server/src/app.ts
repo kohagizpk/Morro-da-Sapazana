@@ -16,6 +16,7 @@ import { registrarRotasPerfil } from "./auth/perfil.ts";
 import { gerarHashFicticio } from "./auth/senha.ts";
 import { registrarJwt, TAMANHO_MINIMO_CHAVE } from "./auth/token.ts";
 import { registrarRotasConvites } from "./convites.ts";
+import { registrarRotasFotos } from "./fotos.ts";
 import { registrarRotasMensagens } from "./mensagens.ts";
 import { ORIGENS_DO_APP, registrarCors, validarOrigensExtras } from "./cors.ts";
 import { type OpcoesTempoReal, registrarTempoReal, TEMPO_REAL_PADRAO } from "./tempoReal.ts";
@@ -240,6 +241,7 @@ export async function construirApp(opcoes: OpcoesApp): Promise<FastifyInstance> 
     registrarRotaConta(app, { db: conexao.db });
     registrarExclusao(app, conexao.db, avisar.amizades, avisar.servidores);
     registrarRotasPerfil(app, { db: conexao.db, aoMudar: avisar.amizades });
+    registrarRotasFotos(app, { db: conexao.db });
     registrarRotasServidores(app, { db: conexao.db, aoMudar: avisar.servidores });
     registrarRotasCanais(app, { db: conexao.db, aoMudar: avisar.canais });
     registrarRotasConvites(app, {
