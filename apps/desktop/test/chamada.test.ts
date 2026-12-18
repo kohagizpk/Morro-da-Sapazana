@@ -148,7 +148,7 @@ function montar(opcoes: { microfone?: "ok" | "negado"; enviar?: boolean } = {}) 
       acao();
     }
   };
-  return { chamada, enviados, trilha, correrPrazos, pedidos, telas, videos };
+  return { chamada, porta, enviados, trilha, correrPrazos, pedidos, telas, videos };
 }
 
 describe("2.1 · motor da chamada", () => {
@@ -223,6 +223,13 @@ describe("2.1 · motor da chamada", () => {
     await m.chamada.entrar(S, C);
     assert.deepEqual(m.chamada.fase, { fase: "fora", erro: "microfone" });
     assert.deepEqual(m.enviados, []);
+
+    // WebView sem WebRTC (WebKitGTK do Ubuntu no AppImage): avisa sem nem pedir o microfone.
+    m = montar();
+    const semWebrtc = new Chamada({ ...m.porta, temWebrtc: () => false });
+    await semWebrtc.entrar(S, C);
+    assert.deepEqual(semWebrtc.fase, { fase: "fora", erro: "sem-webrtc" });
+    assert.deepEqual(m.pedidos, []);
 
     m = montar({ enviar: false });
     await m.chamada.entrar(S, C);

@@ -155,6 +155,8 @@ export function mensagemDeFalhaDaImagem(falha: Falha): string {
 
 export const MENSAGENS_DA_CHAMADA = {
   microfone: "Não foi possível usar o microfone. Libere o acesso a ele nas configurações do navegador ou do sistema.",
+  "sem-webrtc":
+    "Este app não tem suporte a chamadas neste computador (o WebKit dele vem sem WebRTC). Use a versão do navegador em morro-da-sapazana.vercel.app/app/ para chamar.",
   "sem-conexao": "Sem conexão em tempo real agora. Tente de novo em instantes.",
   cheia: "A chamada está cheia (até 8 pessoas).",
   "sem-acesso": "Você não tem acesso a esta chamada.",

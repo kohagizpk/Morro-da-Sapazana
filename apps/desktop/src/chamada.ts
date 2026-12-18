@@ -50,6 +50,8 @@ export interface PortaChamada {
       | { type: "call.together"; media: MidiaJuntos | null; playing: boolean; position: number },
   ): boolean;
   criarConexao(config: RTCConfiguration): Conexao;
+  // false: este navegador ou WebView não tem WebRTC (ex.: WebKitGTK do Ubuntu no AppImage).
+  temWebrtc?(): boolean;
   // id: o microfone escolhido (null: o padrão do sistema). ruido: nível de redução de ruído.
   microfone(id: string | null, ruido: NivelRuido): Promise<MediaStream>;
   camera(): Promise<MediaStream>;
@@ -110,7 +112,7 @@ export interface SomExterno {
 // "som-live": a Live seguiu só com a imagem.
 export type ErroMidia = "camera" | "live" | "som-live";
 
-export type ErroChamada = "microfone" | "sem-conexao" | "cheia" | "sem-acesso" | "outra-janela" | "caiu";
+export type ErroChamada = "microfone" | "sem-webrtc" | "sem-conexao" | "cheia" | "sem-acesso" | "outra-janela" | "caiu";
 
 export type FaseChamada =
   | { fase: "fora"; erro?: ErroChamada }
@@ -253,6 +255,10 @@ export class Chamada {
     this.#encerrar();
     const geracao = this.#geracao;
     this.#mudar({ fase: "entrando", serverId, channelId });
+    if (this.#porta.temWebrtc?.() === false) {
+      this.#sairCom("sem-webrtc");
+      return;
+    }
     let microfone: MediaStream;
     try {
       microfone = await this.#porta.microfone(this.#microfoneId, this.#ruido);
