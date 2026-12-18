@@ -1,14 +1,15 @@
 // 2.5b · Som da Live sem as vozes da chamada.
-// - App no Linux: o som vem só do aplicativo escolhido, capturado pelo PipeWire
-//   no Rust (diagnostico_audio.rs). O Sapazana nunca aparece na lista, então a
-//   voz de quem está na chamada não tem como voltar pela Live.
-// - Navegador e Windows (Chromium/WebView2): o seletor do sistema captura o som
-//   e "restrictOwnAudio" tira dele o que a própria página toca (as vozes).
+// - App no Linux (PipeWire) e no Windows (captura por processo do WASAPI): o som
+//   vem só do aplicativo escolhido, capturado no Rust. O Sapazana nunca aparece
+//   na lista, então a voz de quem está na chamada não tem como voltar pela Live.
+//   No Windows a WebView2 não tira as vozes sozinha ("restrictOwnAudio" não vale).
+// - Navegador: o seletor do sistema captura o som e "restrictOwnAudio" tira
+//   dele o que a própria página toca (as vozes), onde o navegador suporta.
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import type { SomExterno } from "./chamada";
 import { abrirPonte } from "./diagnostico/ponteLive";
 
-export const SOM_POR_APLICATIVO = isTauri() && /Linux/.test(navigator.userAgent);
+export const SOM_POR_APLICATIVO = isTauri() && /Linux|Windows/.test(navigator.userAgent);
 
 // O som capturado da tela fica sem as vozes da chamada.
 export function somIsolado(): boolean {

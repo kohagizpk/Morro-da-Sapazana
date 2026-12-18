@@ -20,13 +20,12 @@ tauri-plugin-opener = "2"
 [features]
 # Liga o diagnóstico de áudio no ZIP de teste do Windows (1.1e.3).
 # Desligada por padrão: nenhuma compilação comum a inclui.
-diagnostico-teste = ["dep:windows", "dep:windows-core"]
+diagnostico-teste = []
 
 [target.'cfg(windows)'.dependencies]
-# Já vem com o Tauri no Windows (mesma versão no Cargo.lock). Só entra com a
-# feature acima e só no Windows: captura por processo (WASAPI) e lista de
-# processos.
-windows = { version = "0.62", optional = true, features = [
+# Já vem com o Tauri no Windows (mesma versão no Cargo.lock). Só no Windows:
+# captura por processo (WASAPI) e lista de processos, para o som da Live (2.5b).
+windows = { version = "0.62", features = [
     "Win32_Foundation",
     "Win32_Media_Audio",
     "Win32_Security",
@@ -37,4 +36,4 @@ windows = { version = "0.62", optional = true, features = [
     "Win32_System_Variant",
 ] }
 # A macro `implement` (resposta assíncrona da ativação) exige o crate direto.
-windows-core = { version = "0.62", optional = true }
+windows-core = { version = "0.62" }

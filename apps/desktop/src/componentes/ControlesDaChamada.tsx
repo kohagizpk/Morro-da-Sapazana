@@ -235,7 +235,7 @@ const OPCOES_LIVE: { rotulo: string; opcoes: OpcoesLive; icone: typeof Monitor }
 type Escolha =
   | { passo: "fechado" }
   | { passo: "modo" }
-  // App Linux, "com som": de qual aplicativo vem o som (2.5b).
+  // App Linux e Windows, "com som": de qual aplicativo vem o som (2.5b).
   | { passo: "aplicativo"; opcoes: OpcoesLive; lista: AplicativoComSom[] | "carregando" | "sem-pipewire" };
 
 function ListaDeAplicativos({
@@ -256,7 +256,9 @@ function ListaDeAplicativos({
       {lista === "carregando" && <p className="chamada__nota">Procurando aplicativos com som…</p>}
       {lista === "sem-pipewire" && (
         <p className="chamada__nota chamada__nota--erro">
-          Não foi possível listar os aplicativos. O som da Live precisa do PipeWire (pw-dump, pw-cat e pw-link).
+          {/Windows/.test(navigator.userAgent)
+            ? "Não foi possível listar os aplicativos. O som por aplicativo precisa do Windows 10 (versão 2004) ou mais novo."
+            : "Não foi possível listar os aplicativos. O som da Live precisa do PipeWire (pw-dump, pw-cat e pw-link)."}
         </p>
       )}
       {Array.isArray(lista) && lista.length === 0 && (

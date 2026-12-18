@@ -1,5 +1,5 @@
-//! 1.1e.3 · Medidor do áudio candidato da Live no Windows (só no ZIP de
-//! teste, feature `diagnostico-teste`).
+//! 1.1e.3 · Áudio da Live no Windows: o medidor do ZIP de teste (feature
+//! `diagnostico-teste`) e, no app instalado, o som do aplicativo escolhido (2.5b).
 //!
 //! Usa a captura por processo do WASAPI (`ActivateAudioInterfaceAsync` com
 //! `VIRTUAL_AUDIO_DEVICE_PROCESS_LOOPBACK` e
@@ -410,7 +410,13 @@ pub mod comandos {
     }
 
     fn validar(webview: &Webview) -> Result<(), String> {
-        if crate::diagnostico_midia::contexto_valido(webview) {
+        // ZIP de teste: a origem conferida pelo diagnóstico. App instalado
+        // (2.5b): a janela principal com a interface empacotada.
+        #[cfg(feature = "diagnostico-teste")]
+        let valida = crate::diagnostico_midia::contexto_valido(webview);
+        #[cfg(not(feature = "diagnostico-teste"))]
+        let valida = crate::janela_do_app(webview);
+        if valida {
             Ok(())
         } else {
             Err("origem-invalida".into())
