@@ -16,16 +16,10 @@ Revisão do código do servidor com o piloto aberto ao público. Não é revisã
 - Apaga as comunidades de que a pessoa é dona, desde que ninguém mais esteja nelas, e depois a conta, num único lote. As mensagens, amizades, bloqueios, convites e participações caem pelas chaves `ON DELETE CASCADE`.
 - Tokens antigos passam a dar 401. Existem testes para a exclusão e para as chaves.
 
-## Lacunas encontradas (nada corrigido ainda)
+## Lacunas e situação
 
-1. **Backups guardam a conta apagada.** Os backups do servidor ficam até 7 dias, e os snapshots da Square (`53feec04…`, `f67d292b…`) ficam até alguém apagar. Uma conta excluída continua nessas cópias. Precisa ser dito a quem se cadastra.
-2. **Dono de comunidade com outras pessoas não consegue excluir a conta.** A resposta é 409 genérica, "Exclusão bloqueada". Falta transferir a propriedade ou apagar a comunidade antes, e dizer isso na tela.
-3. **Sem aviso de privacidade.** Com o servidor aberto, falta um texto curto no cadastro: o que é guardado, por quanto tempo, as cópias de segurança e como excluir.
-4. **Qualquer pessoa pode se cadastrar.** Não há convite obrigatório. O limite por IP reduz o abuso, mas não impede.
+1. **Backups guardam a conta apagada** (backups até 7 dias; snapshots da Square até alguém apagar). **Corrigido:** o aviso de privacidade do app (`Privacidade.tsx`, que já aparece no login, no cadastro e em "Minha conta") agora diz isso.
+2. **Dono de comunidade com outras pessoas não consegue excluir a conta** (409). O app já trata o caso e a tela de exclusão explica e manda falar com a Julia. Continua sem transferência de dono nem exclusão de comunidade: é uma funcionalidade nova, não uma correção. Fica como pendência.
+3. **Aviso de privacidade:** já existia e é completo. Estava só desatualizado ("versão local"). **Corrigido:** menciona o piloto na Square Cloud e o acesso técnico da hospedagem.
+4. **Qualquer pessoa pode se cadastrar.** Sem convite obrigatório. Decisão do projeto, em aberto.
 5. **Fora do nosso controle:** a Square Cloud pode ter seus próprios registros de acesso (IP) no painel e no proxy. Não verifiquei.
-
-## Próximos passos sugeridos
-
-- Aviso de privacidade no cadastro (lacunas 1 e 3).
-- Mensagem clara, ou transferência de dono, para a lacuna 2.
-- Decidir se o cadastro passa a exigir convite (lacuna 4).

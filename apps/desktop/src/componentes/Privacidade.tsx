@@ -77,12 +77,12 @@ export default function Privacidade({ conta }: { conta?: Conta }) {
         <button type="button" className="convites-fechar" disabled={ocupada} onClick={() => caixa.current?.close()}>Fechar</button>
       </header>
       <p>Responsável pelo projeto: Julia. Para pedir acesso, correção, exclusão ou falar sobre privacidade, escreva para <strong>juliazpk@tutamail.com</strong>. Nunca envie sua senha ou código de convite.</p>
-      <p>Nesta versão local, a API roda neste computador. Quem administra a instalação pode acessar o banco. Julia não recebe sua conta automaticamente. Em outra instalação, procure também o responsável por ela.</p>
+      <p>Neste teste, a API pode rodar neste computador ou no piloto hospedado na Square Cloud. Em ambos, quem administra a instalação pode acessar o banco, e no piloto a hospedagem também tem acesso técnico ao servidor. Julia não recebe sua conta automaticamente. Em outra instalação, procure também o responsável por ela.</p>
       <p>Para entrar e participar de comunidades, guardamos identificador, @, senha protegida por hash, data de cadastro, nome, bio, vínculos e dados dos servidores. A bio é opcional. Evite informações sensíveis. Edite seu perfil em Minha conta.</p>
       <p>Mensagens dos canais: o servidor guarda o texto, o canal, a data e quem enviou. Quem participa do servidor, inclusive quem entrar depois, lê as mensagens dos últimos 30 dias. Quem administra a instalação também pode ler: não há criptografia de ponta a ponta. Cada mensagem é apagada 30 dias após o envio. Use só dados fictícios neste teste.</p>
       <p>Amigos e conversas privadas. Guardamos solicitações, amizades e mensagens com autor e data. Só os dois amigos podem conversar pelo app. Quem administra a instalação pode ler o conteúdo. Não há criptografia de ponta a ponta. As mensagens saem do histórico após 30 dias. Excluir uma das contas apaga a conversa dos dois.</p>
       <p>Os dados da conta permanecem até a exclusão. O servidor guarda a impressão digital dos convites e limpa os inativos há pelo menos sete dias ao iniciar e diariamente. Os vínculos continuam após o convite vencer.</p>
-      <p>Usamos IP ou identificador em memória para limitar abusos. A sessão dura até 15 minutos. Só salvamos o tema nas preferências locais. Excluir a conta não apaga cópias externas já feitas.</p>
+      <p>Usamos IP ou identificador em memória para limitar abusos. A sessão dura até 15 minutos. Só salvamos o tema nas preferências locais. No piloto hospedado, o servidor guarda cópias de segurança por até 7 dias, e a hospedagem pode manter pontos de restauração. Uma conta excluída continua nessas cópias até elas serem trocadas ou apagadas. Excluir a conta não apaga cópias externas já feitas.</p>
       {aberta && conta && <Dados {...conta} aoExcluir={async senha => {
         bloquear(true);
         try { return await conta.aoExcluir(senha); }
