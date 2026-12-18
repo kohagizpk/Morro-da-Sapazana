@@ -1,0 +1,222 @@
+/* Fotos, banner e ícone (1.6b, 1.6c) e chamada de voz (2.1). */
+
+/* Banner e foto da conta no lugar da arte e da inicial. */
+.conta__banner {
+  display: block;
+  width: 100%;
+  aspect-ratio: 3 / 1;
+  margin-top: 22px;
+  border-radius: 10px;
+  object-fit: cover;
+  background: var(--campo-fundo);
+}
+
+img.conta__avatar {
+  display: block;
+  object-fit: cover;
+  box-sizing: border-box;
+}
+
+img.servidores__foto,
+img.mensagem__foto {
+  display: block;
+  flex: none;
+  object-fit: cover;
+}
+
+img.servidores__foto.servidores__inicial {
+  border-radius: 50%;
+}
+
+img.servidores__foto.servidores__inicial--grande {
+  border-radius: 16px;
+}
+
+img.mensagem__foto {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+}
+
+.conta__imagens {
+  margin-block: 14px;
+}
+
+.conta__imagens-acoes,
+.conta__imagens-grupo {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.conta__imagens-acoes {
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+/* ── Editor de imagem ── */
+
+.editor-imagem {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 16px;
+}
+
+.editor-imagem__moldura {
+  position: relative;
+  align-self: flex-start;
+  width: min(100%, 480px);
+  overflow: hidden;
+  border: 1px solid var(--campo-borda);
+  border-radius: 10px;
+  background: var(--campo-fundo);
+}
+
+.editor-imagem__moldura--avatar,
+.editor-imagem__moldura--icone {
+  width: min(100%, 240px);
+  border-radius: 50%;
+}
+
+.editor-imagem__tela {
+  display: block;
+  width: 100%;
+  height: auto;
+  cursor: grab;
+  touch-action: none;
+}
+
+.editor-imagem__tela:active {
+  cursor: grabbing;
+}
+
+.editor-imagem__tela:focus-visible {
+  outline: 2px solid var(--destaque);
+  outline-offset: -2px;
+}
+
+.editor-imagem__vazio {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  padding: 12px;
+  color: var(--texto-suave);
+  font-size: 13px;
+  text-align: center;
+  pointer-events: none;
+}
+
+.editor-imagem__zoom {
+  width: min(100%, 320px);
+  accent-color: var(--destaque);
+}
+
+/* ── Chamada de voz ── */
+
+.chamada__lista,
+.chamada__pessoas {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.chamada__linha {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 4px 0;
+}
+
+.chamada__linha .canais__nome {
+  flex: 1;
+  min-width: 0;
+}
+
+.chamada__contagem {
+  color: var(--texto-suave);
+  font-size: 13px;
+}
+
+.chamada__entrar {
+  flex: none;
+  padding: 4px 10px;
+  font-size: 13px;
+}
+
+.chamada__pessoas {
+  margin: 0 0 6px 24px;
+}
+
+.chamada__pessoa {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 0;
+  font-size: 14px;
+}
+
+.chamada__avatar {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--avatar);
+  color: var(--avatar-texto);
+  font-size: 12px;
+  font-weight: 700;
+  object-fit: cover;
+}
+
+.chamada__nome {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chamada__estado {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--texto-suave);
+  font-size: 12px;
+}
+
+.chamada__estado--falha {
+  color: var(--erro-campo);
+}
+
+.chamada__barra {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 12px;
+  padding: 8px 12px;
+  border: 1px solid var(--destaque);
+  border-radius: 10px;
+  background: var(--campo-fundo);
+}
+
+.chamada__barra-texto {
+  display: inline-flex;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  font-weight: 600;
+}
+
+.chamada__sair {
+  color: var(--erro-campo);
+}

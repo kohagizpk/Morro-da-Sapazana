@@ -77,8 +77,18 @@ export class Chamada {
   // Muda a cada entrada e saída: respostas de uma chamada antiga são ignoradas.
   #geracao = 0;
 
+  // Muda a cada novidade: o React compara este número para redesenhar.
+  #versao = 0;
+
   constructor(porta: PortaChamada) {
     this.#porta = porta;
+  }
+
+  readonly versao = (): number => this.#versao;
+
+  #avisar(): void {
+    this.#versao++;
+    this.#porta.avisar();
   }
 
   get fase(): FaseChamada {
@@ -128,7 +138,7 @@ export class Chamada {
   alternarMudo(): void {
     this.#mudo = !this.#mudo;
     for (const trilha of this.#microfone?.getAudioTracks() ?? []) trilha.enabled = !this.#mudo;
-    this.#porta.avisar();
+    this.#avisar();
   }
 
   receber(evento: EventoChamada | { type: "reconectou" }): void {
@@ -137,7 +147,7 @@ export class Chamada {
       case "reconectou":
         if (fase.fase !== "fora") this.#sairCom("caiu");
         this.#chamadas.clear();
-        this.#porta.avisar();
+        this.#avisar();
         return;
       case "calls.state": {
         this.#chamadas.set(evento.serverId, evento.calls);
@@ -147,7 +157,7 @@ export class Chamada {
             if (!daqui.includes(id)) this.#fechar(id);
           }
         }
-        this.#porta.avisar();
+        this.#avisar();
         return;
       }
       case "call.joined":
@@ -179,7 +189,7 @@ export class Chamada {
     conexao.addEventListener("track", (evento) => {
       if (this.#pares.get(id) !== par) return;
       par.pessoa = { ...par.pessoa, audio: evento.streams[0] ?? new MediaStream([evento.track]) };
-      this.#porta.avisar();
+      this.#avisar();
     });
     conexao.addEventListener("connectionstatechange", () => {
       if (this.#pares.get(id) !== par) return;
@@ -190,7 +200,7 @@ export class Chamada {
         else this.#estadoDe(par, "falhou");
       }
     });
-    this.#porta.avisar();
+    this.#avisar();
     return par;
   }
 
@@ -260,7 +270,7 @@ export class Chamada {
 
   #estadoDe(par: Par, estado: EstadoPessoa): void {
     par.pessoa = { ...par.pessoa, estado };
-    this.#porta.avisar();
+    this.#avisar();
   }
 
   #fechar(id: string): void {
@@ -285,6 +295,6 @@ export class Chamada {
 
   #mudar(fase: FaseChamada): void {
     this.#fase = fase;
-    this.#porta.avisar();
+    this.#avisar();
   }
 }

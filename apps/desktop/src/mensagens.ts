@@ -132,3 +132,32 @@ export const PERFIL_RECUSADO = "O servidor recusou os dados. Confira os campos e
 export const PERFIL_INCERTO =
   "Não foi possível confirmar se o perfil foi salvo. A alteração pode ter sido aplicada. Consulte a situação antes de tentar de novo.";
 export const DICA_ARROBA = "Mudar o usuário muda o nome que você digita no próximo login. A senha continua a mesma.";
+
+// ── Fotos (1.6b), ícone (1.6c) e chamadas (2.1) ──────────────────────────
+
+export function mensagemDeFalhaDaImagem(falha: Falha): string {
+  switch (falha.tipo) {
+    case "grande-demais":
+      return "A imagem ficou grande demais. Tente outra.";
+    case "dados-invalidos":
+    case "formato-recusado":
+      return "O servidor não aceitou esta imagem. Tente outra.";
+    case "limite":
+      return "Muitos envios seguidos. Tente de novo em alguns minutos.";
+    case "erro-servidor":
+      return "O envio de imagens não está disponível agora. Tente mais tarde.";
+    case "nao-encontrado":
+      return "Servidor não encontrado ou você não é o dono dele.";
+    default:
+      return "Não foi possível enviar. Confira a conexão e tente de novo.";
+  }
+}
+
+export const MENSAGENS_DA_CHAMADA = {
+  microfone: "Não foi possível usar o microfone. Libere o acesso a ele nas configurações do navegador ou do sistema.",
+  "sem-conexao": "Sem conexão em tempo real agora. Tente de novo em instantes.",
+  cheia: "A chamada está cheia (até 8 pessoas).",
+  "sem-acesso": "Você não tem acesso a esta chamada.",
+  "outra-janela": "Você entrou na chamada por outra janela.",
+  caiu: "A conexão caiu e você saiu da chamada. Entre de novo.",
+} as const;

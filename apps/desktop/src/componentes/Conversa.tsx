@@ -17,7 +17,8 @@ import {
   tamanhoDaMensagem,
   type ProblemaTextoMensagem,
 } from "@sapazana/shared";
-import { DIRETA, type Canal, type Mensagem } from "../api";
+import { DIRETA, urlDaImagem, type Canal, type Mensagem } from "../api";
+import Foto from "./Foto";
 import type {
   Conversa as EstadoAberto,
   EstadoConversa,
@@ -501,9 +502,15 @@ function ItemMensagem({ mensagem, propria }: { mensagem: Mensagem; propria: bool
   const { displayName, username } = mensagem.author;
   return (
     <li className={propria ? "mensagem mensagem--propria" : "mensagem"}>
-      <span className="mensagem__avatar" aria-hidden="true">
-        {inicialDoServidor(displayName)}
-      </span>
+      <Foto
+        url={urlDaImagem({ tipo: "avatar", id: mensagem.author.id })}
+        className="mensagem__avatar mensagem__foto"
+        fallback={
+          <span className="mensagem__avatar" aria-hidden="true">
+            {inicialDoServidor(displayName)}
+          </span>
+        }
+      />
       <div className="mensagem__corpo">
         <p className="mensagem__cabeca">
           <strong className="mensagem__nome">{displayName}</strong>

@@ -2,7 +2,7 @@
 // área do canal escolhido, com a conversa (1.3.3b). Tudo vem do gerenciador da
 // sessão (memória); sem consultas periódicas.
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
-import { ArrowLeft, CircleAlert, Hash, LoaderCircle, Plus, RotateCw, Volume2 } from "lucide-react";
+import { ArrowLeft, CircleAlert, Hash, LoaderCircle, Plus, RotateCw } from "lucide-react";
 import { NOME_CANAL_MAXIMO } from "@sapazana/shared";
 import type { Canal, Servidor } from "../api";
 import type { EstadoConversa } from "../conversa";
@@ -24,6 +24,7 @@ export function ListaCanais({
   aoCriar,
   aoAtualizar,
   aoAtualizarServidores,
+  voz,
 }: {
   estado: EstadoCanais;
   servidor: Servidor;
@@ -32,6 +33,8 @@ export function ListaCanais({
   aoCriar: (gatilho: HTMLElement) => void;
   aoAtualizar: () => void;
   aoAtualizarServidores: () => void;
+  // 2.1: as chamadas de voz (PainelChamada). Sem tempo real, fica vazio.
+  voz: ReactNode;
 }) {
   const deste = doServidor(estado, servidor);
   let conteudo: ReactNode;
@@ -104,13 +107,7 @@ export function ListaCanais({
         </div>
         {conteudo}
       </section>
-      <section>
-        <h2>Canais de voz</h2>
-        <p>
-          <Volume2 size={17} aria-hidden="true" />
-          Sem canais de voz
-        </p>
-      </section>
+      {voz}
     </div>
   );
 }

@@ -371,7 +371,7 @@ describe("GET e PATCH /auth/me/profile", () => {
       });
       assert.equal(pre.statusCode, 204);
       assert.equal(pre.headers["access-control-allow-origin"], origem);
-      assert.equal(pre.headers["access-control-allow-methods"], "GET, POST, PATCH");
+      assert.equal(pre.headers["access-control-allow-methods"], "GET, POST, PATCH, PUT, DELETE");
       assert.equal(pre.headers["access-control-allow-headers"], "Content-Type, Authorization");
       assert.equal(pre.headers["access-control-allow-credentials"], undefined);
 

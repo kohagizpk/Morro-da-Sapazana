@@ -5,7 +5,8 @@ import { AcoesDaPessoa, ListaBloqueados, type AcoesContatos } from "./Contatos";
 import { type Presenca, presencaValida } from "@sapazana/shared";
 import { useEffect, useRef, useState, type FormEvent, type RefObject } from "react";
 import { Check, CircleAlert, CircleCheck, LoaderCircle, RotateCw, Send, UserPlus, Users, X } from "lucide-react";
-import type { AcaoAmizade, PessoaAmizade } from "../api";
+import { urlDaImagem, type AcaoAmizade, type PessoaAmizade } from "../api";
+import Foto from "./Foto";
 import {
   lerArroba,
   textoDaAcao,
@@ -190,9 +191,15 @@ function Situacao({ estado, aoAtualizar }: { estado: EstadoAmizades; aoAtualizar
 function Pessoa({ pessoa, estado }: { pessoa: PessoaAmizade; estado?: React.ReactNode }) {
   return (
     <span className="amigos__pessoa">
-      <span className="servidores__avatar" aria-hidden="true">
-        {inicialDoNome(pessoa.username)}
-      </span>
+      <Foto
+        url={urlDaImagem({ tipo: "avatar", id: pessoa.id })}
+        className="servidores__avatar servidores__foto"
+        fallback={
+          <span className="servidores__avatar" aria-hidden="true">
+            {inicialDoNome(pessoa.username)}
+          </span>
+        }
+      />
       <span className="amigos__nomes">
         <span className="amigos__nome">{pessoa.displayName}</span>
         <span className="amigos__arroba">@{pessoa.username}</span>

@@ -1,6 +1,6 @@
 import { aceitarConviteDireto, listarConvitesDiretos, gerarConviteDireto, listarAmigos as buscarAmigos } from "./api.ts";
 import type { Presenca } from "@sapazana/shared";
-import { alterarContato, DIRETA, listarBloqueados, type AcaoContato } from "./api.ts";
+import { alterarContato, DIRETA, enviarImagem, listarBloqueados, listarMembros, removerImagem, type AcaoContato, type AlvoImagem } from "./api.ts";
 // Sessão do aplicativo (1.1c.5), só na memória.
 //
 // - O token do login fica num campo privado deste objeto: nunca vai para o
@@ -531,6 +531,17 @@ export class GerenciadorSessao {
   readonly bloqueiosConvite = (): BloqueiosConvite => this.#bloqueios;
   readonly canais = (): EstadoCanais => this.#canais;
   readonly listarBloqueados = (sinal: AbortSignal) => this.#comToken((token, s) => listarBloqueados(token, { sinal: s }), sinal);
+
+  // Fotos, banner e ícone (1.6b/1.6c) e pessoas do servidor (2.1). null: a
+  // sessão acabou no caminho; a tela de login assume.
+  readonly enviarImagem = (alvo: AlvoImagem, imagem: Blob, sinal?: AbortSignal) =>
+    this.#comToken((token, s) => enviarImagem(token, alvo, imagem, { sinal: s }), sinal);
+  readonly removerImagem = (alvo: AlvoImagem, sinal?: AbortSignal) =>
+    this.#comToken((token, s) => removerImagem(token, alvo, { sinal: s }), sinal);
+  readonly listarMembros = (serverId: string, sinal?: AbortSignal) =>
+    this.#comToken((token, s) => listarMembros(token, serverId, { sinal: s }), sinal);
+  // Muda a cada novidade da chamada (snapshot do React).
+  readonly versaoDaChamada = (): number => this.chamada?.versao() ?? 0;
 
   readonly alterarContato = async (id: string, acao: AcaoContato) => {
     const resultado = await this.#comToken((token, sinal) => alterarContato(token, id, acao, { sinal }));

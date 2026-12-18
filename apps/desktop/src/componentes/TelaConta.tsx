@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { CircleAlert, LoaderCircle, LogOut, Pencil, RotateCw, ShieldCheck } from "lucide-react";
-import type { AlteracaoPerfil } from "../api";
+import { CircleAlert, ImagePlus, LoaderCircle, LogOut, Pencil, RotateCw, ShieldCheck, Trash2 } from "lucide-react";
+import { urlDaImagem, type AlteracaoPerfil } from "../api";
 import gatoPet from "../assets/gato-pet-v3.png";
 import {
   formatarDataDaConta,
   inicialDoNome,
+  mensagemDeFalhaDaImagem,
   mensagemDeFalhaDaSessao,
   PERFIL_CANCELADO,
   PERFIL_CARREGANDO,
@@ -12,9 +13,16 @@ import {
   VERIFICANDO_SESSAO,
 } from "../mensagens";
 import Privacidade from "./Privacidade";
-import type { EstadoServidores, EstadoPerfil, EstadoSessao, ResultadoSalvar } from "../sessao";
+import type { EstadoServidores, EstadoPerfil, EstadoSessao, GerenciadorSessao, ResultadoSalvar } from "../sessao";
 import { atualizarRascunho } from "../validacao";
 import EdicaoPerfil, { type Edicao } from "./EdicaoPerfil";
+import EditorImagem from "./EditorImagem";
+import Foto from "./Foto";
+
+export type AcoesImagem = Pick<GerenciadorSessao, "enviarImagem" | "removerImagem">;
+export type ImagemDoPerfil = "avatar" | "banner";
+export type VersoesDaConta = Partial<Record<ImagemDoPerfil, string>>;
+const NOME_DA_IMAGEM: Record<ImagemDoPerfil, string> = { avatar: "Foto de perfil", banner: "Banner" };
 
 interface Props {
   servidores: EstadoServidores;
@@ -26,6 +34,12 @@ interface Props {
   aoCarregarPerfil: () => void;
   aoSalvarPerfil: (campos: AlteracaoPerfil) => Promise<ResultadoSalvar>;
   aoSair: () => void;
+  imagens: AcoesImagem;
+  // A versão devolvida pelo envio troca o endereço da imagem na hora, sem
+  // esperar o cache de 5 minutos do servidor. Fica na tela principal, para a
+  // lista e as mensagens também mostrarem a foto nova.
+  versoes: VersoesDaConta;
+  aoMudarVersao: (tipo: ImagemDoPerfil, versao: string) => void;
 }
 
 // Conteúdo de "Minha conta" dentro da tela principal (1.2.2). Mostra só o que
@@ -39,6 +53,9 @@ export default function TelaConta({
   aoCarregarPerfil,
   aoSalvarPerfil,
   aoSair,
+  imagens,
+  versoes,
+  aoMudarVersao,
 }: Props) {
   const titulo = useRef<HTMLHeadingElement>(null);
   const botaoEditar = useRef<HTMLButtonElement>(null);
@@ -47,6 +64,9 @@ export default function TelaConta({
   const [edicao, setEdicao] = useState<Edicao | null>(null);
   const [anuncio, setAnuncio] = useState("");
   const [focarEditar, setFocarEditar] = useState(0);
+  // Foto e banner (1.6b).
+  const [editorImagem, setEditorImagem] = useState<ImagemDoPerfil | null>(null);
+  const [falhaImagem, setFalhaImagem] = useState<string | null>(null);
 
   // Sincronize antes de exibir o formulário com uma nova leitura da conta.
   if (edicao && perfil.fase === "pronto" && perfil.perfil !== edicao.base) {
@@ -66,6 +86,31 @@ export default function TelaConta({
     if (perfil.fase !== "pronto") return;
     setAnuncio("");
     setEdicao({ base: perfil.perfil, rascunho: { ...perfil.perfil }, erros: {}, alerta: null, precisaConsultar: false, salvando: false });
+  }
+
+  async function salvarImagem(tipo: ImagemDoPerfil, imagem: Blob): Promise<string | null> {
+    const resultado = await imagens.enviarImagem({ tipo }, imagem);
+    if (resultado === null) return null; // a sessão acabou: a tela de login assume
+    if (!resultado.ok) return mensagemDeFalhaDaImagem(resultado.falha);
+    aoMudarVersao(tipo, resultado.version);
+    setEditorImagem(null);
+    setAnuncio(`${NOME_DA_IMAGEM[tipo]} salvo.`);
+    setFocarEditar((n) => n + 1);
+    return null;
+  }
+
+  async function removerImagem(tipo: ImagemDoPerfil) {
+    setFalhaImagem(null);
+    setAnuncio("");
+    const resultado = await imagens.removerImagem({ tipo });
+    if (resultado === null) return;
+    if (!resultado.ok) {
+      setFalhaImagem(mensagemDeFalhaDaImagem(resultado.falha));
+      return;
+    }
+    // Endereço novo só para escapar do cache; o servidor responde 404 e volta o padrão.
+    aoMudarVersao(tipo, crypto.randomUUID());
+    setAnuncio(`${NOME_DA_IMAGEM[tipo]} removido.`);
   }
 
   function fecharEdicao(aviso: string) {
@@ -93,10 +138,25 @@ export default function TelaConta({
             <PainelSessao sessao={sessao} aoTentarNovamente={aoTentarNovamente} aoSair={aoSair} />
           ) : (
             <div className="conta">
-              <FaixaArte />
-              <Identidade username={usuario.username} perfil={perfil} />
+              <Foto
+                url={urlDaImagem({ tipo: "banner", id: usuario.id }, versoes.banner)}
+                className="conta__banner"
+                fallback={<FaixaArte />}
+              />
+              <Identidade usuarioId={usuario.id} username={usuario.username} perfil={perfil} versao={versoes.avatar} />
 
-              {edicao !== null ? (
+              {editorImagem !== null ? (
+                <EditorImagem
+                  key={editorImagem}
+                  tipo={editorImagem}
+                  titulo={editorImagem === "avatar" ? "Foto de perfil" : "Banner do perfil"}
+                  aoSalvar={(imagem) => salvarImagem(editorImagem, imagem)}
+                  aoCancelar={() => {
+                    setEditorImagem(null);
+                    setFocarEditar((n) => n + 1);
+                  }}
+                />
+              ) : edicao !== null ? (
                 <EdicaoPerfil
                   edicao={edicao}
                   aoMudar={(mudar) => setEdicao((atual) => (atual === null ? null : mudar(atual)))}
@@ -110,8 +170,37 @@ export default function TelaConta({
                 <SecaoPerfil perfil={perfil} aoTentarNovamente={aoCarregarPerfil} />
               )}
 
-              {!edicao && (
-                <Privacidade conta={{ usuario, perfil, servidores, aoExcluir }} />
+              {edicao === null && editorImagem === null && (
+                <>
+                  <section className="conta__imagens" aria-labelledby="titulo-imagens">
+                    <h3 id="titulo-imagens" className="conta__secao">
+                      Foto e banner
+                    </h3>
+                    <div className="conta__imagens-acoes">
+                      {(["avatar", "banner"] as const).map((tipo) => (
+                        <div key={tipo} className="conta__imagens-grupo">
+                          <button type="button" className="botao-conta" onClick={() => setEditorImagem(tipo)}>
+                            <ImagePlus aria-hidden="true" focusable="false" size={16} strokeWidth={2} />
+                            {tipo === "avatar" ? "Alterar foto" : "Alterar banner"}
+                          </button>
+                          <button type="button" className="botao-conta" onClick={() => void removerImagem(tipo)}>
+                            <Trash2 aria-hidden="true" focusable="false" size={16} strokeWidth={2} />
+                            {tipo === "avatar" ? "Remover foto" : "Remover banner"}
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                    <p role="alert" className="painel-sessao__alerta">
+                      {falhaImagem !== null && (
+                        <>
+                          <CircleAlert aria-hidden="true" focusable="false" size={16} strokeWidth={2} />
+                          {falhaImagem}
+                        </>
+                      )}
+                    </p>
+                  </section>
+                  <Privacidade conta={{ usuario, perfil, servidores, aoExcluir }} />
+                </>
               )}
               <p role="status" className="conta__anuncio">
                 {anuncio}
@@ -122,7 +211,7 @@ export default function TelaConta({
                 verificando={sessao.fase === "verificando"}
                 aoSair={aoSair}
               >
-                {edicao === null && perfil.fase === "pronto" && (
+                {edicao === null && editorImagem === null && perfil.fase === "pronto" && (
                   <button ref={botaoEditar} type="button" className="botao-conta" onClick={abrirEdicao}>
                     <Pencil aria-hidden="true" focusable="false" size={16} strokeWidth={2} />
                     Editar perfil
@@ -179,13 +268,19 @@ function PainelSessao({
 
 // Avatar padrão (a inicial do @), nome de exibição e @. Sem o perfil
 // confirmado, só o @ da sessão.
-function Identidade({ username, perfil }: { username: string; perfil: EstadoPerfil }) {
+function Identidade({ usuarioId, username, perfil, versao }: { usuarioId: string; username: string; perfil: EstadoPerfil; versao?: string }) {
   const nome = perfil.fase === "pronto" ? perfil.perfil.displayName : null;
   return (
     <div className="conta__identidade">
-      <span className="conta__avatar" aria-hidden="true">
-        {inicialDoNome(username)}
-      </span>
+      <Foto
+        url={urlDaImagem({ tipo: "avatar", id: usuarioId }, versao)}
+        className="conta__avatar"
+        fallback={
+          <span className="conta__avatar" aria-hidden="true">
+            {inicialDoNome(username)}
+          </span>
+        }
+      />
       <div className="conta__nomes">
         <h2 className="conta__nome">{nome ?? `@${username}`}</h2>
         {nome !== null && <p className="conta__arroba">@{username}</p>}

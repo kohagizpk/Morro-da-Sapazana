@@ -120,6 +120,24 @@ describe("1.6a.2 · fotos de perfil e banner", () => {
     }
   });
 
+  it("2.1: só membros leem a lista de pessoas do servidor, só com os campos públicos", async () => {
+    const ana = await conta("sapo_lista");
+    const bia = await conta("sapo_fora");
+    const { id } = ((await criarServidor(app, ana.auth, { name: "Morro" })).json() as { server: { id: string } }).server;
+    const ler = (auth: string | undefined, url = `/servers/${id}/members`) =>
+      app.inject({ method: "GET", url, headers: auth ? { authorization: auth } : {} });
+
+    assert.equal((await ler(undefined)).statusCode, 401);
+    assert.equal((await ler(bia.auth)).statusCode, 404);
+    assert.equal((await ler(ana.auth, "/servers/nao-e-uuid/members")).statusCode, 400);
+    const r = await ler(ana.auth);
+    assert.equal(r.statusCode, 200);
+    assert.equal(r.headers["cache-control"], "no-store");
+    const { members } = r.json() as { members: Record<string, string>[] };
+    assert.deepEqual(members.map((m) => Object.keys(m).sort()), [["displayName", "id", "username"]]);
+    assert.equal(members[0].id, ana.id);
+  });
+
   it("1.6c: só o dono troca e tira o ícone do servidor; qualquer um vê; outro recebe 404", async () => {
     const ana = await conta("sapo_dona");
     const bia = await conta("sapo_outra");

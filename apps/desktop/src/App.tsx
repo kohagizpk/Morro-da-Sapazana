@@ -74,6 +74,8 @@ export default function App() {
   const tempoReal = useSyncExternalStore(gerenciador.assinar, gerenciador.tempoReal);
   const amizades = useSyncExternalStore(gerenciador.assinar, gerenciador.amizades.estado);
   const bloqueioAmizade = useSyncExternalStore(gerenciador.assinar, gerenciador.amizades.bloqueio);
+  // Sem usar o valor: só faz esta tela redesenhar a cada novidade da chamada.
+  useSyncExternalStore(gerenciador.assinar, gerenciador.versaoDaChamada);
   // Diagnóstico de mídia aberto? A cada retorno, o foco volta ao atalho.
   const [diagnostico, setDiagnostico] = useState({ aberto: false, retornos: 0 });
   const { modo } = entrada;
@@ -154,6 +156,8 @@ export default function App() {
         aoCarregarServidores={() => gerenciador.carregarServidores()}
         aoCriarServidor={(nome) => gerenciador.criarServidor(nome)}
         aoSair={() => gerenciador.sair()}
+        imagens={gerenciador}
+        chamada={gerenciador.chamada}
       />
     );
   }

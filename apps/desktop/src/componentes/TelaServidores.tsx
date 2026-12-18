@@ -17,8 +17,6 @@ import Conversa, { type AcoesConversa } from "./Conversa";
 import type { EstadoCanais, EstadoPerfil, EstadoServidores, EstadoSessao, GerenciadorSessao, ResultadoCriarServidor, ResultadoSalvar } from "../sessao";
 import {
   contarCaracteres,
-  corDoServidor,
-  inicialDoServidor,
   nomesRepetidos,
   posicaoEntreHomonimos,
   problemaDoNomeDoServidor,
@@ -26,8 +24,13 @@ import {
 import type { Tema } from "../tema";
 import SeletorTema from "./SeletorTema";
 import Convites, { type AcoesConvites } from "./Convites";
-import TelaConta from "./TelaConta";
+import TelaConta, { type AcoesImagem, type ImagemDoPerfil, type VersoesDaConta } from "./TelaConta";
 import { FormularioCanal, ListaCanais, VisaoCanal } from "./Canais";
+import type { Chamada } from "../chamada";
+import { ControlesDoIcone, IconeDoServidor, type AcoesIcone } from "./IconeDoServidor";
+import PainelChamada, { BarraDaChamada, SomDaChamada, type AcoesMembros } from "./PainelChamada";
+import Foto from "./Foto";
+import { urlDaImagem } from "../api";
 
 export type AcoesCanais = Pick<GerenciadorSessao, "abrirCanais" | "fecharCanais" | "carregarCanais" | "criarCanal">;
 
@@ -68,6 +71,9 @@ interface Props {
   aoCarregarServidores: () => void;
   aoCriarServidor: (nome: string) => Promise<ResultadoCriarServidor>;
   aoSair: () => void;
+  // Fotos, ícone e pessoas do servidor; a chamada de voz (null sem tempo real).
+  imagens: AcoesImagem & AcoesIcone & AcoesMembros;
+  chamada: Chamada | null;
 }
 
 type Visao = "servidores" | "conta" | "amigos";
@@ -101,6 +107,8 @@ export default function TelaServidores({
   aoCarregarServidores,
   aoCriarServidor,
   aoSair,
+  imagens,
+  chamada,
 }: Props) {
   const usuario = sessao.fase === "ativa" || sessao.fase === "verificando" ? sessao.usuario : null;
   const [painel, setPainel] = useState<"entrar" | Servidor | null>(null);
@@ -142,6 +150,9 @@ export default function TelaServidores({
   // Botão + que abriu o formulário de canal (recebe o foco ao cancelar).
   const acionadorCanal = useRef<HTMLElement | null>(null);
   const estreita = useSyncExternalStore(assinarJanela, janelaEstreita);
+  // Versões das imagens trocadas nesta janela (a foto nova aparece na hora).
+  const [versoesConta, setVersoesConta] = useState<VersoesDaConta>({});
+  const [versoesIcone, setVersoesIcone] = useState<Record<string, string>>({});
   const titulo = useRef<HTMLHeadingElement>(null);
   const botaoCriar = useRef<HTMLButtonElement>(null);
 
@@ -159,6 +170,13 @@ export default function TelaServidores({
     if (idAtivo) acoesCanais.abrirCanais(idAtivo);
     else acoesCanais.fecharCanais();
   }, [acoesCanais, idAtivo]);
+
+  // Quem está em cada chamada do servidor aberto. Depois, os avisos do servidor
+  // mantêm a lista; ao reconectar, o efeito pede de novo.
+  const tempoRealLigado = tempoReal.fase === "ligado";
+  useEffect(() => {
+    if (chamada !== null && idAtivo !== null && tempoRealLigado) chamada.acompanhar(idAtivo);
+  }, [chamada, idAtivo, tempoRealLigado]);
 
   // Servidores, canais e convites se atualizam pelos avisos do tempo real e ao
   // reconectar (1.4.8c, no gerenciador da sessão). Sem botão de atualizar.
@@ -347,11 +365,33 @@ export default function TelaServidores({
       aoCriar={abrirCriacaoCanal}
       aoAtualizar={() => acoesCanais.carregarCanais(ativo.id)}
       aoAtualizarServidores={() => atualizarServidoresECanais(ativo.id)}
+      voz={
+        chamada !== null && usuario !== null ? (
+          <PainelChamada
+            servidor={ativo}
+            canais={canais.fase === "pronto" && canais.serverId === ativo.id ? canais.canais : []}
+            chamada={chamada}
+            idConta={usuario.id}
+            acoes={imagens}
+            conectado={tempoRealLigado}
+          />
+        ) : null
+      }
     />
   );
 
+  // Onde a chamada acontece, para a barra: canal (se for deste servidor) e servidor.
+  const faseChamada = chamada?.fase;
+  const servidorDaChamada = faseChamada && faseChamada.fase !== "fora" ? lista.find((s) => s.id === faseChamada.serverId) : undefined;
+  const canalDaChamada =
+    faseChamada && faseChamada.fase !== "fora" && canais.fase === "pronto" && canais.serverId === faseChamada.serverId
+      ? canais.canais.find((c) => c.id === faseChamada.channelId)
+      : undefined;
+  const ondeDaChamada = [canalDaChamada?.name, servidorDaChamada?.name].filter(Boolean).join(" · ") || "voz";
+
   return (
     <div className="servidores">
+      {chamada !== null && <SomDaChamada chamada={chamada} />}
       <nav className="servidores__faixa" aria-label="Servidores">
         <button
           type="button"
@@ -372,6 +412,7 @@ export default function TelaServidores({
                 servidor={servidor}
                 ativo={!mostrarConta && !mostrarAmigos && servidor.id === ativo?.id}
                 posicao={repetidos.has(servidor.name) ? posicaoEntreHomonimos(lista, servidor) : null}
+                versaoIcone={versoesIcone[servidor.id]}
                 aoEscolher={() => escolherServidor(servidor)}
               />
             </li>
@@ -402,9 +443,7 @@ export default function TelaServidores({
               title="Minha conta"
               onClick={abrirConta}
             >
-              <span className="servidores__avatar" aria-hidden="true">
-                {inicialDoNome(usuario.username)}
-              </span>
+              <AvatarDaConta id={usuario.id} username={usuario.username} versao={versoesConta.avatar} />
             </button>
           )}
           <button type="button" className="servidores__sair" aria-label="Sair da conta" title="Sair da conta" onClick={aoSair}>
@@ -424,9 +463,7 @@ export default function TelaServidores({
           <button type="button" className="servidores__conta" title="Minha conta"
             aria-label={`Minha conta, ${perfil.fase === "pronto" ? `${perfil.perfil.displayName}, ` : ""}@${usuario.username}`}
             onClick={abrirConta} aria-current={mostrarConta ? "page" : undefined}>
-            <span className="servidores__avatar" aria-hidden="true">
-              {inicialDoNome(usuario.username)}
-            </span>
+            <AvatarDaConta id={usuario.id} username={usuario.username} versao={versoesConta.avatar} />
             <span className="servidores__conta-texto">
               <span className="servidores__conta-titulo">{perfil.fase === "pronto" ? perfil.perfil.displayName : "Minha conta"}</span>
               <span className="servidores__conta-arroba">@{usuario.username}</span>
@@ -450,6 +487,8 @@ export default function TelaServidores({
           {anuncio}
         </p>
 
+        {chamada !== null && <BarraDaChamada chamada={chamada} onde={ondeDaChamada} />}
+
         {mostrarConta ? (
           <div className="servidores__conteudo">
             <TelaConta
@@ -462,6 +501,9 @@ export default function TelaServidores({
               aoCarregarPerfil={aoCarregarPerfil}
               aoSalvarPerfil={aoSalvarPerfil}
               aoSair={aoSair}
+              imagens={imagens}
+              versoes={versoesConta}
+              aoMudarVersao={(tipo: ImagemDoPerfil, versao: string) => setVersoesConta((atual) => ({ ...atual, [tipo]: versao }))}
             />
           </div>
         ) : amigo && usuario ? (
@@ -565,6 +607,10 @@ export default function TelaServidores({
               temServidores={lista.length > 0}
               aoCarregar={confirmar ? atualizarLista : aoCarregarServidores}
               aoCriar={(evento) => abrirCriacao(evento.currentTarget)}
+              imagens={imagens}
+              versaoIcone={ativo ? versoesIcone[ativo.id] : undefined}
+              aoMudarVersaoIcone={(versao) => ativo && setVersoesIcone((atual) => ({ ...atual, [ativo.id]: versao }))}
+              aoAnunciar={setAnuncio}
             />
           </div>
         )}
@@ -600,11 +646,13 @@ function BotaoServidorFaixa({
   servidor,
   ativo,
   posicao,
+  versaoIcone,
   aoEscolher,
 }: {
   servidor: Servidor;
   ativo: boolean;
   posicao: { posicao: number; total: number } | null;
+  versaoIcone?: string;
   aoEscolher: () => void;
 }) {
   // Homônimos ganham a posição na lista no nome acessível, já que o ID não aparece.
@@ -619,10 +667,23 @@ function BotaoServidorFaixa({
       title={nomeAcessivel}
       onClick={aoEscolher}
     >
-      <span className="servidores__inicial" style={{ backgroundColor: corDoServidor(servidor.id) }} aria-hidden="true">
-        {inicialDoServidor(servidor.name)}
-      </span>
+      <IconeDoServidor servidor={servidor} versao={versaoIcone} />
     </button>
+  );
+}
+
+// Foto da conta (ou a inicial) nos dois botões de "Minha conta".
+function AvatarDaConta({ id, username, versao }: { id: string; username: string; versao?: string }) {
+  return (
+    <Foto
+      url={urlDaImagem({ tipo: "avatar", id }, versao)}
+      className="servidores__avatar servidores__foto"
+      fallback={
+        <span className="servidores__avatar" aria-hidden="true">
+          {inicialDoNome(username)}
+        </span>
+      }
+    />
   );
 }
 
@@ -636,7 +697,15 @@ function ConteudoServidores({
   temServidores,
   aoCarregar,
   aoCriar,
+  imagens,
+  versaoIcone,
+  aoMudarVersaoIcone,
+  aoAnunciar,
 }: {
+  imagens: AcoesIcone;
+  versaoIcone?: string;
+  aoMudarVersaoIcone: (versao: string) => void;
+  aoAnunciar: (aviso: string) => void;
   // Lista de canais, só na janela estreita (na larga ela fica na coluna).
   canais: ReactNode;
   aoAbrirConvites: (painel: "entrar" | Servidor) => void;
@@ -688,9 +757,7 @@ function ConteudoServidores({
   return (
     <article className="servidores__detalhe" aria-label={`Servidor ${ativo.name}`}>
       <div className="servidores__detalhe-nome">
-        <span className="servidores__inicial servidores__inicial--grande" style={{ backgroundColor: corDoServidor(ativo.id) }} aria-hidden="true">
-          {inicialDoServidor(ativo.name)}
-        </span>
+        <IconeDoServidor servidor={ativo} versao={versaoIcone} grande />
         <div>
           <h2 className="servidores__detalhe-titulo">{ativo.name}</h2>
           <p className="servidores__detalhe-papel">
@@ -706,6 +773,9 @@ function ConteudoServidores({
         <button type="button" className="botao-conta botao-conta--principal convite-abrir" onClick={() => aoAbrirConvites(ativo)}>
           <UserPlus size={17} aria-hidden="true" /> Convites
         </button>
+      )}
+      {ativo.isOwner && (
+        <ControlesDoIcone key={ativo.id} servidor={ativo} acoes={imagens} aoMudarVersao={aoMudarVersaoIcone} aoAnunciar={aoAnunciar} />
       )}
       {canais}
     </article>

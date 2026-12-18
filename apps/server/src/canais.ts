@@ -18,7 +18,7 @@ import type { FastifyInstance } from "fastify";
 import { consultarSessao, limitePorConta, sessaoInvalida } from "./auth/conta.ts";
 import { ESQUEMA_ERRO, invalido, LIMITE_CORPO_BYTES, semCache } from "./auth/credenciais.ts";
 import type { Banco } from "./db/banco.ts";
-import { serverChannels, serverMembers } from "./db/schema.ts";
+import { serverChannels, serverMembers, users } from "./db/schema.ts";
 
 const ERRO_NAO_ENCONTRADO = { erro: "Servidor não encontrado." };
 const ERRO_ID = { erro: "Identificador inválido." };
@@ -114,6 +114,58 @@ export function registrarRotasCanais(app: FastifyInstance, opcoes: { db: Banco; 
       if (!linhas.length) return resposta.code(404).send(ERRO_NAO_ENCONTRADO);
       const canais = linhas.flatMap(({ canal }) => canal ? [canal] : []);
       return resposta.code(200).send({ channels: canais satisfies Canal[] });
+    },
+  );
+
+  // 2.1: quem participa do servidor, para a tela da chamada mostrar nomes.
+  // Só membros leem (os outros recebem 404). Só os campos públicos do perfil.
+  // shortcut: sem paginação, no máximo 500 pessoas; paginar se um servidor passar disso.
+  app.get<{ Params: { serverId: string } }>(
+    "/servers/:serverId/members",
+    {
+      onRequest: semCache,
+      schema: {
+        params: PARAMS_SERVIDOR,
+        response: {
+          200: {
+            type: "object",
+            additionalProperties: false,
+            required: ["members"],
+            properties: {
+              members: {
+                type: "array",
+                items: {
+                  type: "object",
+                  additionalProperties: false,
+                  required: ["id", "username", "displayName"],
+                  properties: { id: { type: "string" }, username: { type: "string" }, displayName: { type: "string" } },
+                },
+              },
+            },
+          },
+          "4xx": ESQUEMA_ERRO,
+        },
+      },
+    },
+    async (requisicao, resposta) => {
+      const idConta = await contaDaSessao(requisicao.headers.authorization);
+      if (idConta === null) return sessaoInvalida(resposta);
+      const { serverId } = requisicao.params;
+      if (!FORMATO_UUID.test(serverId)) return resposta.code(400).send(ERRO_ID);
+      const sou = await db
+        .select({ id: serverMembers.userId })
+        .from(serverMembers)
+        .where(and(eq(serverMembers.serverId, serverId), eq(serverMembers.userId, idConta)))
+        .get();
+      if (sou === undefined) return resposta.code(404).send(ERRO_NAO_ENCONTRADO);
+      const membros = await db
+        .select({ id: users.id, username: users.username, displayName: users.displayName })
+        .from(serverMembers)
+        .innerJoin(users, eq(users.id, serverMembers.userId))
+        .where(eq(serverMembers.serverId, serverId))
+        .orderBy(asc(users.username))
+        .limit(500);
+      return resposta.code(200).send({ members: membros });
     },
   );
 

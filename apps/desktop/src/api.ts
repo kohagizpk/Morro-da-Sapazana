@@ -558,6 +558,67 @@ export function alterarContato(token: string, id: string, acao: AcaoContato, opc
   });
 }
 
+// ── Fotos (1.6b/1.6c) e pessoas do servidor (2.1) ────────────────────────
+
+export type AlvoImagem = { tipo: "avatar" | "banner" } | { tipo: "icone"; serverId: string };
+type CaminhoImagem = "/auth/me/avatar" | "/auth/me/banner" | `/servers/${string}/icon`;
+export type ResultadoImagem = { ok: true; version: string } | Falhou;
+export type ResultadoMembros = { ok: true; membros: PessoaAmizade[] } | Falhou;
+// Imagens enviadas demoram mais que um JSON; 20 s cobrem uma rede lenta.
+const PRAZO_IMAGEM_MS = 20_000;
+
+function caminhoDaImagem(alvo: AlvoImagem): CaminhoImagem | null {
+  if (alvo.tipo !== "icone") return `/auth/me/${alvo.tipo}`;
+  return FORMATO_UUID.test(alvo.serverId) ? `/servers/${alvo.serverId}/icon` : null;
+}
+
+// Endereço público da foto ou do ícone, para um <img>. versao (devolvida pelo
+// envio) força a troca imediata; sem ela vale o cache curto do servidor.
+export function urlDaImagem(alvo: { tipo: "avatar" | "banner" | "icone"; id: string }, versao?: string): string | null {
+  if (!FORMATO_UUID.test(alvo.id)) return null;
+  const caminho = alvo.tipo === "icone" ? `/servers/${alvo.id}/icon` : `/users/${alvo.id}/${alvo.tipo}`;
+  return `${BASE_API}${caminho}${versao !== undefined && FORMATO_UUID.test(versao) ? `?v=${versao}` : ""}`;
+}
+
+// PUT: troca a foto, o banner ou o ícone (só o dono do servidor).
+export function enviarImagem(token: string, alvo: AlvoImagem, imagem: Blob, opcoes: Opcoes = {}): Promise<ResultadoImagem> {
+  const caminho = caminhoDaImagem(alvo);
+  if (caminho === null) return Promise.resolve(ID_INVALIDO);
+  return requisitar({ metodo: "PUT", caminho, token, imagem }, { prazoMs: PRAZO_IMAGEM_MS, ...opcoes }, (status, corpo) => {
+    if (status === 200) {
+      const version = ehObjeto(corpo) && typeof corpo.version === "string" && FORMATO_UUID.test(corpo.version) ? corpo.version : null;
+      return version === null ? INESPERADA : { ok: true, version };
+    }
+    if (status === 401) return SESSAO_INVALIDA;
+    if (status === 404) return NAO_ENCONTRADO;
+    return null;
+  });
+}
+
+// DELETE: tira a foto, o banner ou o ícone. Tirar o que não existe também dá certo.
+export function removerImagem(token: string, alvo: AlvoImagem, opcoes: Opcoes = {}): Promise<ResultadoRevogacao> {
+  const caminho = caminhoDaImagem(alvo);
+  if (caminho === null) return Promise.resolve(ID_INVALIDO);
+  return requisitar({ metodo: "DELETE", caminho, token }, opcoes, (status) => {
+    if (status === 204) return { ok: true };
+    if (status === 401) return SESSAO_INVALIDA;
+    if (status === 404) return NAO_ENCONTRADO;
+    return null;
+  });
+}
+
+// GET /servers/:id/members: só membros leem.
+export function listarMembros(token: string, serverId: string, opcoes: Opcoes = {}): Promise<ResultadoMembros> {
+  if (!FORMATO_UUID.test(serverId)) return Promise.resolve(ID_INVALIDO);
+  return requisitar({ metodo: "GET", caminho: `/servers/${serverId}/members`, token }, opcoes, (status, corpo) => {
+    if (status === 401) return SESSAO_INVALIDA;
+    if (status === 404) return NAO_ENCONTRADO;
+    if (status !== 200) return null;
+    const membros = ehObjeto(corpo) ? listaValida(corpo.members, pessoaValida) : null;
+    return membros === null ? INESPERADA : { ok: true, membros };
+  });
+}
+
 function tratarPerfil(status: number, corpo: unknown): ResultadoPerfil | null {
   if (status === 200) {
     const perfil = ehObjeto(corpo) ? perfilValido(corpo.profile) : null;
@@ -620,11 +681,14 @@ type Pedido =
         | "/servers"
         | `/servers/${string}/invites`
         | `/servers/${string}/channels`
+        | `/servers/${string}/members`
         | `/friends/${string}/messages${string}`
         | `/servers/${string}/channels/${string}/messages${string}`;
       token: string;
     }
-  | { metodo: "PATCH"; caminho: "/auth/me/profile"; token: string; campos: AlteracaoPerfil };
+  | { metodo: "PATCH"; caminho: "/auth/me/profile"; token: string; campos: AlteracaoPerfil }
+  | { metodo: "PUT"; caminho: CaminhoImagem; token: string; imagem: Blob }
+  | { metodo: "DELETE"; caminho: CaminhoImagem; token: string };
 
 type Falhou = { ok: false; falha: Falha };
 
@@ -673,7 +737,7 @@ async function requisitar<R extends { ok: boolean }>(
   }
 }
 
-function montarCorpo(pedido: Pedido): { headers: Record<string, string>; body?: string } {
+function montarCorpo(pedido: Pedido): { headers: Record<string, string>; body?: BodyInit } {
   switch (pedido.metodo) {
     case "POST":
       if ("corpo" in pedido) {
@@ -700,7 +764,11 @@ function montarCorpo(pedido: Pedido): { headers: Record<string, string>; body?: 
         body: JSON.stringify({ username: pedido.credenciais.username, password: pedido.credenciais.password }),
       };
     case "GET":
+    case "DELETE":
       return { headers: { Authorization: `Bearer ${pedido.token}` } };
+    case "PUT":
+      // Os bytes da imagem como estão; o servidor refaz e confere tudo.
+      return { headers: { Authorization: `Bearer ${pedido.token}`, "Content-Type": pedido.imagem.type }, body: pedido.imagem };
     case "PATCH": {
       // Copia só os três campos conhecidos que vieram (nada de id ou extras).
       const { username, displayName, bio } = pedido.campos;
