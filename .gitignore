@@ -9,6 +9,9 @@ target/
 # Versão web do app, gerada por npm run build:web (-w @sapazana/desktop)
 apps/web/public/app/
 
+# Ligação local com o projeto da Vercel (criada por vercel link)
+.vercel/
+
 # Esquemas gerados automaticamente pelo Tauri
 **/src-tauri/gen/schemas/
 
