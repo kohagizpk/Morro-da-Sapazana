@@ -65,6 +65,13 @@
   padding-top: 12px;
   border-top: 1px solid var(--linha);
 }
+/* O campo de arquivo escondido do editor de ícone não pode ganhar largura. */
+.convites input[type="file"] {
+  width: 1px;
+  margin: -1px;
+  padding: 0;
+  border: 0;
+}
 .convites-amigos input {
   font: inherit;
 }

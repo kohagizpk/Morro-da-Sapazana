@@ -1,10 +1,10 @@
 import ConvitesNaDm, { type AcoesConvitesDaDm } from "./ConvitesNaDm";
 import type { AcoesContatos } from "./Contatos";
-import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
-import { ChevronDown, CircleAlert, Crown, Hash, Ticket, UserPlus, LoaderCircle, LogOut, Plus, RotateCw, Users } from "lucide-react";
+import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent, type KeyboardEvent, type MouseEvent as EventoMouse, type ReactNode } from "react";
+import { CircleAlert, Hash, ImagePlus, Ticket, Trash2, UserPlus, LoaderCircle, LogOut, Plus, RotateCw, Users } from "lucide-react";
 import { NOME_SERVIDOR_MAXIMO } from "@sapazana/shared";
 import type { AlteracaoPerfil, Canal, Servidor } from "../api";
-import { formatarDataDaConta, inicialDoNome } from "../mensagens";
+import { inicialDoNome } from "../mensagens";
 import type { EstadoConversa } from "../conversa";
 import type { EstadoAmizades } from "../amizades";
 import type { Presenca } from "@sapazana/shared";
@@ -27,7 +27,7 @@ import Convites, { type AcoesConvites } from "./Convites";
 import TelaConta, { type AcoesImagem, type ImagemDoPerfil, type VersoesDaConta } from "./TelaConta";
 import { FormularioCanal, ListaCanais, VisaoCanal } from "./Canais";
 import type { Chamada } from "../chamada";
-import { ControlesDoIcone, IconeDoServidor, type AcoesIcone } from "./IconeDoServidor";
+import { IconeDoServidor, JanelaDoIcone, removerIcone, type AcoesIcone } from "./IconeDoServidor";
 import PainelChamada, { BarraDaChamada, SomDaChamada, type AcoesMembros } from "./PainelChamada";
 import Foto from "./Foto";
 import { urlDaImagem } from "../api";
@@ -171,13 +171,35 @@ export default function TelaServidores({
     else acoesCanais.fecharCanais();
   }, [acoesCanais, idAtivo]);
 
-  // Como no Discord: ao abrir um servidor, o primeiro canal já abre. Os detalhes
-  // do servidor ficam no nome dele (cabeçalho da coluna); "detalhe" evita reabrir o canal.
-  const [detalhe, setDetalhe] = useState(false);
+  // Como no Discord: ao abrir um servidor, o primeiro canal já abre. Na janela
+  // estreita a lista de canais ocupa a área, então nada abre sozinho.
   useEffect(() => {
-    if (estreita || detalhe || canalId !== null || criando || criandoCanal || visao !== "servidores") return;
+    if (estreita || canalId !== null || criando || criandoCanal || visao !== "servidores") return;
     if (canais.fase === "pronto" && canais.serverId === idAtivo && canais.canais.length > 0) setCanalId(canais.canais[0].id);
-  }, [estreita, detalhe, canalId, criando, criandoCanal, visao, canais, idAtivo]);
+  }, [estreita, canalId, criando, criandoCanal, visao, canais, idAtivo]);
+
+  // Menu do botão direito num servidor da faixa, e a janela do ícone que ele abre.
+  const [menu, setMenu] = useState<{ servidor: Servidor; x: number; y: number; origem: HTMLElement } | null>(null);
+  const [janelaIcone, setJanelaIcone] = useState<Servidor | null>(null);
+  function abrirMenu(servidor: Servidor, evento: EventoMouse<HTMLElement>) {
+    // Só o dono tem o que fazer aqui (convites e ícone); para os outros, nada abre.
+    if (!servidor.isOwner) return;
+    evento.preventDefault();
+    const origem = evento.currentTarget;
+    // Pelo teclado (tecla de menu) não há posição do mouse: usa o lado do ícone.
+    const caixa = origem.getBoundingClientRect();
+    const peloTeclado = evento.clientX === 0 && evento.clientY === 0;
+    setMenu({ servidor, origem, x: peloTeclado ? caixa.right + 8 : evento.clientX, y: peloTeclado ? caixa.top : evento.clientY });
+  }
+  function fecharMenu(devolverFoco = true) {
+    const origem = menu?.origem;
+    setMenu(null);
+    if (devolverFoco) requestAnimationFrame(() => origem?.focus());
+  }
+  async function tirarIcone(servidor: Servidor) {
+    const aviso = await removerIcone(servidor, imagens, (versao) => setVersoesIcone((atual) => ({ ...atual, [servidor.id]: versao })));
+    if (aviso !== null) setAnuncio(aviso);
+  }
 
   // Quem está em cada chamada do servidor aberto. Depois, os avisos do servidor
   // mantêm a lista; ao reconectar, o efeito pede de novo.
@@ -254,17 +276,7 @@ export default function TelaServidores({
     setCriando(false);
     setCriandoCanal(false);
     setCanalId(null);
-    setDetalhe(false);
     setSelecionado(servidor.id);
-    setAnuncio("");
-  }
-
-  function abrirDetalhes() {
-    setVisao("servidores");
-    setCriando(false);
-    setCriandoCanal(false);
-    setCanalId(null);
-    setDetalhe(true);
     setAnuncio("");
   }
 
@@ -320,10 +332,10 @@ export default function TelaServidores({
     if (estreita) requestAnimationFrame(() => titulo.current?.focus());
   }
 
-  function voltarAosDetalhes() {
+  // Só na janela estreita, onde a lista de canais ocupa a área no lugar do canal.
+  function voltarAosCanais() {
     const id = canalId;
     setCanalId(null);
-    setDetalhe(true);
     requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-canal="${id}"]`)?.focus());
   }
 
@@ -370,7 +382,7 @@ export default function TelaServidores({
       ? "Meus servidores"
       : canalAtivo && !criandoCanal
         ? canalAtivo.name
-        : "Visão geral";
+        : ativo.name;
   const navegacaoAmigos = (
     <NavegacaoAmigos modo={modo} presenca={presenca} conectado={tempoReal.fase === "ligado"} aoMudar={setModo} estado={amizades} aba={abaAmigos} aoEscolher={escolherAba} />
   );
@@ -433,6 +445,7 @@ export default function TelaServidores({
                 posicao={repetidos.has(servidor.name) ? posicaoEntreHomonimos(lista, servidor) : null}
                 versaoIcone={versoesIcone[servidor.id]}
                 aoEscolher={() => escolherServidor(servidor)}
+                aoMenu={(evento) => abrirMenu(servidor, evento)}
               />
             </li>
           ))}
@@ -472,17 +485,9 @@ export default function TelaServidores({
       </nav>
 
       <aside className="servidores__secundaria" aria-label={mostrarAmigos ? "Navegação de amigos" : "Canais do servidor"}>
-        {mostrarAmigos || !ativo ? (
-          <p className="servidores__cabeca" title={mostrarAmigos ? "Amigos" : undefined}>
-            <span className="servidores__cabeca-nome">{mostrarAmigos ? "Amigos" : "Morro da Sapazana"}</span>
-          </p>
-        ) : (
-          <button type="button" className="servidores__cabeca" title="Detalhes do servidor" aria-label={`${ativo.name}, detalhes do servidor`}
-            aria-current={!mostrarConta && !criando && !criandoCanal && !canalAtivo ? "true" : undefined} onClick={abrirDetalhes}>
-            <span className="servidores__cabeca-nome">{ativo.name}</span>
-            <ChevronDown aria-hidden="true" focusable="false" size={16} />
-          </button>
-        )}
+        <p className="servidores__cabeca" title={mostrarAmigos ? "Amigos" : ativo?.name}>
+          <span className="servidores__cabeca-nome">{mostrarAmigos ? "Amigos" : (ativo?.name ?? "Morro da Sapazana")}</span>
+        </p>
         <div className="servidores__painel-canais">
           {!estreita && (mostrarAmigos ? navegacaoAmigos : listaCanais)}
         </div>
@@ -627,7 +632,7 @@ export default function TelaServidores({
               acoes={acoesConversa}
               tempoReal={tempoReal}
               aoReconectar={aoReconectar}
-              aoVoltar={voltarAosDetalhes}
+              aoVoltar={estreita ? voltarAosCanais : undefined}
             />
           </div>
         ) : (
@@ -640,14 +645,32 @@ export default function TelaServidores({
               temServidores={lista.length > 0}
               aoCarregar={confirmar ? atualizarLista : aoCarregarServidores}
               aoCriar={(evento) => abrirCriacao(evento.currentTarget)}
-              imagens={imagens}
-              versaoIcone={ativo ? versoesIcone[ativo.id] : undefined}
-              aoMudarVersaoIcone={(versao) => ativo && setVersoesIcone((atual) => ({ ...atual, [ativo.id]: versao }))}
-              aoAnunciar={setAnuncio}
             />
           </div>
         )}
       </section>
+      {menu && (
+        <MenuDoServidor
+          x={menu.x}
+          y={menu.y}
+          fechar={fecharMenu}
+          itens={[
+            { rotulo: "Convidar pessoas", icone: <UserPlus aria-hidden="true" focusable="false" size={16} />, agir: () => setPainel(menu.servidor) },
+            { rotulo: "Alterar ícone", icone: <ImagePlus aria-hidden="true" focusable="false" size={16} />, agir: () => setJanelaIcone(menu.servidor) },
+            { rotulo: "Remover ícone", icone: <Trash2 aria-hidden="true" focusable="false" size={16} />, agir: () => void tirarIcone(menu.servidor), perigo: true },
+          ]}
+        />
+      )}
+      {janelaIcone && (
+        <JanelaDoIcone
+          key={janelaIcone.id}
+          servidor={janelaIcone}
+          acoes={imagens}
+          aoMudarVersao={(versao) => setVersoesIcone((atual) => ({ ...atual, [janelaIcone.id]: versao }))}
+          aoAnunciar={setAnuncio}
+          fechar={() => setJanelaIcone(null)}
+        />
+      )}
       {usuario && painel && (
         <Convites key={usuario.id + (painel === "entrar" ? ":entrar" : painel.id)} acoes={convites} painel={painel}
           fechar={() => setPainel(null)}
@@ -681,12 +704,14 @@ function BotaoServidorFaixa({
   posicao,
   versaoIcone,
   aoEscolher,
+  aoMenu,
 }: {
   servidor: Servidor;
   ativo: boolean;
   posicao: { posicao: number; total: number } | null;
   versaoIcone?: string;
   aoEscolher: () => void;
+  aoMenu: (evento: EventoMouse<HTMLElement>) => void;
 }) {
   // Homônimos ganham a posição na lista no nome acessível, já que o ID não aparece.
   const papel = servidor.isOwner ? "dono" : "membro";
@@ -697,11 +722,66 @@ function BotaoServidorFaixa({
       className={ativo ? "servidores__icone servidores__icone--ativo" : "servidores__icone"}
       aria-label={nomeAcessivel}
       aria-current={ativo ? "true" : undefined}
+      aria-haspopup={servidor.isOwner ? "menu" : undefined}
       title={nomeAcessivel}
       onClick={aoEscolher}
+      onContextMenu={aoMenu}
     >
       <IconeDoServidor servidor={servidor} versao={versaoIcone} />
     </button>
+  );
+}
+
+// Menu do botão direito, como no Discord. Fecha ao clicar fora, com Escape ou
+// ao escolher; setas sobem e descem entre as opções.
+function MenuDoServidor({
+  x,
+  y,
+  itens,
+  fechar,
+}: {
+  x: number;
+  y: number;
+  itens: { rotulo: string; icone: ReactNode; agir: () => void; perigo?: boolean }[];
+  fechar: (devolverFoco?: boolean) => void;
+}) {
+  const caixa = useRef<HTMLDivElement>(null);
+  const [posicao, setPosicao] = useState({ x, y });
+  useEffect(() => {
+    const elemento = caixa.current;
+    if (!elemento) return;
+    // Não deixa o menu sair da janela.
+    const { width, height } = elemento.getBoundingClientRect();
+    setPosicao({ x: Math.min(x, window.innerWidth - width - 8), y: Math.min(y, window.innerHeight - height - 8) });
+    elemento.querySelector<HTMLElement>("[role=menuitem]")?.focus();
+  }, [x, y]);
+
+  function aoTecla(evento: KeyboardEvent<HTMLDivElement>) {
+    const opcoes = [...(caixa.current?.querySelectorAll<HTMLElement>("[role=menuitem]") ?? [])];
+    const atual = opcoes.indexOf(document.activeElement as HTMLElement);
+    if (evento.key === "Escape" || evento.key === "Tab") {
+      evento.preventDefault();
+      fechar();
+    } else if (evento.key === "ArrowDown" || evento.key === "ArrowUp") {
+      evento.preventDefault();
+      const passo = evento.key === "ArrowDown" ? 1 : -1;
+      opcoes[(atual + passo + opcoes.length) % opcoes.length]?.focus();
+    }
+  }
+
+  return (
+    <>
+      <div className="menu-contexto__fundo" onClick={() => fechar(false)} onContextMenu={(evento) => { evento.preventDefault(); fechar(false); }} />
+      <div ref={caixa} className="menu-contexto" role="menu" aria-label="Opções do servidor" style={{ left: posicao.x, top: posicao.y }} onKeyDown={aoTecla}>
+        {itens.map((item) => (
+          <button key={item.rotulo} type="button" role="menuitem" className={item.perigo ? "menu-contexto__item menu-contexto__item--perigo" : "menu-contexto__item"}
+            onClick={() => { fechar(false); item.agir(); }}>
+            {item.icone}
+            {item.rotulo}
+          </button>
+        ))}
+      </div>
+    </>
   );
 }
 
@@ -730,15 +810,7 @@ function ConteudoServidores({
   temServidores,
   aoCarregar,
   aoCriar,
-  imagens,
-  versaoIcone,
-  aoMudarVersaoIcone,
-  aoAnunciar,
 }: {
-  imagens: AcoesIcone;
-  versaoIcone?: string;
-  aoMudarVersaoIcone: (versao: string) => void;
-  aoAnunciar: (aviso: string) => void;
   // Lista de canais, só na janela estreita (na larga ela fica na coluna).
   canais: ReactNode;
   aoAbrirConvites: (painel: "entrar" | Servidor) => void;
@@ -787,32 +859,9 @@ function ConteudoServidores({
   if (ativo === null) {
     return <p className="servidores__dica">Escolha um servidor na lista.</p>;
   }
-  return (
-    <article className="servidores__detalhe" aria-label={`Servidor ${ativo.name}`}>
-      <div className="servidores__detalhe-nome">
-        <IconeDoServidor servidor={ativo} versao={versaoIcone} grande />
-        <div>
-          <h2 className="servidores__detalhe-titulo">{ativo.name}</h2>
-          <p className="servidores__detalhe-papel">
-            {ativo.isOwner ? <Crown aria-hidden="true" focusable="false" size={16} strokeWidth={2} /> : <Users aria-hidden="true" focusable="false" size={16} strokeWidth={2} />}
-            {ativo.isOwner ? "Você é o dono" : "Você é membro"}
-          </p>
-        </div>
-      </div>
-      <p className="servidores__criado">
-        Criado em <time dateTime={ativo.createdAt}>{formatarDataDaConta(ativo.createdAt)}</time>
-      </p>
-      {ativo.isOwner && (
-        <button type="button" className="botao-conta botao-conta--principal convite-abrir" onClick={() => aoAbrirConvites(ativo)}>
-          <UserPlus size={17} aria-hidden="true" /> Convites
-        </button>
-      )}
-      {ativo.isOwner && (
-        <ControlesDoIcone key={ativo.id} servidor={ativo} acoes={imagens} aoMudarVersao={aoMudarVersaoIcone} aoAnunciar={aoAnunciar} />
-      )}
-      {canais}
-    </article>
-  );
+  // O servidor é só os canais: na janela larga o primeiro abre sozinho; aqui
+  // fica a lista (janela estreita) ou o aviso de servidor sem canais.
+  return canais ?? <p className="servidores__dica">Escolha um canal na lista ao lado.</p>;
 }
 
 // Formulário de criação. Enter envia, Escape cancela antes do envio. Um envio

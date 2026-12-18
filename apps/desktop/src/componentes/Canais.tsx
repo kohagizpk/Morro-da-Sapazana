@@ -132,7 +132,8 @@ export function VisaoCanal({
   acoes: AcoesConversa;
   tempoReal: EstadoTempoReal;
   aoReconectar: () => void;
-  aoVoltar: () => void;
+  // Só na janela estreita: volta para a lista de canais.
+  aoVoltar?: () => void;
 }) {
   const barra = () => (
     <div className="conversa__barra">
@@ -142,10 +143,12 @@ export function VisaoCanal({
           Canal de texto de <strong>{servidor.name}</strong>
         </span>
       </p>
-      <button type="button" className="botao-conta" onClick={aoVoltar}>
-        <ArrowLeft aria-hidden="true" focusable="false" size={16} />
-        Voltar aos detalhes
-      </button>
+      {aoVoltar && (
+        <button type="button" className="botao-conta" onClick={aoVoltar}>
+          <ArrowLeft aria-hidden="true" focusable="false" size={16} />
+          Voltar aos canais
+        </button>
+      )}
     </div>
   );
   return (

@@ -119,31 +119,27 @@ export default function PainelChamada({
             const estouAqui = aqui === canal.id;
             return (
               <li key={canal.id} className="chamada__canal">
-                <div className="chamada__linha">
+                {/* Como no Discord: clicar no canal de voz já entra na chamada. */}
+                <button
+                  type="button"
+                  className="canais__item chamada__linha"
+                  aria-current={estouAqui ? "true" : undefined}
+                  aria-disabled={estouAqui || !conectado || undefined}
+                  aria-label={estouAqui ? `Você está na chamada de ${canal.name}` : `Entrar na chamada de ${canal.name}`}
+                  title={conectado ? canal.name : "Sem conexão em tempo real agora"}
+                  onClick={() => {
+                    if (!estouAqui && conectado) void chamada.entrar(servidor.id, canal.id);
+                  }}
+                >
                   <Volume2 aria-hidden="true" focusable="false" size={16} />
-                  <span className="canais__nome" title={canal.name}>
-                    {canal.name}
-                  </span>
+                  <span className="canais__nome">{canal.name}</span>
                   {participantes.length > 0 && (
                     <span className="chamada__contagem">
                       {participantes.length}
                       <span className="sr-only">{participantes.length === 1 ? " pessoa na chamada" : " pessoas na chamada"}</span>
                     </span>
                   )}
-                  <button
-                    type="button"
-                    className="botao-conta chamada__entrar"
-                    aria-disabled={estouAqui || !conectado || undefined}
-                    aria-label={estouAqui ? `Você está na chamada de ${canal.name}` : `Entrar na chamada de ${canal.name}`}
-                    title={conectado ? undefined : "Sem conexão em tempo real agora"}
-                    onClick={() => {
-                      if (!estouAqui && conectado) void chamada.entrar(servidor.id, canal.id);
-                    }}
-                  >
-                    <Phone aria-hidden="true" focusable="false" size={14} />
-                    {estouAqui ? "Na chamada" : "Entrar"}
-                  </button>
-                </div>
+                </button>
                 {participantes.length > 0 && (
                   <ul className="chamada__pessoas" aria-label={`Pessoas na chamada de ${canal.name}`}>
                     {participantes.map((id) => (

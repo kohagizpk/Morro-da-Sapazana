@@ -124,13 +124,8 @@ img.mensagem__foto {
   list-style: none;
 }
 
-.chamada__linha {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  padding: 4px 0;
+.chamada__linha[aria-disabled="true"]:not([aria-current]) {
+  cursor: not-allowed;
 }
 
 .chamada__linha .canais__nome {
@@ -140,12 +135,6 @@ img.mensagem__foto {
 
 .chamada__contagem {
   color: var(--texto-suave);
-  font-size: 13px;
-}
-
-.chamada__entrar {
-  flex: none;
-  padding: 4px 10px;
   font-size: 13px;
 }
 

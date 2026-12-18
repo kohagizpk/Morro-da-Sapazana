@@ -1,7 +1,6 @@
 // 1.6c · Ícone do servidor: a imagem do dono ou, sem ela, a inicial colorida.
 // Só o dono troca ou tira o ícone; o servidor confere de novo.
-import { useState } from "react";
-import { CircleAlert, ImagePlus, Trash2 } from "lucide-react";
+import { useEffect, useRef } from "react";
 import { urlDaImagem, type Servidor } from "../api";
 import { mensagemDeFalhaDaImagem } from "../mensagens";
 import { corDoServidor, inicialDoServidor } from "../servidores";
@@ -26,65 +25,50 @@ export function IconeDoServidor({ servidor, versao, grande }: { servidor: Servid
   );
 }
 
-export function ControlesDoIcone({
+// Janela com o editor do ícone, aberta pelo menu do botão direito na faixa.
+export function JanelaDoIcone({
   servidor,
   acoes,
   aoMudarVersao,
   aoAnunciar,
+  fechar,
 }: {
   servidor: Servidor;
   acoes: AcoesIcone;
   aoMudarVersao: (versao: string) => void;
   aoAnunciar: (aviso: string) => void;
+  fechar: () => void;
 }) {
-  const [editando, setEditando] = useState(false);
-  const [falha, setFalha] = useState<string | null>(null);
-  const alvo = { tipo: "icone", serverId: servidor.id } as const;
+  const caixa = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const dialogo = caixa.current;
+    dialogo?.showModal();
+    return () => dialogo?.close();
+  }, []);
 
   async function salvar(imagem: Blob): Promise<string | null> {
-    const resultado = await acoes.enviarImagem(alvo, imagem);
+    const resultado = await acoes.enviarImagem({ tipo: "icone", serverId: servidor.id }, imagem);
     if (resultado === null) return null; // a sessão acabou: a tela de login assume
     if (!resultado.ok) return mensagemDeFalhaDaImagem(resultado.falha);
     aoMudarVersao(resultado.version);
-    setEditando(false);
     aoAnunciar("Ícone do servidor salvo.");
+    fechar();
     return null;
   }
 
-  async function remover() {
-    setFalha(null);
-    const resultado = await acoes.removerImagem(alvo);
-    if (resultado === null) return;
-    if (!resultado.ok) {
-      setFalha(mensagemDeFalhaDaImagem(resultado.falha));
-      return;
-    }
-    // Endereço novo só para escapar do cache; o servidor responde 404 e volta a inicial.
-    aoMudarVersao(crypto.randomUUID());
-    aoAnunciar("Ícone do servidor removido.");
-  }
-
-  if (editando) {
-    return <EditorImagem tipo="icone" titulo="Ícone do servidor" aoSalvar={salvar} aoCancelar={() => setEditando(false)} />;
-  }
   return (
-    <div className="conta__imagens-grupo">
-      <button type="button" className="botao-conta" onClick={() => setEditando(true)}>
-        <ImagePlus aria-hidden="true" focusable="false" size={16} strokeWidth={2} />
-        Alterar ícone
-      </button>
-      <button type="button" className="botao-conta" onClick={() => void remover()}>
-        <Trash2 aria-hidden="true" focusable="false" size={16} strokeWidth={2} />
-        Remover ícone
-      </button>
-      <p role="alert" className="painel-sessao__alerta">
-        {falha !== null && (
-          <>
-            <CircleAlert aria-hidden="true" focusable="false" size={16} strokeWidth={2} />
-            {falha}
-          </>
-        )}
-      </p>
-    </div>
+    <dialog ref={caixa} className="convites" aria-label={`Ícone de ${servidor.name}`} onCancel={(evento) => { evento.preventDefault(); fechar(); }}>
+      <EditorImagem tipo="icone" titulo={`Ícone de ${servidor.name}`} aoSalvar={salvar} aoCancelar={fechar} />
+    </dialog>
   );
+}
+
+// Tira o ícone. Devolve o aviso para a pessoa (sucesso ou falha), ou null se a sessão acabou.
+export async function removerIcone(servidor: Servidor, acoes: AcoesIcone, aoMudarVersao: (versao: string) => void): Promise<string | null> {
+  const resultado = await acoes.removerImagem({ tipo: "icone", serverId: servidor.id });
+  if (resultado === null) return null;
+  if (!resultado.ok) return mensagemDeFalhaDaImagem(resultado.falha);
+  // Endereço novo só para escapar do cache; o servidor responde 404 e volta a inicial.
+  aoMudarVersao(crypto.randomUUID());
+  return "Ícone do servidor removido.";
 }

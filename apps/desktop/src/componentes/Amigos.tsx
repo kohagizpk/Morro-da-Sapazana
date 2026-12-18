@@ -280,13 +280,13 @@ function ListaAmigos({
         <ul ref={lista} className="amigos__lista" aria-labelledby="titulo-lista-amigos">
           {itens.map((item, indice) => (
             <li key={item.id} className="amigos__linha" data-linha="">
-              <Pessoa pessoa={item.user} estado={aba === "todos" && (
-                <EstadoPessoa estado={item.presence} disponivel={conectado && !estado.falhaLeitura} />
-              )} />
-              {aba === "todos" && (
-                <button type="button" className="botao-conta" data-amizade={item.id} aria-label={`Conversar com @${item.user.username}`} onClick={() => aoConversar(item.id)}>
-                  Conversar
+              {aba === "todos" ? (
+                // Como no Discord: clicar na pessoa abre a conversa.
+                <button type="button" className="amigos__abrir" data-amizade={item.id} title={`Conversar com @${item.user.username}`} onClick={() => aoConversar(item.id)}>
+                  <Pessoa pessoa={item.user} estado={<EstadoPessoa estado={item.presence} disponivel={conectado && !estado.falhaLeitura} />} />
                 </button>
+              ) : (
+                <Pessoa pessoa={item.user} />
               )}
               <AcoesDaPessoa id={item.id} nome={item.user.username} amigo={aba === "todos"} contatos={contatos}
                 aoConcluir={() => {

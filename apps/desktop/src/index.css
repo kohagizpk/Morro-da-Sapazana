@@ -1242,13 +1242,57 @@ body {
   text-align: left;
 }
 
-button.servidores__cabeca {
+/* Menu do botão direito num servidor da faixa. */
+.menu-contexto__fundo {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+}
+
+.menu-contexto {
+  position: fixed;
+  z-index: 41;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 190px;
+  padding: 6px;
+  border: 1px solid var(--linha);
+  border-radius: 8px;
+  background: var(--seletor-fundo);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+
+.menu-contexto__item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--texto);
+  font: inherit;
+  font-size: 14px;
+  text-align: left;
   cursor: pointer;
 }
 
-button.servidores__cabeca:hover,
-button.servidores__cabeca[aria-current="true"] {
-  background: var(--botao-conta-hover);
+.menu-contexto__item:hover,
+.menu-contexto__item:focus-visible {
+  outline: none;
+  background: var(--acao);
+  color: #ffffff;
+}
+
+.menu-contexto__item--perigo {
+  color: var(--erro-campo);
+}
+
+.menu-contexto__item--perigo:hover,
+.menu-contexto__item--perigo:focus-visible {
+  background: #da373c;
+  color: #ffffff;
 }
 
 .servidores__cabeca-nome {
