@@ -140,7 +140,7 @@ export async function construirApp(opcoes: OpcoesApp): Promise<FastifyInstance> 
         return resposta.header("cache-control", "no-store").code(404).send({ erro: "Rota não encontrada." });
       });
       // Só no piloto e só com o segredo: mostra como o proxy entrega o IP, para
-      // escolher saltosProxy. Devolve apenas dados da própria requisição.
+      // escolher os proxies confiáveis. Devolve apenas dados da própria requisição.
       app.get("/piloto/rede", { onRequest: async (_r, resposta) => { resposta.header("cache-control", "no-store"); } }, async (requisicao) => {
         const texto = (nome: string) => {
           const valor = requisicao.headers[nome];
