@@ -50,6 +50,14 @@ Também passou no piloto local, compilado: início com backup conferido, modos `
 5. Carga leve: rode `carga` e anote os tempos. No painel, anote memória e CPU durante o teste. Espere 15 minutos antes de repetir, por causa do limite de login por IP.
 6. Restauração de verdade: baixe um snapshot, extraia `dados-piloto/backups/` e rode `restaurar.js` numa pasta nova no seu PC. Depois suba o servidor local apontando para o banco restaurado e entre com a conta fictícia.
 
+## Resultado na Square Cloud (2026-12-18)
+
+- Envio pela CLI (`squarecloud commit <appID> --file <zip> --snapshot --restart`). O `empacotar-piloto-square.sh <zip> <subdominio>` mantém o endereço do piloto.
+- `SAPAZANA_JWT` e `SAPAZANA_PILOTO` são definidos sem aparecer na tela por `scripts/definir-jwt-square.mjs` e `scripts/trocar-segredo-piloto-square.mjs <appID>`. O segundo guarda o segredo em `~/.config/sapazana/piloto.key` (só o dono lê), de onde `testar-piloto-square.mjs` lê quando a variável de ambiente não existe.
+- Proxy: `remoto` = `172.20.0.1`, então `SAPAZANA_PROXIES=172.20.0.0/16`. Depois disso, `/piloto/rede` devolve o IP público real em `ip`.
+- Início: "Piloto pronto … proxies confiáveis: 172.20.0.0/16" e "Backup conferido".
+- Carga (um IP, 512 MB): 8 logins simultâneos com mediana de 806 ms e máximo de 925 ms; 50 leituras com mediana de 351 ms. HTTP, Argon2id, SQLite e WSS confirmados.
+
 ## Pendente
 
 - Os resultados dos passos 3 a 6.

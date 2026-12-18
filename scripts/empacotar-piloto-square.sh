@@ -39,7 +39,13 @@ MEMORY=512
 VERSION=recommended
 DISPLAY_NAME=Morro da Sapazana Piloto
 CONFIG
-subdominio="sapazana-piloto-$(node -e 'process.stdout.write(require("node:crypto").randomBytes(4).toString("hex"))')"
+# Segundo argumento opcional: o subdomínio da aplicação que já existe, para um
+# commit de atualização não trocar o endereço. Sem ele, sorteia um novo.
+subdominio="${2:-sapazana-piloto-$(node -e 'process.stdout.write(require("node:crypto").randomBytes(4).toString("hex"))')}"
+if [[ ! "$subdominio" =~ ^[a-z0-9-]{3,63}$ ]]; then
+  echo "Subdomínio inválido." >&2
+  exit 1
+fi
 printf 'SUBDOMAIN=%s\n' "$subdominio" >>"$area/squarecloud.app"
 cd "$area"
 npm install --package-lock-only --ignore-scripts --offline --no-audit --no-fund

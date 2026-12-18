@@ -1,11 +1,23 @@
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
+import { readFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import WebSocket from "ws";
 
 const [endereco, modo] = process.argv.slice(2);
-const chave = process.env.SAPAZANA_PILOTO;
+// A variável de ambiente vale primeiro; sem ela, o arquivo criado por
+// trocar-segredo-piloto-square.mjs (só o dono lê).
+const lerArquivo = () => {
+  try {
+    return readFileSync(path.join(os.homedir(), ".config", "sapazana", "piloto.key"), "utf8").trim();
+  } catch {
+    return undefined;
+  }
+};
+const chave = process.env.SAPAZANA_PILOTO ?? lerArquivo();
 if (!endereco || !["criar", "conferir", "rede", "carga"].includes(modo) || !/^[0-9a-f]{64}$/.test(chave ?? "")) {
-  console.error("Informe a URL do piloto, o modo criar, conferir, rede ou carga e a variável SAPAZANA_PILOTO.");
+  console.error("Informe a URL do piloto, o modo criar, conferir, rede ou carga e o segredo (variável SAPAZANA_PILOTO ou ~/.config/sapazana/piloto.key).");
   process.exit(1);
 }
 

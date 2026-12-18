@@ -75,7 +75,7 @@ O MVP deve permitir conversar com amigos e compartilhar a tela com áudio sem re
   - [x] **1.5a** [Testar Node.js, Argon2id, migrações, SQLite, persistência e WSS na Square Cloud com dados fictícios](docs/TESTE_1_5A.md).
   - [ ] **1.5b** Testar backup e restauração, autenticação do WebSocket na primeira mensagem, proxy da hospedagem, limites e consumo. [Verificações de publicação](docs/PENDENCIAS.md#publicação-e-sessões-longas).
     - [x] **1.5b.1** [Chave fixa dos tokens, IP real atrás do proxy, backup diário conferido e restauração](docs/TESTE_1_5B.md), testados localmente.
-    - [ ] **1.5b.2** Na Square Cloud: configurar `SAPAZANA_JWT` e `SAPAZANA_PROXIES`, medir carga e restaurar um snapshot.
+    - [ ] **1.5b.2** Na Square Cloud: `SAPAZANA_JWT`, `SAPAZANA_PROXIES` e carga feitos ([resultado](docs/TESTE_1_5B.md)); falta restaurar um snapshot real.
   - [ ] **1.5c** Revisar privacidade e exclusão de conta, publicar com autorização e testar entre duas redes.
 - [ ] **1.6** Adicionar fotos e banners após o chat.
   - [ ] **1.6a** Validar, otimizar e remover metadados no servidor. Testar envio, substituição e exclusão no armazenamento compatível com S3.
