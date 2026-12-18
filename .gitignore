@@ -6,6 +6,9 @@ dist/
 out/
 target/
 
+# Versão web do app, gerada por npm run build:web (-w @sapazana/desktop)
+apps/web/public/app/
+
 # Esquemas gerados automaticamente pelo Tauri
 **/src-tauri/gen/schemas/
 
