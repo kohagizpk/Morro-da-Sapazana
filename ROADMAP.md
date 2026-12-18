@@ -82,6 +82,8 @@ O MVP deve permitir conversar com amigos e compartilhar a tela com áudio sem re
     - [ ] Testar o app contra a Square entre duas redes (build do desktop com `VITE_API_URL`, feito pela Julia).
 - [ ] **1.6** Adicionar fotos e banners após o chat.
   - [ ] **1.6a** Validar, otimizar e remover metadados no servidor. Testar envio, substituição e exclusão no armazenamento compatível com S3.
+    - [x] **1.6a.1** `apps/server/src/imagens.ts` (sharp): só JPEG, PNG e WebP pelos primeiros bytes; até 5 MB e 40 MP; recusa animadas e arquivos corrompidos; gira pelo EXIF, recorta para 512x512 (foto) ou 1500x500 (banner) e grava WebP sem nenhum metadado. Ainda sem rotas nem armazenamento.
+    - [ ] **1.6a.2** Rotas de envio, troca e exclusão com o armazenamento (R2), depois que a conta existir. Antes de publicar, confirmar que a sharp instala na Square Cloud.
   - [ ] **1.6b** Criar prévia e recorte, salvar ou cancelar e verificar o perfil após novo login.
 - [ ] **1.7** Publicar site e aplicativo Web em um projeto Vercel.
   - [ ] **1.7a** Reaproveitar interface e cliente. Testar login Web com cookies de terceiros bloqueados, perfil, chat por WSS direto com a API, interoperabilidade com o Desktop e acesso direto a rotas internas.
