@@ -1,3 +1,4 @@
+/// <reference types="vite/client" />
 // Cliente da API local. Fala só com as rotas de conta (/auth/...), de
 // servidores (/servers), de convites (1.2.4), de canais de texto (1.3.2), de
 // mensagens (1.3.3b) e de amizades (1.4.2) do servidor deste computador.
@@ -57,7 +58,24 @@ export type {
   Usuario,
 };
 
-export const BASE_API = "http://127.0.0.1:3000";
+const API_LOCAL = "http://127.0.0.1:3000";
+
+// Endereço da API publicado (VITE_API_URL na hora do build). Só aceita uma
+// origem https exata; qualquer outro valor mantém a API local.
+export function baseDaApi(configurado: string | undefined): string {
+  try {
+    if (configurado !== undefined) {
+      const url = new URL(configurado);
+      if (url.protocol === "https:" && url.origin === configurado) return configurado;
+    }
+  } catch {
+    // valor inválido: usa a API local
+  }
+  return API_LOCAL;
+}
+
+// O optional chaining existe porque os testes rodam no Node, sem Vite.
+export const BASE_API = baseDaApi(import.meta.env?.VITE_API_URL);
 export const PRAZO_MS = 10_000;
 // Avisos em tempo real (1.3.4b): mesmo endereço, sem nada na URL além do caminho.
 export const URL_TEMPO_REAL = `${BASE_API.replace(/^http/, "ws")}${WS_CAMINHO}`;

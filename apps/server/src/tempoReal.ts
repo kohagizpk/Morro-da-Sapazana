@@ -42,6 +42,8 @@ export interface OpcoesTempoReal {
   comandos: { maximo: number; janelaMs: number };
   conexoesPorConta: number;
   conexoesTotais: number;
+  // Origens exatas aceitas no upgrade (as do app mais as extras da configuração).
+  origens: readonly string[];
 }
 
 export const TEMPO_REAL_PADRAO: OpcoesTempoReal = {
@@ -51,6 +53,7 @@ export const TEMPO_REAL_PADRAO: OpcoesTempoReal = {
   comandos: { maximo: 20, janelaMs: 10_000 },
   conexoesPorConta: 5,
   conexoesTotais: 200,
+  origens: ORIGENS_DO_APP,
 };
 
 export interface AvisoMensagem {
@@ -153,7 +156,7 @@ export async function registrarTempoReal(
       websocket: true,
       onRequest: async (requisicao, resposta) => {
         const origem = requisicao.headers.origin;
-        if (origem === undefined || !(ORIGENS_DO_APP as readonly string[]).includes(origem)) {
+        if (origem === undefined || !opcoes.origens.includes(origem)) {
           return resposta.code(403).send({ erro: "Origem não permitida." });
         }
         if (requisicao.raw.url !== WS_CAMINHO || requisicao.headers["sec-websocket-protocol"] !== undefined) {

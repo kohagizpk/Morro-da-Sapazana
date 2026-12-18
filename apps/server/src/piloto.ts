@@ -17,6 +17,8 @@ try {
   const app = await construirApp({
     caminhoBanco: path.resolve("dados-piloto", "sapazana.sqlite"),
     acessoPiloto: Buffer.from(segredo),
+    // Opcional: origens https da versão Web, separadas por vírgula.
+    origensExtras: (process.env.SAPAZANA_ORIGENS ?? "").split(",").map((o) => o.trim()).filter(Boolean),
   });
   const encerrar = criarEncerramento(app, (codigo) => process.exit(codigo));
   for (const sinal of ["SIGINT", "SIGTERM"] as const) {

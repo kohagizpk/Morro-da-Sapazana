@@ -15,7 +15,7 @@ import { gerarHashFicticio } from "./auth/senha.ts";
 import { registrarJwt, TAMANHO_MINIMO_CHAVE } from "./auth/token.ts";
 import { registrarRotasConvites } from "./convites.ts";
 import { registrarRotasMensagens } from "./mensagens.ts";
-import { registrarCors } from "./cors.ts";
+import { ORIGENS_DO_APP, registrarCors, validarOrigensExtras } from "./cors.ts";
 import { type OpcoesTempoReal, registrarTempoReal, TEMPO_REAL_PADRAO } from "./tempoReal.ts";
 import { abrirBanco } from "./db/banco.ts";
 import { registrarRotasServidores } from "./servidores.ts";
@@ -30,6 +30,8 @@ export interface OpcoesApp {
   // Chave que assina os tokens. Só os testes informam uma. Sem ela, cada
   // instância do servidor sorteia a própria chave ao iniciar.
   chaveJwt?: Uint8Array;
+  // Origens https extras aceitas no CORS e no WebSocket (ex.: a versão Web).
+  origensExtras?: readonly string[];
   // Segredo de acesso exclusivo do piloto. Em desenvolvimento, fica ausente.
   acessoPiloto?: Buffer;
   // Convites criados por conta. Padrão: 20 por hora.
@@ -101,6 +103,7 @@ export async function construirApp(opcoes: OpcoesApp): Promise<FastifyInstance> 
     // Sem logger: o Fastify não registra requisições, corpos nem senhas.
     const app = Fastify({ requestTimeout: PRAZO_REQUISICAO_MS, connectionTimeout: PRAZO_CONEXAO_MS });
 
+    const origens = [...ORIGENS_DO_APP, ...validarOrigensExtras(opcoes.origensExtras ?? [])];
     const acessoPiloto = opcoes.acessoPiloto;
     if (acessoPiloto) {
       app.addHook("onRequest", async (requisicao, resposta) => {
@@ -151,7 +154,7 @@ export async function construirApp(opcoes: OpcoesApp): Promise<FastifyInstance> 
 
     // Antes de tudo: assim até as respostas de erro e de limite (429)
     // levam os cabeçalhos CORS e o app consegue lê-las.
-    await registrarCors(app);
+    await registrarCors(app, origens);
 
     await app.register(rateLimit, {
       global: false, // só nas rotas que pedirem (cadastro, login e convites, cada uma com seu contador)
@@ -161,7 +164,7 @@ export async function construirApp(opcoes: OpcoesApp): Promise<FastifyInstance> 
     await registrarJwt(app, chaveJwt);
 
     // Antes das rotas, como pede o @fastify/websocket.
-    const avisar = await registrarTempoReal(app, conexao.db, { ...TEMPO_REAL_PADRAO, ...opcoes.tempoReal });
+    const avisar = await registrarTempoReal(app, conexao.db, { ...TEMPO_REAL_PADRAO, origens, ...opcoes.tempoReal });
 
     // Gerado uma vez por instância, para o login de nomes inexistentes.
     const hashFicticio = await gerarHashFicticio();

@@ -2,7 +2,7 @@
 // nada é enviado pela rede. Dados fictícios.
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, describe, it } from "node:test";
-import { BASE_API, cadastrarConta, consultarConta, entrarNaConta, lerRetryAfter, type Opcoes } from "../src/api.ts";
+import { BASE_API, baseDaApi, cadastrarConta, consultarConta, entrarNaConta, lerRetryAfter, type Opcoes } from "../src/api.ts";
 import { formatarDataDaConta, inicialDoNome, mensagemDeFalha, mensagemDeFalhaDaSessao } from "../src/mensagens.ts";
 
 const CREDENCIAIS = { username: "Kai_01", password: "  Senha fictícia 🐈 com espaços  " };
@@ -34,6 +34,15 @@ function mudo() {
     })) as unknown as typeof fetch;
   return buscar;
 }
+
+describe("endereço da API configurado no build", () => {
+  it("aceita só uma origem https exata; o resto mantém a API local", () => {
+    assert.equal(baseDaApi("https://api.exemplo.com"), "https://api.exemplo.com");
+    for (const ruim of [undefined, "", "http://api.exemplo.com", "https://api.exemplo.com/", "https://api.exemplo.com/v1", "api.exemplo.com"]) {
+      assert.equal(baseDaApi(ruim), "http://127.0.0.1:3000");
+    }
+  });
+});
 
 describe("cliente da API: o que é enviado", () => {
   it("cadastro: um único POST com JSON {username,password}, sem cookies, cache ou redirecionamento", async () => {

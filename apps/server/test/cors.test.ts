@@ -301,3 +301,33 @@ describe("CORS de GET /auth/me (token no cabeçalho Authorization)", () => {
     assert.equal(previa.body, "");
   });
 });
+
+describe("CORS com origens extras (versão Web)", () => {
+  const WEB = "https://sapazana.vercel.app";
+
+  it("aceita a origem extra e continua recusando as vizinhas", async () => {
+    const temporaria = await criarPastaTemporaria();
+    const app = await construirApp({ caminhoBanco: temporaria.caminhoBanco, chaveJwt: CHAVE_TESTE, origensExtras: [WEB] });
+    try {
+      assert.equal((await preflight(app, "/auth/login", WEB)).headers["access-control-allow-origin"], WEB);
+      for (const outra of ["https://sapazana.vercel.app.exemplo.com", "http://sapazana.vercel.app", "https://outra.vercel.app"]) {
+        assertSemCors(await preflight(app, "/auth/login", outra));
+      }
+      assert.equal((await preflight(app, "/auth/login", "tauri://localhost")).headers["access-control-allow-origin"], "tauri://localhost");
+    } finally {
+      await app.close();
+      await temporaria.remover();
+    }
+  });
+
+  it("recusa iniciar com origem extra inválida", async () => {
+    const temporaria = await criarPastaTemporaria();
+    try {
+      for (const ruim of ["*", "null", "http://exemplo.com", "https://exemplo.com/", "https://exemplo.com/app", "exemplo.com"]) {
+        await assert.rejects(construirApp({ caminhoBanco: temporaria.caminhoBanco, chaveJwt: CHAVE_TESTE, origensExtras: [ruim] }), /Origem extra inválida/);
+      }
+    } finally {
+      await temporaria.remover();
+    }
+  });
+});

@@ -10,10 +10,27 @@ export const ORIGENS_DO_APP = [
   "http://tauri.localhost", // app compilado no Windows (WebView2)
 ] as const;
 
-export async function registrarCors(app: FastifyInstance): Promise<void> {
+// Origens extras (a versão Web publicada) vêm da configuração do servidor.
+// Cada uma precisa ser uma origem https exata (sem caminho, curinga ou "null").
+// Uma entrada inválida impede o servidor de iniciar.
+export function validarOrigensExtras(lista: readonly string[]): string[] {
+  return lista.map((texto) => {
+    let origem: string | null = null;
+    try {
+      const url = new URL(texto);
+      if (url.protocol === "https:" && url.origin === texto) origem = texto;
+    } catch {
+      // cai no erro abaixo
+    }
+    if (origem === null) throw new Error(`Origem extra inválida: ${JSON.stringify(texto)}. Use https://dominio[:porta].`);
+    return origem;
+  });
+}
+
+export async function registrarCors(app: FastifyInstance, origens: readonly string[] = ORIGENS_DO_APP): Promise<void> {
   await app.register(cors, {
     // Lista de textos: o plugin compara com === (nada de expressão regular).
-    origin: [...ORIGENS_DO_APP],
+    origin: [...origens],
     // POST com JSON (cadastro e login), GET com o token no cabeçalho
     // Authorization (GET /auth/me e /auth/me/profile) e PATCH do perfil. O
     // preflight (OPTIONS) é respondido pelo plugin numa rota própria, que não
