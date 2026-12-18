@@ -16,7 +16,7 @@
 //   confirmado. Protocolo, quadro inválido, 4008, 4029 e 4030 não religam sozinhos.
 // - A "geração" muda a cada conexão e desligamento: eventos, fechamentos e
 //   temporizadores de uma conexão antiga são ignorados.
-import { type Presenca, type EventoWs, FORMATO_UUID, WS_FECHAMENTO, WS_PRAZO_AUTENTICACAO_MS } from "@sapazana/shared";
+import { type Presenca, type EventoWs, type ComandoWs, FORMATO_UUID, lerDescricaoSessao, WS_FECHAMENTO, WS_PRAZO_AUTENTICACAO_MS } from "@sapazana/shared";
 import type { Relogio } from "./sessao";
 
 // O pedaço do WebSocket do navegador que usamos (substituível nos testes).
@@ -46,6 +46,9 @@ export interface PortaTempoReal {
   sincronizarCanais?(serverId?: string): void;
   sincronizarConvites?(serverId?: string): void;
   semAcesso(alvo: Alvo): void;
+  // 2.1: eventos de chamada. reconectou: uma conexão nova foi autenticada; o
+  // servidor já tirou esta janela de qualquer chamada da conexão anterior.
+  chamada?(evento: EventoChamada | { type: "reconectou" }): void;
   // A conexão não está disponível (falhou, travou ou foi desligada).
   indisponivel(): void;
   // 4001 ou 4003 da conexão atual.
@@ -82,8 +85,13 @@ export function esperaReconexao(tentativa: number, aleatorio: number): number {
   return Math.round(base * (0.9 + 0.2 * Math.min(Math.max(aleatorio, 0), 1)));
 }
 
-// Os eventos do servidor têm menos de 200 bytes.
-const EVENTO_MAXIMO_BYTES = 512;
+// Os avisos têm menos de 200 bytes; o repasse de uma chamada (2.1) leva a
+// descrição de conexão, de até SDP_MAXIMO_CARACTERES, com as quebras escapadas.
+const EVENTO_MAXIMO_BYTES = 24 * 1024;
+
+// 2.1: eventos que vão para o motor da chamada.
+export type EventoChamada = Extract<EventoWs, { type: "calls.state" | "call.joined" | "call.error" | "call.left" | "call.signal" }>;
+const ids = (valor: unknown): valor is string[] => Array.isArray(valor) && valor.every(uuid);
 
 const DESLIGADO: EstadoTempoReal = { fase: "desligado" };
 
@@ -133,6 +141,34 @@ export function lerEventoWs(dados: unknown): EventoWs | null {
             messageId: o.messageId,
           }
         : null;
+    case "calls.state": {
+      if (!exatas(o, ["type", "serverId", "calls"]) || !uuid(o.serverId) || !Array.isArray(o.calls)) return null;
+      const calls = o.calls.map((c: unknown) => {
+        const chamada = c as Record<string, unknown>;
+        return typeof c === "object" && c !== null && exatas(chamada, ["channelId", "participants"]) && uuid(chamada.channelId) && ids(chamada.participants)
+          ? { channelId: chamada.channelId, participants: chamada.participants }
+          : null;
+      });
+      return calls.every((c) => c !== null) ? { type: o.type, serverId: o.serverId, calls } : null;
+    }
+    case "call.joined":
+      return exatas(o, ["type", "serverId", "channelId", "participants"]) && alvo && ids(o.participants)
+        ? { type: o.type, serverId: o.serverId as string, channelId: o.channelId as string, participants: o.participants }
+        : null;
+    case "call.error":
+      return exatas(o, ["type", "serverId", "channelId", "error"]) && alvo && (o.error === "not-found" || o.error === "full")
+        ? { type: o.type, serverId: o.serverId as string, channelId: o.channelId as string, error: o.error }
+        : null;
+    case "call.left":
+      return exatas(o, ["type", "reason"]) && (o.reason === "requested" || o.reason === "elsewhere" || o.reason === "removed")
+        ? { type: o.type, reason: o.reason }
+        : null;
+    case "call.signal": {
+      const description = lerDescricaoSessao(o.description);
+      return exatas(o, ["type", "from", "description"]) && uuid(o.from) && description
+        ? { type: o.type, from: o.from, description }
+        : null;
+    }
     default:
       return null;
   }
@@ -187,6 +223,18 @@ export class ClienteTempoReal {
   // reconectar; numa conexão nova, o auth normal já usa o token novo.
   renovar(token: string): void {
     if (this.#autenticado && this.#socket !== null) this.#socket.send(JSON.stringify({ type: "auth.renew", token }));
+  }
+
+  // 2.1: comando de chamada. false: sem conexão autenticada ou sem folga no
+  // limite de comandos agora; nada foi enviado.
+  enviarChamada(comando: Extract<ComandoWs, { type: "calls.get" | "call.join" | "call.leave" | "call.signal" }>): boolean {
+    const agora = this.#porta.relogio.agora();
+    this.#enviados = this.#enviados.filter((t) => agora - t < JANELA_COMANDOS_MS);
+    // Deixa 2 de folga para a inscrição do canal aberto.
+    if (!this.#autenticado || this.#socket === null || this.#enviados.length >= LIMITE_COMANDOS - 2) return false;
+    this.#registrarEnvio();
+    this.#socket.send(JSON.stringify(comando));
+    return true;
   }
 
   // Botão "Reconectar": cancela a espera e tenta agora. Com uma tentativa já
@@ -314,10 +362,18 @@ export class ClienteTempoReal {
       this.#porta.sincronizarServidores?.();
       this.#porta.sincronizarCanais?.();
       this.#porta.sincronizarConvites?.();
+      this.#porta.chamada?.({ type: "reconectou" });
       this.#bombear();
       return;
     }
     switch (evento.type) {
+      case "calls.state":
+      case "call.joined":
+      case "call.error":
+      case "call.left":
+      case "call.signal":
+        this.#porta.chamada?.(evento);
+        return;
       case "servers.changed":
         this.#porta.sincronizarServidores?.();
         return;

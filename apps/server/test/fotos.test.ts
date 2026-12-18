@@ -6,7 +6,7 @@ import sharp from "sharp";
 import { construirApp } from "../src/app.ts";
 import { LIMITE_CORPO_FOTO } from "../src/fotos.ts";
 import { LIMITE_BYTES_IMAGEM } from "../src/imagens.ts";
-import { cadastrar, CHAVE_TESTE, criarPastaTemporaria, entrar, SENHA_FICTICIA, type PastaTemporaria } from "./ajudantes.ts";
+import { cadastrar, CHAVE_TESTE, criarPastaTemporaria, criarServidor, entrar, SENHA_FICTICIA, type PastaTemporaria } from "./ajudantes.ts";
 
 const LIMITE_FOLGADO = { maximo: 1000, janelaMs: 60_000 };
 
@@ -118,5 +118,35 @@ describe("1.6a.2 · fotos de perfil e banner", () => {
     } finally {
       banco.close();
     }
+  });
+
+  it("1.6c: só o dono troca e tira o ícone do servidor; qualquer um vê; outro recebe 404", async () => {
+    const ana = await conta("sapo_dona");
+    const bia = await conta("sapo_outra");
+    const criado = await criarServidor(app, ana.auth, { name: "Morro" });
+    const { id } = (criado.json() as { server: { id: string } }).server;
+    const icone = (auth: string | undefined, metodo: "PUT" | "DELETE", corpo?: Buffer) =>
+      app.inject({
+        method: metodo,
+        url: `/servers/${id}/icon`,
+        headers: { ...(corpo ? { "content-type": "image/jpeg" } : {}), ...(auth ? { authorization: auth } : {}) },
+        ...(corpo ? { payload: corpo } : {}),
+      });
+
+    const imagem = await jpeg(1000, 400);
+    assert.equal((await icone(undefined, "PUT", imagem)).statusCode, 401);
+    assert.equal((await icone(bia.auth, "PUT", imagem)).statusCode, 404);
+    assert.equal((await icone(bia.auth, "DELETE")).statusCode, 404);
+    assert.equal((await icone(ana.auth, "PUT", Buffer.from("texto"))).statusCode, 400);
+    assert.equal((await icone(ana.auth, "PUT", imagem)).statusCode, 200);
+
+    const foto = await app.inject({ method: "GET", url: `/servers/${id}/icon` });
+    assert.equal(foto.statusCode, 200);
+    const meta = await sharp(foto.rawPayload).metadata();
+    assert.deepEqual([meta.format, meta.width, meta.height], ["webp", 512, 512]);
+
+    assert.equal((await icone(ana.auth, "DELETE")).statusCode, 204);
+    assert.equal((await app.inject({ method: "GET", url: `/servers/${id}/icon` })).statusCode, 404);
+    assert.equal((await app.inject({ method: "GET", url: "/servers/nao-e-uuid/icon" })).statusCode, 404);
   });
 });

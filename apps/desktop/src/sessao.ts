@@ -56,6 +56,7 @@ import type {
 import { GerenciadorAmizades } from "./amizades.ts";
 import { GerenciadorConversa } from "./conversa.ts";
 import { ClienteTempoReal, type EstadoTempoReal, type SocketTempoReal } from "./tempoReal.ts";
+import { Chamada } from "./chamada.ts";
 
 // Falhas que não dizem nada sobre o token: dá para tentar de novo.
 export type FalhaTemporaria = "sem-conexao" | "tempo-esgotado" | "erro-servidor";
@@ -373,6 +374,8 @@ export class GerenciadorSessao {
   readonly #tempoReal: ClienteTempoReal | null;
   // Amigos e solicitações (1.4.2). Também não guarda o token.
   readonly amizades: GerenciadorAmizades;
+  // Chamada de voz (2.1), pelo mesmo /ws. null sem tempo real (testes).
+  readonly chamada: Chamada | null;
 
   constructor(opcoes: OpcoesSessao) {
     this.#consultar = opcoes.consultar;
@@ -500,6 +503,23 @@ export class GerenciadorSessao {
               if (this.#podeRenovar() && this.#relogio.agora() - this.#ultimaRenovacao > 30_000) this.#renovar();
               else this.#encerrar("recusada");
             },
+            chamada: (evento) => this.chamada?.receber(evento),
+            avisar: () => this.#avisar(),
+          });
+    const tempoReal = this.#tempoReal;
+    this.chamada =
+      tempoReal === null
+        ? null
+        : new Chamada({
+            enviar: (comando) => tempoReal.enviarChamada(comando),
+            criarConexao: (config) => new RTCPeerConnection(config),
+            microfone: () =>
+              navigator.mediaDevices.getUserMedia({
+                audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+                video: false,
+              }),
+            agendar: (acao, ms) => this.#relogio.agendar(acao, ms),
+            cancelar: (id) => this.#relogio.cancelar(id),
             avisar: () => this.#avisar(),
           });
   }
@@ -1252,6 +1272,8 @@ export class GerenciadorSessao {
     // desta janela: outra aba pode ter acabado de entrar com um novo.
     const guardado = this.#cofre.ler();
     if (motivo === "saiu" || motivo === "excluida" || guardado === this.#codigo) this.#cofre.gravar(null);
+    // Solta o microfone e as conexões antes de fechar o /ws.
+    this.chamada?.sair();
     if (this.#renovacao !== null) {
       this.#renovacao.descartar = true;
       this.#renovacao.controlador.abort();

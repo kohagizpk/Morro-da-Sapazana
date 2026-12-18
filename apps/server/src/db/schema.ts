@@ -76,6 +76,16 @@ export const servers = sqliteTable(
   (tabela) => [index("servers_owner_id_idx").on(tabela.ownerId)],
 );
 
+// Ícone do servidor (1.6c). Mesmas regras das fotos de perfil (user_images).
+// Só o dono troca; apagar o servidor apaga o ícone.
+export const serverImages = sqliteTable("server_images", {
+  serverId: text("server_id")
+    .primaryKey()
+    .references(() => servers.id, { onDelete: "cascade" }),
+  data: blob("data", { mode: "buffer" }).notNull(),
+  version: text("version").notNull(),
+});
+
 // Quem participa de cada servidor. O par servidor/conta é a chave primária,
 // então a mesma conta não entra duas vezes no mesmo servidor.
 export const serverMembers = sqliteTable(

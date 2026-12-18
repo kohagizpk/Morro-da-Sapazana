@@ -289,8 +289,27 @@ export interface Amizade {
 // anterior, mesmo se a nova falhar. Nada de chat pelo socket.
 
 export const WS_CAMINHO = "/ws";
-// Maior quadro aceito do cliente. Um JWT tem cerca de 300 bytes.
-export const WS_QUADRO_MAXIMO_BYTES = 2048;
+// Maior quadro aceito do cliente. Um JWT tem cerca de 300 bytes; a descrição
+// de conexão de uma chamada (2.1), com todos os candidatos, fica abaixo de 8 KB.
+export const WS_QUADRO_MAXIMO_BYTES = 12 * 1024;
+export const SDP_MAXIMO_CARACTERES = 10_000;
+// Chamada em malha: cada pessoa manda o áudio para todas as outras.
+export const CHAMADA_MAXIMO_PARTICIPANTES = 8;
+
+// 2.1 · Chamadas de voz. O áudio vai direto entre as pessoas (WebRTC); o
+// servidor só diz quem está em cada chamada e repassa a descrição de conexão.
+// Fluxo: "call.join" → "call.joined" com quem já estava → quem entrou manda
+// "call.signal" (offer) para cada um → cada um responde (answer). Quem já
+// estava nunca oferece primeiro, então não há ofertas cruzadas.
+export interface DescricaoSessao {
+  type: "offer" | "answer";
+  sdp: string;
+}
+export interface EstadoChamada {
+  channelId: string;
+  // Ids das contas na chamada, na ordem de entrada.
+  participants: string[];
+}
 export const WS_PRAZO_AUTENTICACAO_MS = 5_000;
 export const WS_INTERVALO_PING_MS = 25_000;
 
@@ -302,7 +321,12 @@ export type ComandoWs =
   // inválido: fecha com AUTENTICACAO_RECUSADA.
   | { type: "auth.renew"; token: string }
   | { type: "subscribe"; serverId: string; channelId: string }
-  | { type: "unsubscribe" };
+  | { type: "unsubscribe" }
+  // 2.1: chamadas. Uma por conta: entrar noutra janela tira a anterior.
+  | { type: "calls.get"; serverId: string }
+  | { type: "call.join"; serverId: string; channelId: string }
+  | { type: "call.leave" }
+  | { type: "call.signal"; to: string; description: DescricaoSessao };
 
 export type EventoWs =
   // Apenas invalida as listas privadas. Dados vêm dos GET autenticados.
@@ -324,7 +348,16 @@ export type EventoWs =
   // A conta perdeu o acesso ao canal inscrito: nada mais será enviado dele.
   | { type: "subscription.ended"; serverId: string; channelId: string }
   // Só o identificador: leia o conteúdo pelo GET .../messages.
-  | { type: "message.created"; serverId: string; channelId: string; messageId: string };
+  | { type: "message.created"; serverId: string; channelId: string; messageId: string }
+  // 2.1: quem está em cada chamada do servidor. Vai a todos os membros a cada
+  // mudança e em resposta a "calls.get". Só chamadas com alguém dentro.
+  | { type: "calls.state"; serverId: string; calls: EstadoChamada[] }
+  // participants: quem já estava, sem a própria conta. Ofereça a cada um.
+  | { type: "call.joined"; serverId: string; channelId: string; participants: string[] }
+  | { type: "call.error"; serverId: string; channelId: string; error: "not-found" | "full" }
+  // requested: pediu para sair. elsewhere: entrou por outra janela. removed: perdeu o acesso.
+  | { type: "call.left"; reason: "requested" | "elsewhere" | "removed" }
+  | { type: "call.signal"; from: string; description: DescricaoSessao };
 
 // Códigos de fechamento. 1xxx são do protocolo; 4xxx são deste app.
 export const WS_FECHAMENTO = {
@@ -383,7 +416,31 @@ export function lerComandoWs(texto: string): ComandoWs | null {
     }
     case "unsubscribe":
       return SO_CHAVES(objeto, ["type"]) ? { type: "unsubscribe" } : null;
+    case "calls.get":
+      return SO_CHAVES(objeto, ["type", "serverId"]) && ehUuid(objeto.serverId) ? { type: "calls.get", serverId: objeto.serverId } : null;
+    case "call.join":
+      return SO_CHAVES(objeto, ["type", "serverId", "channelId"]) && ehUuid(objeto.serverId) && ehUuid(objeto.channelId)
+        ? { type: "call.join", serverId: objeto.serverId, channelId: objeto.channelId }
+        : null;
+    case "call.leave":
+      return SO_CHAVES(objeto, ["type"]) ? { type: "call.leave" } : null;
+    case "call.signal": {
+      if (!SO_CHAVES(objeto, ["type", "to", "description"]) || !ehUuid(objeto.to)) return null;
+      const description = lerDescricaoSessao(objeto.description);
+      return description ? { type: "call.signal", to: objeto.to, description } : null;
+    }
     default:
       return null;
   }
+}
+
+const ehUuid = (valor: unknown): valor is string => typeof valor === "string" && FORMATO_UUID.test(valor);
+
+// Só type e sdp, em texto. O conteúdo do SDP é conferido pelo navegador de quem recebe.
+export function lerDescricaoSessao(valor: unknown): DescricaoSessao | null {
+  if (typeof valor !== "object" || valor === null || Array.isArray(valor)) return null;
+  const objeto = valor as Record<string, unknown>;
+  if (!SO_CHAVES(objeto, ["type", "sdp"]) || (objeto.type !== "offer" && objeto.type !== "answer")) return null;
+  if (typeof objeto.sdp !== "string" || objeto.sdp.length === 0 || objeto.sdp.length > SDP_MAXIMO_CARACTERES) return null;
+  return { type: objeto.type, sdp: objeto.sdp };
 }

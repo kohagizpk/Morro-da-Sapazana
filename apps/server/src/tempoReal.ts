@@ -18,6 +18,9 @@
 // durante desconexões: o cliente relê o histórico ao reconectar.
 import websocket from "@fastify/websocket";
 import {
+  CHAMADA_MAXIMO_PARTICIPANTES,
+  type DescricaoSessao,
+  type EstadoChamada,
   type EventoWs,
   type Presenca,
   lerComandoWs,
@@ -69,6 +72,8 @@ interface Conexao {
   // Fim do prazo do token, em ms.
   expiraEm: number;
   inscricao: { serverId: string; channelId: string } | null;
+  // 2.1: a chamada em que esta janela está (no máximo uma por conta).
+  chamada: { serverId: string; channelId: string } | null;
   // Comandos e entregas em ordem.
   fila: Promise<void>;
   comandos: number[];
@@ -87,6 +92,8 @@ export async function registrarTempoReal(
 ) {
   const conexoes = new Set<Conexao>();
   const porCanal = new Map<string, Set<Conexao>>();
+  // 2.1: chave do canal → janelas na chamada, na ordem de entrada (Set preserva).
+  const porChamada = new Map<string, Set<Conexao>>();
 
   await app.register(websocket, {
     options: { maxPayload: WS_QUADRO_MAXIMO_BYTES },
@@ -126,6 +133,11 @@ export async function registrarTempoReal(
           if (atual && !(await participa(conta, atual.serverId, atual.channelId)) && conexao.inscricao === atual) {
             desinscrever(conexao);
             enviar(conexao, { type: "subscription.ended", ...atual });
+          }
+          const chamada = conexao.chamada;
+          if (chamada && !(await participa(conta, chamada.serverId, chamada.channelId)) && conexao.chamada === chamada) {
+            sairDaChamada(conexao);
+            enviar(conexao, { type: "call.left", reason: "removed" });
           }
         });
       }
@@ -174,6 +186,7 @@ export async function registrarTempoReal(
         presenca: "online",
         expiraEm: 0,
         inscricao: null,
+        chamada: null,
         fila: Promise.resolve(),
         comandos: [],
         vivo: true,
@@ -225,6 +238,33 @@ export async function registrarTempoReal(
             conexao.presenca = comando.status;
             informarMudanca(id, antes);
           });
+          return;
+        }
+        if (comando.type === "calls.get") {
+          enfileirar(conexao, async () => {
+            const conta = conexao.conta as string;
+            if (await membro(conta, comando.serverId)) {
+              enviar(conexao, { type: "calls.state", serverId: comando.serverId, calls: chamadasDo(comando.serverId) });
+            } else {
+              // Mesma resposta de um servidor sem chamadas: não revela se o id existe.
+              enviar(conexao, { type: "calls.state", serverId: comando.serverId, calls: [] });
+            }
+          });
+          return;
+        }
+        if (comando.type === "call.join") {
+          enfileirar(conexao, () => entrarNaChamada(conexao, comando.serverId, comando.channelId));
+          return;
+        }
+        if (comando.type === "call.leave") {
+          enfileirar(conexao, async () => {
+            sairDaChamada(conexao);
+            enviar(conexao, { type: "call.left", reason: "requested" });
+          });
+          return;
+        }
+        if (comando.type === "call.signal") {
+          enfileirar(conexao, async () => repassarSinal(conexao, comando.to, comando.description));
           return;
         }
         // Cancela já a entrega antiga. A fila também remove inscrições ainda pendentes.
@@ -301,6 +341,92 @@ export async function registrarTempoReal(
     });
   }
 
+  async function membro(conta: string, serverId: string): Promise<boolean> {
+    const [ok] = (await db.get(sql`SELECT EXISTS (
+      SELECT 1 FROM server_members WHERE server_id = ${serverId} AND user_id = ${conta})`)) as [number];
+    return ok === 1;
+  }
+
+  function chamadasDo(serverId: string): EstadoChamada[] {
+    const prefixo = `${serverId}/`;
+    const lista: EstadoChamada[] = [];
+    for (const [id, janelas] of porChamada) {
+      if (!id.startsWith(prefixo)) continue;
+      lista.push({ channelId: id.slice(prefixo.length), participants: [...janelas].map((c) => c.conta as string) });
+    }
+    return lista;
+  }
+
+  function avisarChamadas(serverId: string): void {
+    // Calculado na hora da entrega, para nunca mandar um estado velho depois de um novo.
+    if (conexoes.size === 0) return;
+    void db.all(sql`SELECT user_id FROM server_members WHERE server_id = ${serverId}`)
+      .then((linhas) => {
+        const destino = new Set((linhas as [string][]).map(([id]) => id));
+        for (const conexao of conexoes) {
+          if (conexao.conta && destino.has(conexao.conta)) {
+            enfileirar(conexao, async () => enviar(conexao, { type: "calls.state", serverId, calls: chamadasDo(serverId) }));
+          }
+        }
+      })
+      .catch(() => console.error("Falha ao avisar as chamadas."));
+  }
+
+  async function entrarNaChamada(conexao: Conexao, serverId: string, channelId: string): Promise<void> {
+    const conta = conexao.conta as string;
+    const atual = conexao.chamada;
+    if (atual?.serverId === serverId && atual.channelId === channelId) return;
+    const permitido = await participa(conta, serverId, channelId);
+    if (conexao.fechada) return;
+    if (!permitido) {
+      enviar(conexao, { type: "call.error", serverId, channelId, error: "not-found" });
+      return;
+    }
+    const id = chave(serverId, channelId);
+    const janelas = porChamada.get(id) ?? new Set<Conexao>();
+    const outras = [...janelas].filter((c) => c.conta !== conta);
+    if (outras.length >= CHAMADA_MAXIMO_PARTICIPANTES) {
+      enviar(conexao, { type: "call.error", serverId, channelId, error: "full" });
+      return;
+    }
+    // Uma chamada por conta: a outra janela (ou esta, noutro canal) sai.
+    sairDaChamada(conexao);
+    for (const outra of conexoes) {
+      if (outra !== conexao && outra.conta === conta && outra.chamada) {
+        sairDaChamada(outra);
+        enfileirar(outra, async () => enviar(outra, { type: "call.left", reason: "elsewhere" }));
+      }
+    }
+    janelas.add(conexao);
+    porChamada.set(id, janelas);
+    conexao.chamada = { serverId, channelId };
+    enviar(conexao, { type: "call.joined", serverId, channelId, participants: outras.map((c) => c.conta as string) });
+    avisarChamadas(serverId);
+  }
+
+  function sairDaChamada(conexao: Conexao): void {
+    const atual = conexao.chamada;
+    if (atual === null) return;
+    const id = chave(atual.serverId, atual.channelId);
+    const janelas = porChamada.get(id);
+    janelas?.delete(conexao);
+    if (janelas?.size === 0) porChamada.delete(id);
+    conexao.chamada = null;
+    avisarChamadas(atual.serverId);
+  }
+
+  // Só entre duas janelas na MESMA chamada. Destino fora dela: descarta em
+  // silêncio (pode ter acabado de sair).
+  function repassarSinal(conexao: Conexao, para: string, description: DescricaoSessao): void {
+    const atual = conexao.chamada;
+    if (atual === null) return;
+    for (const alvo of porChamada.get(chave(atual.serverId, atual.channelId)) ?? []) {
+      if (alvo.conta === para && alvo !== conexao) {
+        enfileirar(alvo, async () => enviar(alvo, { type: "call.signal", from: conexao.conta as string, description }));
+      }
+    }
+  }
+
   function desinscrever(conexao: Conexao): void {
     const atual = conexao.inscricao;
     if (atual === null) return;
@@ -365,6 +491,7 @@ export async function registrarTempoReal(
     const antes = conexao.conta ? presenca(conexao.conta) : undefined;
     conexao.fechada = true;
     desinscrever(conexao);
+    sairDaChamada(conexao);
     conexoes.delete(conexao);
     if (conexao.conta) informarMudanca(conexao.conta, antes);
     if (conexao.temporizador !== null) clearTimeout(conexao.temporizador);

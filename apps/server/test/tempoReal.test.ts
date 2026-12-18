@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import type { AddressInfo } from "node:net";
 import { DatabaseSync } from "node:sqlite";
 import { describe, it, mock } from "node:test";
-import { WS_FECHAMENTO } from "@sapazana/shared";
+import { CHAMADA_MAXIMO_PARTICIPANTES, WS_FECHAMENTO, WS_QUADRO_MAXIMO_BYTES } from "@sapazana/shared";
 import type { FastifyInstance } from "fastify";
 import { construirApp } from "../src/app.ts";
 import { emitirToken } from "../src/auth/token.ts";
@@ -221,7 +221,7 @@ describe("tempo real: entrada na conexão", () => {
           [{ type: "auth", token: ana.token, extra: 1 }, WS_FECHAMENTO.PROTOCOLO],
           [`{"type":"auth","token":`, WS_FECHAMENTO.PROTOCOLO],
           [{ type: "message", text: "oi" }, WS_FECHAMENTO.PROTOCOLO],
-          [`{"type":"auth","token":"${"a".repeat(3000)}"}`, WS_FECHAMENTO.GRANDE_DEMAIS],
+          [`{"type":"auth","token":"${"a".repeat(WS_QUADRO_MAXIMO_BYTES + 100)}"}`, WS_FECHAMENTO.GRANDE_DEMAIS],
         ];
         for (const [comando, codigo] of casos) {
           const c = a.cliente();
@@ -652,5 +652,123 @@ describe("tempo real: falhas e encerramento", () => {
       await app.close();
       await pasta.remover();
     }
+  });
+});
+
+describe("2.1 · chamadas de voz", () => {
+  const oferta = { type: "offer", sdp: "v=0 oferta" };
+  const resposta = { type: "answer", sdp: "v=0 resposta" };
+  // Pula os calls.state que chegam a todos os membros a cada mudança.
+  async function ate(c: Cliente, ...tipos: string[]): Promise<Record<string, unknown>> {
+    for (let i = 0; i < 20; i += 1) {
+      const evento = await c.proximo();
+      if (tipos.includes(evento.type as string)) return evento;
+    }
+    throw new Error(`nenhum ${tipos.join(" ou ")}`);
+  }
+
+  it("entrar, ver quem está, repassar a conexão só dentro da chamada e sair", async () => {
+    await comServidor({}, async (a) => {
+      const { ana, bia, caio, S, geral } = await comunidade(a);
+      const [A, B, C] = [a.cliente(), a.cliente(), a.cliente()];
+      await A.autenticar(ana.token);
+      await B.autenticar(bia.token);
+      await C.autenticar(caio.token);
+
+      // Caio é de fora: não vê nem entra.
+      C.enviar({ type: "calls.get", serverId: S });
+      assert.deepEqual(await C.proximo(), { type: "calls.state", serverId: S, calls: [] });
+      C.enviar({ type: "call.join", serverId: S, channelId: geral });
+      assert.deepEqual(await C.proximo(), { type: "call.error", serverId: S, channelId: geral, error: "not-found" });
+
+      A.enviar({ type: "call.join", serverId: S, channelId: geral });
+      assert.deepEqual(await A.proximo(), { type: "call.joined", serverId: S, channelId: geral, participants: [] });
+      const soAna = { type: "calls.state", serverId: S, calls: [{ channelId: geral, participants: [ana.id] }] };
+      assert.deepEqual(await A.proximo(), soAna);
+      assert.deepEqual(await B.proximo(), soAna);
+
+      B.enviar({ type: "call.join", serverId: S, channelId: geral });
+      assert.deepEqual(await B.proximo(), { type: "call.joined", serverId: S, channelId: geral, participants: [ana.id] });
+      const anaEBia = { type: "calls.state", serverId: S, calls: [{ channelId: geral, participants: [ana.id, bia.id] }] };
+      assert.deepEqual(await B.proximo(), anaEBia);
+      assert.deepEqual(await A.proximo(), anaEBia);
+
+      // Quem entrou oferece; quem estava responde.
+      B.enviar({ type: "call.signal", to: ana.id, description: oferta });
+      assert.deepEqual(await A.proximo(), { type: "call.signal", from: bia.id, description: oferta });
+      A.enviar({ type: "call.signal", to: bia.id, description: resposta });
+      assert.deepEqual(await B.proximo(), { type: "call.signal", from: ana.id, description: resposta });
+
+      // Fora da chamada, o sinal some; para alguém fora dela também.
+      C.enviar({ type: "call.signal", to: ana.id, description: oferta });
+      A.enviar({ type: "call.signal", to: caio.id, description: oferta });
+      // Formato errado fecha a conexão, como qualquer comando inválido.
+      const D = a.cliente();
+      await D.autenticar(caio.token);
+      D.enviar({ type: "call.signal", to: ana.id, description: { type: "pranswer", sdp: "x" } });
+      assert.equal((await D.fechou()).code, WS_FECHAMENTO.PROTOCOLO);
+      await A.nada();
+      await C.nada();
+
+      B.enviar({ type: "call.leave" });
+      assert.deepEqual(await B.proximo(), { type: "call.left", reason: "requested" });
+      assert.deepEqual(await B.proximo(), soAna);
+      assert.deepEqual(await A.proximo(), soAna);
+
+      // Fechar a janela tira da chamada.
+      A.sair();
+      assert.deepEqual(await B.proximo(), { type: "calls.state", serverId: S, calls: [] });
+    });
+  });
+
+  it("uma chamada por conta: a outra janela sai; o batimento tira quem perdeu o acesso", async () => {
+    await comServidor({ intervaloPingMs: 150 }, async (a) => {
+      const { ana, bia, S, geral, outro } = await comunidade(a);
+      const [A1, A2, B] = [a.cliente(), a.cliente(), a.cliente()];
+      await A1.autenticar(ana.token);
+      await A2.autenticar(ana.token);
+      await B.autenticar(bia.token);
+
+      A1.enviar({ type: "call.join", serverId: S, channelId: geral });
+      await ate(A1, "call.joined");
+      A2.enviar({ type: "call.join", serverId: S, channelId: outro });
+      await ate(A2, "call.joined");
+      assert.equal((await ate(A1, "call.left")).reason, "elsewhere");
+
+      B.enviar({ type: "call.join", serverId: S, channelId: outro });
+      assert.deepEqual((await ate(B, "call.joined")).participants, [ana.id]);
+
+      const banco = new DatabaseSync(a.caminhoBanco);
+      try {
+        banco.prepare("DELETE FROM server_members WHERE user_id = ?").run(bia.id);
+      } finally {
+        banco.close();
+      }
+      assert.equal((await ate(B, "call.left")).reason, "removed");
+    });
+  });
+
+  it("chamada cheia recusa a nona pessoa", async () => {
+    await comServidor({ conexoesTotais: 50 }, async (a) => {
+      const { ana, S, geral } = await comunidade(a);
+      const banco = new DatabaseSync(a.caminhoBanco);
+      const contas = [ana];
+      try {
+        for (let i = 0; i < CHAMADA_MAXIMO_PARTICIPANTES; i += 1) {
+          const conta = await a.conta(`cheia_${i}`);
+          banco.prepare("INSERT INTO server_members (server_id, user_id) VALUES (?, ?)").run(S, conta.id);
+          contas.push(conta);
+        }
+      } finally {
+        banco.close();
+      }
+      for (const [i, conta] of contas.entries()) {
+        const c = a.cliente();
+        await c.autenticar(conta.token);
+        c.enviar({ type: "call.join", serverId: S, channelId: geral });
+        const evento = await ate(c, "call.joined", "call.error");
+        assert.equal(evento.type, i < CHAMADA_MAXIMO_PARTICIPANTES ? "call.joined" : "call.error", `pessoa ${i + 1}`);
+      }
+    });
   });
 });
