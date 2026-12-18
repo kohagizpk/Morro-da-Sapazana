@@ -50,7 +50,7 @@ function Dados({ usuario, perfil, servidores, aoExcluir }: Conta) {
     </details>
     {confirmar ? <section>
       <h3>Excluir minha conta</h3>
-      <p>Esta ação é permanente. Apaga seu perfil, as mensagens que você enviou em qualquer servidor, suas conversas privadas inteiras para os dois participantes, seus vínculos e seus servidores sem outros membros, incluindo canais, convites e o histórico desses canais. Se você for dono de algum servidor com outros membros, nada será apagado. Fale com Julia para resolver a propriedade.</p>
+      <p>Esta ação é permanente. Apaga seu perfil, as mensagens que você enviou em qualquer servidor, suas conversas privadas inteiras para os dois participantes, seus vínculos e seus servidores sem outros membros, incluindo canais, convites e o histórico desses canais. Servidores seus com outros membros continuam existindo e passam para o membro que entrou primeiro.</p>
       <label>Senha atual<input ref={senha} disabled={enviando} type="password" autoComplete="current-password" /></label>
       <label>Digite EXCLUIR<input ref={texto} disabled={enviando} autoComplete="off" /></label>
       <p role="alert">{erro}</p>

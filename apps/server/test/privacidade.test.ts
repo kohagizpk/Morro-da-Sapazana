@@ -41,28 +41,45 @@ test("exclusão exige sessão, corpo exato, confirmação e senha, limita tentat
   assert.equal((await consultarConta(app, dona)).statusCode, 200);
 });
 
-test("exclusão de dono preserva tudo se houver membros, mesmo em outro servidor", async t => {
+test("exclusão de dono passa a comunidade ao membro mais antigo e apaga as que só tinham a dona", async t => {
   const { app, banco, apagar, dona, outra, servidor } = await preparar(t);
+  const terceira = `Bearer ${(await (async () => {
+    const corpo = { username: "terceira", password: SENHA_FICTICIA };
+    await cadastrar(app, corpo);
+    return (await entrar(app, corpo)).json().accessToken;
+  })())}`;
   await criarServidor(app, dona, { name: "Só meu" });
-  banco.prepare("INSERT INTO server_members SELECT ?, id FROM users WHERE username = 'outra'").run(servidor);
-  assert.equal((await apagar(dona)).statusCode, 409);
-  assert.equal(banco.prepare("SELECT id FROM servers").all().length, 2);
-  assert.equal((await apagar(outra)).statusCode, 204);
-  assert.equal((await consultarConta(app, outra)).statusCode, 401);
-  assert.equal(banco.prepare("SELECT id FROM servers").all().length, 2);
+  // outra entra antes de terceira: é a herdeira.
+  for (const nome of ["outra", "terceira"]) {
+    banco.prepare("INSERT INTO server_members SELECT ?, id FROM users WHERE username = ?").run(servidor, nome);
+  }
+  const dono = () => (banco.prepare("SELECT u.username FROM servers s JOIN users u ON u.id = s.owner_id WHERE s.id = ?").get(servidor) as { username: string } | undefined)?.username;
+
   assert.equal((await apagar(dona)).statusCode, 204);
   assert.equal((await consultarConta(app, dona)).statusCode, 401);
+  assert.deepEqual(banco.prepare("SELECT name FROM servers").all().map((l) => (l as { name: string }).name), ["Comunidade"]);
+  assert.equal(dono(), "outra");
+  const lista = await app.inject({ method: "GET", url: "/servers", headers: { authorization: outra } });
+  assert.equal(lista.json().servers[0].isOwner, true);
+
+  // A herdeira também consegue sair: a comunidade segue para a próxima.
+  assert.equal((await apagar(outra)).statusCode, 204);
+  assert.equal(dono(), "terceira");
+  assert.equal((await apagar(terceira)).statusCode, 204);
   for (const tabela of ["servers", "server_members", "users"]) {
     assert.equal(banco.prepare(`SELECT * FROM ${tabela}`).all().length, 0);
   }
 });
 
-test("falha na exclusão desfaz remoção de comunidade", async t => {
-  const { banco, apagar, dona } = await preparar(t);
+test("falha na exclusão desfaz remoção e herança de comunidade", async t => {
+  const { app, banco, apagar, dona, servidor } = await preparar(t);
   t.mock.method(console, "error", () => {});
+  await criarServidor(app, dona, { name: "Só meu" });
+  banco.prepare("INSERT INTO server_members SELECT ?, id FROM users WHERE username = 'outra'").run(servidor);
   banco.exec("CREATE TRIGGER falha BEFORE DELETE ON users BEGIN SELECT RAISE(ABORT,'teste'); END");
   assert.equal((await apagar(dona)).statusCode, 500);
-  assert.equal(banco.prepare("SELECT id FROM servers").all().length, 1);
+  assert.equal(banco.prepare("SELECT id FROM servers").all().length, 2);
+  assert.equal(banco.prepare("SELECT count(*) AS n FROM servers s JOIN users u ON u.id = s.owner_id WHERE u.username = 'dona'").get()?.n, 2);
 });
 
 test("limpeza na abertura mantém ativos e revogados recentes, elimina inativos antigos", async t => {

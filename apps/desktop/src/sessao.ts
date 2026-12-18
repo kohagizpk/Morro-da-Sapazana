@@ -849,7 +849,7 @@ export class GerenciadorSessao {
       return "";
     }
     if (r.falha.tipo === "credenciais") return "Senha incorreta.";
-    if (r.falha.tipo === "propriedade") return "Você tem um servidor com outros membros. Solicite a transferência pelo contato de privacidade. Nada foi apagado.";
+    if (r.falha.tipo === "propriedade") return "Sua senha mudou durante a exclusão. Entre de novo e tente outra vez. Nada foi apagado.";
     if (r.falha.tipo === "limite") return "Muitas tentativas. Aguarde 15 minutos.";
     return "Exclusão não confirmada. Verifique se ainda consegue entrar antes de tentar de novo.";
   }

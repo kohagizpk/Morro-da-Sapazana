@@ -20,8 +20,8 @@ export const users = sqliteTable("users", {
 });
 
 // Servidores (1.2.1): o espaço de uma comunidade. owner_id é a única fonte
-// de verdade sobre quem é dono. Sem ON DELETE: apagar a conta de um dono
-// fica bloqueado até existir uma regra para transferir ou apagar o servidor.
+// de verdade sobre quem é dono. Sem ON DELETE: a exclusão da conta passa a
+// comunidade ao membro mais antigo ou a apaga antes (auth/exclusao.ts).
 export const servers = sqliteTable(
   "servers",
   {

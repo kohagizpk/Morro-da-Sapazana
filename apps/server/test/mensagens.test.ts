@@ -417,7 +417,7 @@ describe("mensagens de texto (1.3.3a)", () => {
     assert.notEqual(outra.id, m.author.id);
   });
 
-  it("exclusão: conta apaga as próprias mensagens; canal e servidor apagam o histórico; dona com membros continua bloqueada", async () => {
+  it("exclusão: conta apaga as próprias mensagens; canal e servidor apagam o histórico", async () => {
     const { ana, bia, caio, S, C } = await cenario();
     await mandar(ana, S, C, "da ana");
     await mandar(bia, S, C, "da bia");
@@ -429,7 +429,6 @@ describe("mensagens de texto (1.3.3a)", () => {
         payload: { password: SENHA_FICTICIA, confirmation: "EXCLUIR" },
       });
 
-    assert.equal((await apagar(ana)).statusCode, 409, "a dona com membro não pode sair");
     assert.equal((await apagar(bia)).statusCode, 204);
     assert.deepEqual(
       (await lerTudo(ana, S, C)).map((m) => m.text),

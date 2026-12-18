@@ -19,7 +19,7 @@ Revisão do código do servidor com o piloto aberto ao público. Não é revisã
 ## Lacunas e situação
 
 1. **Backups guardam a conta apagada** (backups até 7 dias; snapshots da Square até alguém apagar). **Corrigido:** o aviso de privacidade do app (`Privacidade.tsx`, que já aparece no login, no cadastro e em "Minha conta") agora diz isso.
-2. **Dono de comunidade com outras pessoas não consegue excluir a conta** (409). O app já trata o caso e a tela de exclusão explica e manda falar com a Julia. Continua sem transferência de dono nem exclusão de comunidade: é uma funcionalidade nova, não uma correção. Fica como pendência.
+2. **Dono de comunidade com outras pessoas não conseguia excluir a conta** (409). **Corrigido:** na exclusão, cada comunidade com outras pessoas passa ao membro que entrou primeiro (menor `rowid` em `server_members`), na mesma transação que apaga a conta; as que só têm a dona são apagadas. Se algo falhar, nada muda. A herdeira recebe `servers.changed` e pode, por sua vez, excluir a conta. Não existe transferência manual: quem quiser escolher a herdeira, por enquanto, não tem como.
 3. **Aviso de privacidade:** já existia e é completo. Estava só desatualizado ("versão local"). **Corrigido:** menciona o piloto na Square Cloud e o acesso técnico da hospedagem.
 4. **Qualquer pessoa pode se cadastrar.** Sem convite obrigatório. Decisão da Julia em 2026-12-18: manter cadastro livre no piloto.
 5. **Fora do nosso controle:** a Square Cloud pode ter seus próprios registros de acesso (IP) no painel e no proxy. Não verifiquei.

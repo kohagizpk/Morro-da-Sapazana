@@ -115,7 +115,11 @@ describe("tempo real: desktop com servidor isolado", () => {
   before(async () => {
     pasta = await mkdtemp(path.join(os.tmpdir(), "sapazana-teste-"));
     // Quatro cenários compartilham o mesmo IP local.
-    const app = await construirApp({ caminhoBanco: banco(), limiteLogin: { maximo: 30, janelaMs: 60_000 } });
+    const app = await construirApp({
+      caminhoBanco: banco(),
+      limiteLogin: { maximo: 30, janelaMs: 60_000 },
+      limiteCadastro: { maximo: 30, janelaMs: 60_000 },
+    });
     await app.listen({ host: "127.0.0.1", port: 0 });
     const { port } = app.server.address() as AddressInfo;
     assert.notEqual(port, 3000);

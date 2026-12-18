@@ -225,7 +225,7 @@ export async function construirApp(opcoes: OpcoesApp): Promise<FastifyInstance> 
       hashFicticio,
     });
     registrarRotaConta(app, { db: conexao.db });
-    registrarExclusao(app, conexao.db, avisar.amizades);
+    registrarExclusao(app, conexao.db, avisar.amizades, avisar.servidores);
     registrarRotasPerfil(app, { db: conexao.db, aoMudar: avisar.amizades });
     registrarRotasServidores(app, { db: conexao.db, aoMudar: avisar.servidores });
     registrarRotasCanais(app, { db: conexao.db, aoMudar: avisar.canais });
