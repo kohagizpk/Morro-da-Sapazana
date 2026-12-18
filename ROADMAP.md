@@ -55,19 +55,19 @@ O MVP deve permitir conversar com amigos e compartilhar a tela com áudio sem re
     - [x] **1.3.4a** [Autenticar conexões no servidor e notificar os inscritos no canal após gravar uma mensagem](docs/TESTE_1_3_4A.md).
     - [x] **1.3.4b** [Conectar o desktop e atualizar a conversa aberta automaticamente, preservando a leitura e o rascunho](docs/TESTE_1_3_4B.md).
   - [x] **1.3.5** [Testar reconexão, recuperação de mensagens, permissões e isolamento entre canais e contas](docs/TESTE_1_3_5.md).
-- [ ] **1.4** Mensagens diretas, amigos e presença.
+- [x] **1.4** Mensagens diretas, amigos e presença.
   - [x] **1.4.1** [Criar a API de solicitações de amizade e listar amizades aceitas](docs/TESTE_1_4_1.md).
   - [x] **1.4.2** [Mostrar amigos e sincronizar solicitações automaticamente no desktop](docs/TESTE_1_4_2.md).
   - [x] **1.4.3** [Enviar e consultar mensagens privadas entre amigos](docs/TESTE_1_4_3.md).
   - [x] **1.4.4** [Atualizar conversas privadas em tempo real](docs/TESTE_1_4_3.md).
-  - [ ] **1.4.5** Implementar os estados online, ausente e invisível.
-  - [ ] **1.4.6** Bloquear pessoas e remover amigos.
-  - [ ] **1.4.7** Convidar pelo servidor, escolhendo um amigo para receber o convite por DM.
-    - [ ] **1.4.7a** Vincular o convite ao servidor e ao destinatário. Validar amizade, bloqueios, permissão, participação, prazo e revogação. Testar duplicatas, aceite simultâneo e tentativa por terceiros.
-    - [ ] **1.4.7b** Em “Convites → Convidar amigo”, mostrar a lista de amigos com “Convidar” em cada linha, sem exigir digitação. A busca opcional filtra localmente por trechos do nome ou @ a cada letra digitada ou apagada. Limpar a busca restaura a lista. Manter a opção de gerar um código.
-    - [ ] **1.4.7c** Entregar o cartão “Entrar no servidor” na DM e sincronizar o aceite e a barra de servidores. Oferecer também o atalho “Convidar para servidor” na conversa.
+  - [x] **1.4.5** [Implementar os estados online, ausente, não perturbe e offline](docs/TESTE_1_4_5.md).
+  - [x] **1.4.6** [Bloquear pessoas e remover amigos](docs/TESTE_1_4_6.md).
+  - [x] **1.4.7** Convidar pelo servidor, escolhendo um amigo para receber o convite por DM.
+    - [x] **1.4.7a** [Vincular o convite ao servidor e ao destinatário](docs/TESTE_1_4_7A.md). Validar amizade, bloqueios, permissão, participação, prazo e revogação. Testar duplicatas, aceite simultâneo e tentativa por terceiros.
+    - [x] **1.4.7b** Em [Convites → Convidar amigo](docs/TESTE_1_4_7B.md), mostrar a lista de amigos com “Convidar” em cada linha, sem exigir digitação. A busca opcional filtra localmente por trechos do nome ou @ a cada letra digitada ou apagada. Limpar a busca restaura a lista. Manter a opção de gerar um código.
+    - [x] **1.4.7c** [Entregar o cartão “Entrar no servidor” na DM](docs/TESTE_1_4_7C.md) e sincronizar o aceite e a barra de servidores. Oferecer também o atalho “Convidar para servidor” na conversa.
 - [ ] **1.5** Publicar o servidor e validar uma conversa entre dois PCs pela internet.
-  - [ ] **1.5a** Testar Node.js, Argon2id, migrações, SQLite, persistência e WSS na Square Cloud com dados fictícios.
+  - [x] **1.5a** [Testar Node.js, Argon2id, migrações, SQLite, persistência e WSS na Square Cloud com dados fictícios](docs/TESTE_1_5A.md).
   - [ ] **1.5b** Testar backup e restauração, autenticação do WebSocket na primeira mensagem, proxy da hospedagem, limites e consumo. [Verificações de publicação](docs/PENDENCIAS.md#publicação-e-sessões-longas).
   - [ ] **1.5c** Revisar privacidade e exclusão de conta, publicar com autorização e testar entre duas redes.
 - [ ] **1.6** Adicionar fotos e banners após o chat.

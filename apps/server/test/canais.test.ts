@@ -207,7 +207,7 @@ describe("canais: migração e persistência", () => {
       contas: consultar("SELECT id, username, created_at FROM users ORDER BY id"),
       servidores: consultar("SELECT * FROM servers"),
       vinculos: consultar("SELECT * FROM server_members ORDER BY user_id"),
-      convites: consultar("SELECT * FROM server_invites"),
+      convites: consultar("SELECT id, server_id, code_hash, created_at, expires_at, revoked_at FROM server_invites"),
     };
 
     const app = await abrir(() => Date.parse("2026-12-02T12:00:00.000Z"));
@@ -218,7 +218,7 @@ describe("canais: migração e persistência", () => {
           contas: consultar("SELECT id, username, created_at FROM users ORDER BY id"),
           servidores: consultar("SELECT * FROM servers"),
           vinculos: consultar("SELECT * FROM server_members ORDER BY user_id"),
-          convites: consultar("SELECT * FROM server_invites"),
+          convites: consultar("SELECT id, server_id, code_hash, created_at, expires_at, revoked_at FROM server_invites"),
         },
         antes,
       );

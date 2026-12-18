@@ -1,11 +1,13 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
-import { ArrowRight, Check, Copy, Plus, RefreshCw, Ticket, X } from "lucide-react";
-import { FORMATO_CODIGO_CONVITE, type Convite, type ConviteCriado, type Servidor } from "../api";
+import { ArrowRight, Check, Copy, Plus, RefreshCw, Ticket, UserPlus, X } from "lucide-react";
+import { FORMATO_CODIGO_CONVITE, type Amizade, type Convite, type ConviteCriado, type Servidor } from "../api";
 import type { GerenciadorSessao } from "../sessao";
+import { filtrarAmigos } from "../buscaAmigos";
+import { inicialDoNome } from "../mensagens";
 import "./convites.css";
 
 export type AcoesConvites = Pick<GerenciadorSessao,
-  "assinar" | "bloqueiosConvite" | "listarConvites" | "gerarConvite" | "revogarConvite" | "entrarComConvite">;
+  "assinar" | "bloqueiosConvite" | "listarConvites" | "gerarConvite" | "revogarConvite" | "entrarComConvite" | "listarAmigosParaConvite" | "convidarAmigo">;
 
 interface Props {
   acoes: AcoesConvites;
@@ -37,7 +39,8 @@ export default function Convites(props: Props) {
   const espera = useEspera(painel === "entrar" ? bloqueios.entrada : bloqueios.geracao);
   useLayoutEffect(() => {
     const origem = document.activeElement;
-    const dialogo = caixa.current!;
+    const dialogo = caixa.current;
+    if (!dialogo) return;
     dialogo.showModal();
     dialogo.querySelector<HTMLElement>("[data-inicio]")?.focus();
     return () => {
@@ -139,6 +142,8 @@ function Codigo({ convite, ocultar }: { convite: ConviteCriado; ocultar: () => v
 
 function Painel({ servidor, acoes, espera, ocupar }: { ocupar: (valor: boolean) => void; servidor: Servidor; acoes: AcoesConvites; espera: string | null }) {
   const montado = useRef<HTMLButtonElement>(null);
+  const [escolhendo, setEscolhendo] = useState(false);
+  const abrirAmigos = useRef<HTMLButtonElement>(null);
   const [lista, setLista] = useState<Convite[]>([]);
   const [novo, setNovo] = useState<ConviteCriado | null>(null);
   const [alvo, setAlvo] = useState<string | null>(null);
@@ -204,14 +209,25 @@ function Painel({ servidor, acoes, espera, ocupar }: { ocupar: (valor: boolean) 
   return (
     <>
       <strong className="convites-servidor">{servidor.name}</strong>
-      <p>Cada convite vale por 24 horas e pode ser usado por várias pessoas.</p>
+      <p>Convites valem 24 horas. Um código pode ser usado por várias pessoas.</p>
+      <button type="button" ref={abrirAmigos} className={principal} disabled={ocupado || escolhendo}
+        onClick={() => { setAlvo(null); setEscolhendo(true); }}>
+        <UserPlus size={17} aria-hidden="true" /> Convidar amigo
+      </button>
+      {escolhendo && (
+        <EscolherAmigo acoes={acoes} servidorId={servidor.id} lista={lista} bloqueado={ocupado || !!espera} espera={espera}
+          ocupar={ocupar} aoCriar={atualizar} aoVoltar={() => {
+            setEscolhendo(false);
+            requestAnimationFrame(() => abrirAmigos.current?.focus());
+          }} />
+      )}
       {novo ? <Codigo convite={novo} ocultar={() => setNovo(null)} />
-        : <button className={principal} type="button" data-inicio disabled={ocupado || !!espera} onClick={() => alterar()}>
+        : <button className={principal} type="button" data-inicio disabled={ocupado || escolhendo || !!espera} onClick={() => alterar()}>
           <Plus size={17} /> {espera ?? (fase === "gerando" ? "Gerando…" : "Gerar convite")}
         </button>}
       <div className="convites-barra">
         <h3>Convites ativos</h3>
-        <button type="button" ref={montado} disabled={ocupado && fase !== "falha"} onClick={atualizar}>
+        <button type="button" ref={montado} disabled={escolhendo || (ocupado && fase !== "falha")} onClick={atualizar}>
           <RefreshCw size={14} /> Atualizar lista
         </button>
       </div>
@@ -223,11 +239,11 @@ function Painel({ servidor, acoes, espera, ocupar }: { ocupar: (valor: boolean) 
           <li key={c.id}>
             <div className="convites-linha">
               <div>
-                <strong>{c.id.slice(0, 8)}{novo?.id === c.id && " · Novo"}</strong>
+                <strong>{c.recipientId ? "Convite direto" : c.id.slice(0, 8)}{novo?.id === c.id && " · Novo"}</strong>
                 <p>Criado em {data.format(new Date(c.createdAt))}</p>
                 <p>Vence em {data.format(new Date(c.expiresAt))}</p>
               </div>
-              {alvo !== c.id && <button type="button" className="botao-conta" disabled={ocupado}
+              {alvo !== c.id && <button type="button" className="botao-conta" disabled={ocupado || escolhendo}
                 aria-label={`Revogar convite ${c.id.slice(0, 8)}`} onClick={() => setAlvo(c.id)}>Revogar</button>}
             </div>
             {alvo === c.id && <div className="convites-confirmar">
@@ -243,5 +259,106 @@ function Painel({ servidor, acoes, espera, ocupar }: { ocupar: (valor: boolean) 
         ))}
       </ul>}
     </>
+  );
+}
+
+
+function EscolherAmigo({ acoes, servidorId, lista, bloqueado, espera, ocupar, aoCriar, aoVoltar }: {
+  acoes: AcoesConvites;
+  servidorId: string;
+  lista: Convite[];
+  bloqueado: boolean;
+  espera: string | null;
+  ocupar: (valor: boolean) => void;
+  aoCriar: () => void;
+  aoVoltar: () => void;
+}) {
+  const campo = useRef<HTMLInputElement>(null);
+  const [amigos, setAmigos] = useState<Amizade[] | null>(null);
+  const [busca, setBusca] = useState("");
+  const [revisao, setRevisao] = useState(0);
+  const [carregamentoFalhou, setCarregamentoFalhou] = useState(false);
+  const [enviando, setEnviando] = useState<string | null>(null);
+  const [aviso, setAviso] = useState<{ texto: string; erro: boolean } | null>(null);
+  useLayoutEffect(() => campo.current?.focus(), []);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: revisão refaz a leitura quando necessário.
+  useEffect(() => {
+    const controle = new AbortController();
+    void acoes.listarAmigosParaConvite(controle.signal).then((r) => {
+      if (controle.signal.aborted) return;
+      if (r?.ok) setAmigos(r.amigos);
+      else setCarregamentoFalhou(true);
+    });
+    return () => controle.abort();
+  }, [acoes, revisao]);
+
+  async function convidar(amigo: Amizade) {
+    if (bloqueado || enviando) return;
+    ocupar(true);
+    setEnviando(amigo.user.id);
+    setAviso(null);
+    try {
+      const r = await acoes.convidarAmigo(servidorId, amigo.user.id);
+      if (r.tipo === "criado") {
+        setAviso({ erro: false, texto: `Convite enviado para @${amigo.user.username} na DM.` });
+        aoCriar();
+      } else if (r.tipo === "incerto") {
+        setAviso({ erro: true, texto: "O convite pode ter sido criado. Confira os convites ativos antes de tentar de novo." });
+        aoCriar();
+      } else if (r.tipo === "nao-encontrado") {
+        setAviso({ erro: true, texto: "Não foi possível convidar. A pessoa pode já participar ou ter um convite ativo." });
+        aoCriar();
+      } else {
+        setAviso({ erro: true, texto: r.tipo === "limite" ? "Muitas tentativas. Aguarde para tentar novamente." : "Não foi possível criar o convite." });
+      }
+    } finally {
+      setEnviando(null);
+      ocupar(false);
+    }
+  }
+
+  const filtrados = amigos ? filtrarAmigos(amigos, busca) : [];
+  return (
+    <section className="convites-amigos" aria-label="Convidar amigo">
+      <div className="convites-linha">
+        <label htmlFor="buscar-amigo-convite">Buscar amigo</label>
+        <button type="button" className="botao-conta" disabled={enviando !== null} onClick={aoVoltar}>Voltar</button>
+      </div>
+      <input ref={campo} id="buscar-amigo-convite" type="search" value={busca} onChange={(e) => setBusca(e.currentTarget.value)}
+        placeholder="Nome ou @" autoComplete="off" />
+      {busca && <button type="button" className="botao-conta" onClick={() => { setBusca(""); campo.current?.focus(); }}>Limpar busca</button>}
+      {carregamentoFalhou ? (
+        <>
+          <p role="alert">Não foi possível carregar os amigos.</p>
+          <button type="button" className="botao-conta" onClick={() => {
+            setCarregamentoFalhou(false);
+            setRevisao((n) => n + 1);
+          }}>Tentar novamente</button>
+        </>
+      ) : amigos === null ? <p role="status">Carregando amigos…</p> : amigos.length === 0 ? (
+        <p>Você ainda não tem amigos para convidar.</p>
+      ) : filtrados.length === 0 ? <p role="status">Nenhum amigo encontrado.</p> : (
+        <ul aria-label="Amigos para convidar">
+          {filtrados.map((amigo) => {
+            const jaConvidado = lista.some((c) => c.recipientId === amigo.user.id && Date.parse(c.expiresAt) > Date.now());
+            return (
+              <li className="convites-linha" key={amigo.id}>
+                <span className="convites-amigo">
+                  <span className="servidores__avatar" aria-hidden="true">{inicialDoNome(amigo.user.username)}</span>
+                  <span><strong>{amigo.user.displayName}</strong><span className="convites-arroba">@{amigo.user.username}</span></span>
+                </span>
+                <button type="button" className="botao-conta" aria-label={`Convidar @${amigo.user.username}`}
+                  disabled={bloqueado || enviando !== null || jaConvidado} onClick={() => convidar(amigo)}>
+                  {enviando === amigo.user.id ? "Criando…" : jaConvidado ? "Convite ativo" : "Convidar"}
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {espera && <p role="status">{espera}</p>}
+      {aviso && <p role={aviso.erro ? "alert" : "status"}>{aviso.texto}</p>}
+    </section>
   );
 }

@@ -1,6 +1,6 @@
 // Monta o servidor Fastify SEM abrir a porta. Assim os testes conseguem
 // usar app.inject() com um banco temporário, e o server.ts só abre a porta.
-import { randomBytes } from "node:crypto";
+import { randomBytes, timingSafeEqual } from "node:crypto";
 import rateLimit from "@fastify/rate-limit";
 import Fastify, { type FastifyError, type FastifyInstance } from "fastify";
 import { registrarRotasAmizades } from "./amizades.ts";
@@ -30,6 +30,8 @@ export interface OpcoesApp {
   // Chave que assina os tokens. Só os testes informam uma. Sem ela, cada
   // instância do servidor sorteia a própria chave ao iniciar.
   chaveJwt?: Uint8Array;
+  // Segredo de acesso exclusivo do piloto. Em desenvolvimento, fica ausente.
+  acessoPiloto?: Buffer;
   // Convites criados por conta. Padrão: 20 por hora.
   limiteGeracaoConvites?: LimiteTentativas;
   // Tentativas de entrar por convite, por conta. Padrão: 10 a cada 15 minutos.
@@ -98,6 +100,17 @@ export async function construirApp(opcoes: OpcoesApp): Promise<FastifyInstance> 
   try {
     // Sem logger: o Fastify não registra requisições, corpos nem senhas.
     const app = Fastify({ requestTimeout: PRAZO_REQUISICAO_MS, connectionTimeout: PRAZO_CONEXAO_MS });
+
+    const acessoPiloto = opcoes.acessoPiloto;
+    if (acessoPiloto) {
+      app.addHook("onRequest", async (requisicao, resposta) => {
+        if (requisicao.method === "GET" && requisicao.url === "/health") return;
+        const informado = requisicao.headers["x-sapazana-piloto"];
+        const bytes = typeof informado === "string" ? Buffer.from(informado) : null;
+        if (bytes?.length === acessoPiloto.length && timingSafeEqual(acessoPiloto, bytes)) return;
+        return resposta.header("cache-control", "no-store").code(404).send({ erro: "Rota não encontrada." });
+      });
+    }
 
     // Ao encerrar, respostas ainda em andamento fecham a conexão. Sem isso, o
     // encerramento esperaria a conexão ociosa pelo keepAliveTimeout (72 s).
@@ -170,6 +183,7 @@ export async function construirApp(opcoes: OpcoesApp): Promise<FastifyInstance> 
     registrarRotasServidores(app, { db: conexao.db });
     registrarRotasCanais(app, { db: conexao.db });
     registrarRotasConvites(app, {
+      avisarConviteDireto: (id) => avisar.direta(id, "direct.invites.changed"),
       db: conexao.db,
       agora: opcoes.agora ?? Date.now,
       limiteGeracao: opcoes.limiteGeracaoConvites ?? LIMITE_GERACAO_CONVITES_PADRAO,
@@ -183,6 +197,7 @@ export async function construirApp(opcoes: OpcoesApp): Promise<FastifyInstance> 
       aoGravarDireta: avisar.direta,
     });
     registrarRotasAmizades(app, {
+      presenca: avisar.presenca,
       aoMudar: avisar.amizades,
       db: conexao.db,
       agora: opcoes.agora ?? Date.now,

@@ -1,4 +1,6 @@
-import { DIRETA } from "./api.ts";
+import { aceitarConviteDireto, listarConvitesDiretos, gerarConviteDireto, listarAmigos as buscarAmigos } from "./api.ts";
+import type { Presenca } from "@sapazana/shared";
+import { alterarContato, DIRETA, listarBloqueados, type AcaoContato } from "./api.ts";
 // Sessão do aplicativo (1.1c.5), só na memória.
 //
 // - O token do login fica num campo privado deste objeto: nunca vai para o
@@ -310,6 +312,7 @@ export class GerenciadorSessao {
   // Muda a cada leitura e a cada criação confirmada: um GET antigo, que não
   // tem o servidor recém-criado, não pode apagá-lo da lista.
   #versaoServidores = 0;
+  #revisaoConvitesDiretos = 0;
   // Pedidos de convite em andamento (cancelados ao sair) e envios em curso.
   readonly #pedidosConvite = new Set<AbortController>();
   readonly #enviando = new Set<Envio>();
@@ -415,6 +418,10 @@ export class GerenciadorSessao {
               enviar(JSON.stringify({ type: "auth", token }));
               return true;
             },
+            sincronizarConvitesDiretos: () => {
+              this.#revisaoConvitesDiretos++;
+              this.#avisar();
+            },
             sincronizarDireta: (id) => {
               const atual = this.conversas.estado();
               if (atual.fase !== "vazio" && atual.serverId === DIRETA && (!id || atual.channelId === id)) {
@@ -437,6 +444,18 @@ export class GerenciadorSessao {
   readonly servidores = (): EstadoServidores => this.#servidores;
   readonly bloqueiosConvite = (): BloqueiosConvite => this.#bloqueios;
   readonly canais = (): EstadoCanais => this.#canais;
+  readonly listarBloqueados = (sinal: AbortSignal) => this.#comToken((token, s) => listarBloqueados(token, { sinal: s }), sinal);
+
+  readonly alterarContato = async (id: string, acao: AcaoContato) => {
+    const resultado = await this.#comToken((token, sinal) => alterarContato(token, id, acao, { sinal }));
+    this.amizades.novidade();
+    return resultado;
+  };
+
+  readonly definirPresenca = (estado: Presenca): void => {
+    if (this.#token !== null) this.#tempoReal?.definirPresenca(estado);
+  };
+
   readonly tempoReal = (): EstadoTempoReal => this.#tempoReal?.estado() ?? DESLIGADO;
 
   // "Reconectar": tenta agora, cancelando a espera da tentativa automática.
@@ -656,6 +675,21 @@ export class GerenciadorSessao {
     return this.#falhaDeEnvio("geracao", resultado.falha);
   }
 
+  async convidarAmigo(serverId: string, recipientId: string): Promise<
+    Exclude<ResultadoGerarConvite, { tipo: "gerado" }> | { tipo: "criado" }
+  > {
+    const resultado = await this.#enviar("geracao", (token, sinal) => gerarConviteDireto(token, serverId, recipientId, { sinal }));
+    if (resultado === "bloqueado") return { tipo: "limite", ate: this.#bloqueios.geracao };
+    if (typeof resultado === "string") return { tipo: resultado };
+    if (resultado.ok) return { tipo: "criado" };
+    if (resultado.falha.tipo === "nao-encontrado") return { tipo: "nao-encontrado" };
+    return this.#falhaDeEnvio("geracao", resultado.falha);
+  }
+
+  listarAmigosParaConvite(sinal: AbortSignal) {
+    return this.#comToken((token, s) => buscarAmigos(token, { sinal: s }), sinal);
+  }
+
   async revogarConvite(serverId: string, inviteId: string): Promise<ResultadoRevogarConvite> {
     const revogar = this.#revogarConvite;
     if (revogar === null) return { tipo: "recusado" };
@@ -672,7 +706,19 @@ export class GerenciadorSessao {
   async entrarComConvite(codigo: string): Promise<ResultadoEntrarComConvite> {
     const aceitar = this.#aceitarConvite;
     if (aceitar === null) return { tipo: "recusado" };
-    const resultado = await this.#enviar("entrada", (token, sinal) => aceitar(token, codigo, { sinal }));
+    return this.#entrarPorConvite((token, sinal) => aceitar(token, codigo, { sinal }));
+  }
+
+  readonly revisaoConvitesDiretos = () => this.#revisaoConvitesDiretos;
+
+  readonly listarConvitesDaDm = (amizade: string, sinal: AbortSignal) =>
+    this.#comToken((token, s) => listarConvitesDiretos(token, amizade, { sinal: s }), sinal);
+
+  readonly entrarComConviteDireto = (id: string) =>
+    this.#entrarPorConvite((token, sinal) => aceitarConviteDireto(token, id, { sinal }));
+
+  async #entrarPorConvite(chamar: (token: string, sinal: AbortSignal) => Promise<ResultadoServidor>): Promise<ResultadoEntrarComConvite> {
+    const resultado = await this.#enviar("entrada", chamar);
     if (resultado === "bloqueado") return { tipo: "limite", ate: this.#bloqueios.entrada };
     if (typeof resultado === "string") return { tipo: resultado };
     if (resultado.ok) {

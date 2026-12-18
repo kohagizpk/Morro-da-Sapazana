@@ -67,7 +67,7 @@ test("falha na exclusão desfaz remoção de comunidade", async t => {
 
 test("limpeza na abertura mantém ativos e revogados recentes, elimina inativos antigos", async t => {
   const { banco, servidor, caminhoBanco } = await preparar(t);
-  const inserir = banco.prepare("INSERT INTO server_invites VALUES (?, ?, ?, ?, ?, ?)");
+  const inserir = banco.prepare("INSERT INTO server_invites (id, server_id, code_hash, created_at, expires_at, revoked_at) VALUES (?, ?, ?, ?, ?, ?)");
   const data = (dias: number) => new Date(Date.now() + dias * 86400000).toISOString();
   for (const [id, fim, revogado] of [["ativo", 1, null], ["velho", -9, null], ["revogado", 1, -9], ["recente", 1, 0]] as const) {
     inserir.run(id, servidor, id, data(-10), data(fim), revogado === null ? null : data(revogado));

@@ -136,6 +136,36 @@ describe("1.4.1 · Solicitações de amizade", () => {
     await temporaria.remover();
   });
 
+  it("1.4.6 · remoção, bloqueio e desbloqueio encerram o vínculo com autorização", async () => {
+    const ana = await conta("ana_teste");
+    const bia = await conta("bia_teste");
+    const caio = await conta("caio_teste");
+    const chamar = (c: Conta, url: string, method: "POST" | "GET" = "POST", payload?: object) =>
+      app.inject({ method, url, headers: { authorization: c.bearer }, payload });
+    const primeiro = await pedido(ana, "bia_teste");
+    assert.equal((await agir(bia, primeiro.id, "accept")).statusCode, 204);
+    const dm = `/friends/${primeiro.id}/messages`;
+    assert.equal((await chamar(ana, dm, "POST", { text: "Teste", clientMessageId: randomUUID() })).statusCode, 201);
+    assert.equal((await chamar(caio, `/friends/${primeiro.id}/remove`)).statusCode, 404);
+    assert.equal((await chamar(bia, `/friends/${primeiro.id}/remove`)).statusCode, 204);
+    assert.equal((await chamar(ana, dm, "GET")).statusCode, 404);
+    assert.deepEqual(sqlite((b) => b.prepare("SELECT id FROM direct_messages").all()), []);
+    const novo = await pedido(ana, "bia_teste");
+    assert.equal((await chamar(bia, `/friends/${novo.id}/block`)).statusCode, 204);
+    assert.equal((await agir(bia, novo.id, "accept")).statusCode, 404);
+    assert.equal((await pedir(ana, { username: "bia_teste" })).statusCode, 404);
+    assert.equal((await pedir(bia, { username: "ana_teste" })).statusCode, 404);
+    assert.deepEqual((await chamar(ana, "/friends/blocks", "GET")).json().blocked, []);
+    assert.equal((await chamar(bia, "/friends/blocks", "GET")).json().blocked[0].id, ana.id);
+    assert.equal((await chamar(caio, `/friends/blocks/${ana.id}/unblock`)).statusCode, 404);
+    await app.close();
+    app = await abrir();
+    assert.equal((await pedir(ana, { username: "bia_teste" })).statusCode, 404);
+    assert.equal((await chamar(bia, `/friends/blocks/${ana.id}/unblock`)).statusCode, 204);
+    assert.deepEqual(await amigos(bia), []);
+    await pedido(ana, "bia_teste");
+  });
+
   it("1.4.3 · só a dupla aceita lê e escreve, mesmo conhecendo o id", async () => {
     const ana = await conta("ana_teste");
     const bia = await conta("bia_teste");

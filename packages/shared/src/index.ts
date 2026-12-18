@@ -263,7 +263,15 @@ export interface SolicitacoesAmizade {
   outgoing: SolicitacaoAmizade[];
 }
 
+export type Presenca = "online" | "away" | "dnd";
+
+export function presencaValida(valor: unknown): valor is Presenca {
+  return valor === "online" || valor === "away" || valor === "dnd";
+}
+
 export interface Amizade {
+  // Ausente no JSON quando não há uma sessão conectada.
+  presence?: Presenca;
   // id do vínculo (o mesmo da solicitação aceita).
   id: string;
   // Data do aceite.
@@ -287,6 +295,7 @@ export const WS_PRAZO_AUTENTICACAO_MS = 5_000;
 export const WS_INTERVALO_PING_MS = 25_000;
 
 export type ComandoWs =
+  | { type: "presence.set"; status: Presenca }
   | { type: "auth"; token: string }
   | { type: "subscribe"; serverId: string; channelId: string }
   | { type: "unsubscribe" };
@@ -295,6 +304,7 @@ export type EventoWs =
   // Apenas invalida as listas privadas. Dados vêm dos GET autenticados.
   | { type: "friends.changed" }
   | { type: "direct.changed"; channelId: string }
+  | { type: "direct.invites.changed"; channelId: string }
   | { type: "auth.ok" }
   | { type: "subscribe.ok"; serverId: string; channelId: string }
   // Mesmo erro para canal inexistente, de outro servidor ou sem acesso.
@@ -348,6 +358,10 @@ export function lerComandoWs(texto: string): ComandoWs | null {
       if (!SO_CHAVES(objeto, ["type", "token"]) || typeof objeto.token !== "string") return null;
       if (!/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(objeto.token) || objeto.token.length > 1024) return null;
       return { type: "auth", token: objeto.token };
+    case "presence.set":
+      return SO_CHAVES(objeto, ["type", "status"]) && presencaValida(objeto.status)
+        ? { type: "presence.set", status: objeto.status }
+        : null;
     case "subscribe": {
       const { serverId, channelId } = objeto;
       if (!SO_CHAVES(objeto, ["type", "serverId", "channelId"])) return null;

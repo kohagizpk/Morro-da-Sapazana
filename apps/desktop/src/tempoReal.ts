@@ -16,7 +16,7 @@
 //   confirmado. Protocolo, quadro inválido, 4008, 4029 e 4030 não religam sozinhos.
 // - A "geração" muda a cada conexão e desligamento: eventos, fechamentos e
 //   temporizadores de uma conexão antiga são ignorados.
-import { type EventoWs, FORMATO_UUID, WS_FECHAMENTO, WS_PRAZO_AUTENTICACAO_MS } from "@sapazana/shared";
+import { type Presenca, type EventoWs, FORMATO_UUID, WS_FECHAMENTO, WS_PRAZO_AUTENTICACAO_MS } from "@sapazana/shared";
 import type { Relogio } from "./sessao";
 
 // O pedaço do WebSocket do navegador que usamos (substituível nos testes).
@@ -40,6 +40,7 @@ export interface PortaTempoReal {
   novidade(alvo: Alvo): void;
   sincronizarAmigos(): void;
   sincronizarDireta?(channelId?: string): void;
+  sincronizarConvitesDiretos?(channelId?: string): void;
   semAcesso(alvo: Alvo): void;
   // A conexão não está disponível (falhou, travou ou foi desligada).
   indisponivel(): void;
@@ -99,6 +100,7 @@ export function lerEventoWs(dados: unknown): EventoWs | null {
   const o = valor as Record<string, unknown>;
   const alvo = uuid(o.serverId) && uuid(o.channelId);
   switch (o.type) {
+    case "direct.invites.changed":
     case "direct.changed":
       return exatas(o, ["type", "channelId"]) && uuid(o.channelId) ? { type: o.type, channelId: o.channelId } : null;
     case "friends.changed":
@@ -137,6 +139,13 @@ export class ClienteTempoReal {
   #socket: SocketTempoReal | null = null;
   #geracao = 0;
   #autenticado = false;
+  #presenca: Presenca = "online";
+  #publicada: Presenca = "online";
+
+  definirPresenca(estado: Presenca): void {
+    this.#presenca = estado;
+    this.#bombear();
+  }
   // Canal pedido pela tela, canal confirmado pelo servidor e comando sem resposta.
   #desejado: Alvo | null = null;
   #atual: Alvo | null = null;
@@ -175,6 +184,7 @@ export class ClienteTempoReal {
 
   // Fim da sessão: fecha tudo e esquece o canal.
   desligar(): void {
+    this.#presenca = "online";
     this.#desejado = null;
     this.#falhas = 0;
     this.#parar();
@@ -285,10 +295,14 @@ export class ClienteTempoReal {
       this.#mudar({ fase: "ligado" });
       this.#porta.sincronizarAmigos();
       this.#porta.sincronizarDireta?.();
+      this.#porta.sincronizarConvitesDiretos?.();
       this.#bombear();
       return;
     }
     switch (evento.type) {
+      case "direct.invites.changed":
+        this.#porta.sincronizarConvitesDiretos?.(evento.channelId);
+        return;
       case "direct.changed":
         this.#porta.sincronizarDireta?.(evento.channelId);
         return;
@@ -355,7 +369,7 @@ export class ClienteTempoReal {
     const socket = this.#socket;
     if (!this.#autenticado || socket === null || this.#emVoo !== null || this.#espera !== null) return;
     const agora = this.#porta.relogio.agora();
-    if (mesmo(this.#desejado, this.#atual)) {
+    if (this.#presenca === this.#publicada && mesmo(this.#desejado, this.#atual)) {
       // Autenticado e com o canal desejado confirmado: conta a estabilidade.
       this.#estavelDesde ??= agora;
       return;
@@ -374,6 +388,13 @@ export class ClienteTempoReal {
         },
         Math.max(0, (this.#enviados[0] ?? agora) + JANELA_COMANDOS_MS - agora),
       );
+      return;
+    }
+    if (this.#presenca !== this.#publicada) {
+      this.#registrarEnvio();
+      this.#publicada = this.#presenca;
+      socket.send(JSON.stringify({ type: "presence.set", status: this.#publicada }));
+      this.#bombear();
       return;
     }
     const alvo = this.#desejado;
@@ -434,6 +455,7 @@ export class ClienteTempoReal {
         // já fechado
       }
     }
+    this.#publicada = "online";
     this.#autenticado = false;
     this.#atual = null;
     this.#emVoo = null;

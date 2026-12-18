@@ -163,7 +163,33 @@ describe("convites: migração e persistência", () => {
       const servidor = await novoServidor(app, bearer, "Antigo");
       assert.deepEqual(await convitesAtivos(app, bearer, servidor.id), []);
       const colunas = consultar("PRAGMA table_info(server_invites)").map((c) => c.name);
-      assert.deepEqual(colunas, ["id", "server_id", "code_hash", "created_at", "expires_at", "revoked_at"]);
+      assert.deepEqual(colunas, ["id", "server_id", "code_hash", "created_at", "expires_at", "revoked_at", "recipient_id", "friendship_id"]);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("migração 0009 preserva códigos criados antes dos convites diretos", async () => {
+    const dona = { id: randomUUID(), username: "dona_antiga", createdAt: new Date(INICIO).toISOString() };
+    const servidor = randomUUID();
+    const id = randomUUID();
+    const code = "A".repeat(32);
+    await bancoComMigracoes(temporaria.caminhoBanco, 9, [dona]);
+    const banco = new DatabaseSync(temporaria.caminhoBanco);
+    try {
+      banco.prepare("INSERT INTO servers (id, owner_id, name, created_at) VALUES (?, ?, ?, ?)")
+        .run(servidor, dona.id, "Servidor antigo", dona.createdAt);
+      banco.prepare("INSERT INTO server_invites (id, server_id, code_hash, created_at, expires_at) VALUES (?, ?, ?, ?, ?)")
+        .run(id, servidor, hashDoCodigo(code), dona.createdAt, new Date(INICIO + DURACAO_CONVITE_MS).toISOString());
+    } finally {
+      banco.close();
+    }
+    const app = await abrir();
+    try {
+      const amiga = await criarConta(app, "amiga_nova");
+      const r = await aceitar(app, amiga.bearer, code);
+      assert.equal(r.statusCode, 200, r.body);
+      assert.equal(r.json().server.id, servidor);
     } finally {
       await app.close();
     }
@@ -569,6 +595,92 @@ describe("convites: sessão e limites", () => {
       assert.deepEqual(membros(servidor.id), [dona.id]);
       // Outra conta, mesmo IP: contador próprio.
       assert.equal((await aceitar(app, bia.bearer, convite.code)).statusCode, 200);
+    } finally {
+      await app.close();
+    }
+  });
+});
+
+describe("1.4.7a · convites com destinatário", () => {
+  async function cenario() {
+    const app = await abrir();
+    try {
+      const dona = await criarConta(app, "dona_direto");
+      const amiga = await criarConta(app, "amiga_direto");
+      const terceira = await criarConta(app, "fora_direto");
+      const servidor = await novoServidor(app, dona.bearer, "Convite direto");
+      const resposta = await pedir(app, "POST", "/friends/requests", dona.bearer, { username: "amiga_direto" });
+      assert.equal(resposta.statusCode, 201);
+      const amizade = resposta.json().request.id as string;
+      const url = `/servers/${servidor.id}/invites`;
+      return { app, dona, amiga, terceira, amizade, url, servidor };
+    } catch (erro) {
+      await app.close();
+      throw erro;
+    }
+  }
+
+  it("valida amizade, dono e destinatário; duplicata concorrente gera um convite e aceite concorrente um vínculo", async () => {
+    const { app, dona, amiga, terceira, amizade, url, servidor } = await cenario();
+    try {
+      const enviar = (bearer = dona.bearer, recipientId = amiga.id) => pedir(app, "POST", url, bearer, { recipientId });
+      assert.equal((await enviar()).statusCode, 404);
+      assert.equal((await pedir(app, "POST", `/friends/requests/${amizade}/accept`, amiga.bearer)).statusCode, 204);
+      assert.equal((await enviar(terceira.bearer)).statusCode, 404);
+      assert.equal((await enviar(dona.bearer, terceira.id)).statusCode, 404);
+      const respostas = await Promise.all([enviar(), enviar()]);
+      assert.deepEqual(respostas.map((r) => r.statusCode).sort(), [201, 404]);
+      const convite = respostas.find((r) => r.statusCode === 201)?.json().invite;
+      assert.equal(convite.recipientId, amiga.id);
+      assert.equal(convite.code, undefined);
+      assert.deepEqual(await convitesAtivos(app, dona.bearer, servidor.id), [convite]);
+      const lerDm = (bearer: string) => pedir(app, "GET", `/friends/${amizade}/invites`, bearer);
+      assert.deepEqual((await lerDm(terceira.bearer)).json(), { invites: [] });
+      assert.deepEqual((await lerDm(dona.bearer)).json(), { invites: [] });
+      assert.deepEqual((await lerDm(amiga.bearer)).json().invites, [{
+        id: convite.id, serverId: servidor.id, serverName: servidor.name, expiresAt: convite.expiresAt, joined: false,
+      }]);
+      const aceitarDireto = (bearer: string, inviteId = convite.id) => pedir(app, "POST", "/invites/direct/accept", bearer, { inviteId });
+      const codigo = await gerar(app, dona.bearer, servidor.id);
+      assert.equal((await aceitarDireto(amiga.bearer, codigo.id)).statusCode, 404);
+      assert.deepEqual((await aceitarDireto(terceira.bearer)).json(), ERRO_CONVITE);
+      assert.deepEqual((await aceitarDireto(dona.bearer)).json(), ERRO_CONVITE);
+      for (const r of await Promise.all([aceitarDireto(amiga.bearer), aceitarDireto(amiga.bearer)])) {
+        assert.equal(r.statusCode, 200, r.body);
+        assert.equal(r.json().server.isOwner, false);
+      }
+      assert.deepEqual((await listarServidores(app, amiga.bearer)).json().servers.map((s: Servidor) => s.id), [servidor.id]);
+      assert.equal((await enviar()).statusCode, 404);
+      assert.equal((await lerDm(amiga.bearer)).json().invites[0].joined, true);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("nega convite direto vencido, revogado ou de amizade encerrada por bloqueio", async () => {
+    const { app, dona, amiga, amizade, url } = await cenario();
+    try {
+      assert.equal((await pedir(app, "POST", `/friends/requests/${amizade}/accept`, amiga.bearer)).statusCode, 204);
+      async function enviar() {
+        const r = await pedir(app, "POST", url, dona.bearer, { recipientId: amiga.id });
+        assert.equal(r.statusCode, 201);
+        return r.json().invite.id as string;
+      }
+      const aceitarDireto = (inviteId: string) => pedir(app, "POST", "/invites/direct/accept", amiga.bearer, { inviteId });
+      const vencido = await enviar();
+      relogio += DURACAO_CONVITE_MS;
+      assert.equal((await aceitarDireto(vencido)).statusCode, 404);
+      const revogado = await enviar();
+      assert.equal((await pedir(app, "POST", `${url}/${revogado}/revoke`, dona.bearer)).statusCode, 204);
+      assert.equal((await aceitarDireto(revogado)).statusCode, 404);
+      const lerDm = () => pedir(app, "GET", `/friends/${amizade}/invites`, amiga.bearer);
+      assert.deepEqual((await lerDm()).json().invites, []);
+      const bloqueado = await enviar();
+      assert.equal((await lerDm()).json().invites.length, 1);
+      assert.equal((await pedir(app, "POST", `/friends/${amizade}/block`, amiga.bearer)).statusCode, 204);
+      assert.equal((await aceitarDireto(bloqueado)).statusCode, 404);
+      assert.deepEqual((await lerDm()).json().invites, []);
+      assert.equal((await pedir(app, "POST", url, dona.bearer, { recipientId: amiga.id })).statusCode, 404);
     } finally {
       await app.close();
     }

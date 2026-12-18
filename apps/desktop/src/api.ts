@@ -25,6 +25,7 @@ import {
   problemaNoNomeDoServidor,
   problemaNoTextoDaMensagem,
   WS_CAMINHO,
+  presencaValida,
   type Amizade,
   type PessoaAmizade,
   type SolicitacaoAmizade,
@@ -96,6 +97,7 @@ export type ResultadoServidor = { ok: true; servidor: Servidor } | { ok: false; 
 
 // Convite ativo, como a lista devolve: nunca traz o código.
 export interface Convite {
+  recipientId?: string;
   id: string;
   createdAt: string;
   expiresAt: string;
@@ -257,6 +259,21 @@ export function gerarConvite(token: string, serverId: string, opcoes: Opcoes = {
   });
 }
 
+export function gerarConviteDireto(token: string, serverId: string, recipientId: string, opcoes: Opcoes = {}) {
+  if (!FORMATO_UUID.test(serverId) || !FORMATO_UUID.test(recipientId)) return Promise.resolve(ID_INVALIDO);
+  return requisitar<{ ok: true; convite: Convite }>({
+    metodo: "POST", caminho: `/servers/${serverId}/invites`, token, corpo: { recipientId },
+  }, opcoes, (status, corpo) => {
+    if (status === 201) {
+      const convite = ehObjeto(corpo) ? conviteValido(corpo.invite) : null;
+      return convite?.recipientId === recipientId ? { ok: true, convite } : INESPERADA;
+    }
+    if (status === 401) return SESSAO_INVALIDA;
+    if (status === 404) return NAO_ENCONTRADO;
+    return null;
+  });
+}
+
 // POST /servers/:id/invites/:inviteId/revoke com corpo {}: 204 sem corpo.
 export function revogarConvite(token: string, serverId: string, inviteId: string, opcoes: Opcoes = {}): Promise<ResultadoRevogacao> {
   if (!FORMATO_UUID.test(serverId) || !FORMATO_UUID.test(inviteId)) return Promise.resolve(ID_INVALIDO);
@@ -269,17 +286,52 @@ export function revogarConvite(token: string, serverId: string, inviteId: string
   });
 }
 
+export interface ConviteRecebido {
+  id: string;
+  serverId: string;
+  serverName: string;
+  expiresAt: string;
+  joined: boolean;
+}
+
+export function listarConvitesDiretos(token: string, amizadeId: string, opcoes: Opcoes = {}) {
+  if (!FORMATO_UUID.test(amizadeId)) return Promise.resolve(ID_INVALIDO);
+  return requisitar<{ ok: true; convites: ConviteRecebido[] }>({
+    metodo: "GET", caminho: `/friends/${amizadeId}/invites`, token,
+  }, opcoes, (status, corpo) => {
+    if (status === 401) return SESSAO_INVALIDA;
+    if (status !== 200) return null;
+    const convites = ehObjeto(corpo) ? listaValida(corpo.invites, conviteRecebidoValido) : null;
+    return convites === null ? INESPERADA : { ok: true, convites };
+  });
+}
+
+function conviteRecebidoValido(valor: unknown): ConviteRecebido | null {
+  if (!ehObjeto(valor)) return null;
+  const { id, serverId, serverName, expiresAt, joined } = valor;
+  if (typeof id !== "string" || !FORMATO_UUID.test(id) || typeof serverId !== "string" || !FORMATO_UUID.test(serverId)) return null;
+  if (typeof serverName !== "string" || problemaNoNomeDoServidor(serverName) !== null || limparNomeDoServidor(serverName) !== serverName || !dataValida(expiresAt) || typeof joined !== "boolean") return null;
+  return { id, serverId, serverName, expiresAt, joined };
+}
+
+export function aceitarConviteDireto(token: string, inviteId: string, opcoes: Opcoes = {}): Promise<ResultadoServidor> {
+  if (!FORMATO_UUID.test(inviteId)) return Promise.resolve(ID_INVALIDO);
+  return requisitar({ metodo: "POST", caminho: "/invites/direct/accept", token, corpo: { inviteId } }, opcoes, tratarEntradaPorConvite);
+}
+
 // POST /invites/accept com somente { code }. A conta é a do token.
 export function aceitarConvite(token: string, codigo: string, opcoes: Opcoes = {}): Promise<ResultadoServidor> {
-  return requisitar({ metodo: "POST", caminho: "/invites/accept", token, corpo: { code: codigo } }, opcoes, (status, corpo) => {
-    if (status === 200) {
-      const servidor = ehObjeto(corpo) ? servidorValido(corpo.server) : null;
-      return servidor === null ? INESPERADA : { ok: true, servidor };
-    }
-    if (status === 401) return SESSAO_INVALIDA;
-    if (status === 404) return NAO_ENCONTRADO;
-    return null;
-  });
+  return requisitar({ metodo: "POST", caminho: "/invites/accept", token, corpo: { code: codigo } }, opcoes, tratarEntradaPorConvite);
+}
+
+function tratarEntradaPorConvite(status: number, corpo: unknown): ResultadoServidor | null {
+  if (status === 200) {
+    const servidor = ehObjeto(corpo) ? servidorValido(corpo.server) : null;
+    return servidor === null ? INESPERADA : { ok: true, servidor };
+  }
+  if (status === 401) return SESSAO_INVALIDA;
+  if (status === 404) return NAO_ENCONTRADO;
+  return null;
 }
 
 // ── Canais de texto (1.3.2) ──────────────────────────────────────────────
@@ -440,6 +492,29 @@ export function responderSolicitacaoAmizade(
   });
 }
 
+export type AcaoContato = "remove" | "block" | "unblock";
+export type ResultadoBloqueados = { ok: true; pessoas: PessoaAmizade[] } | Falhou;
+
+export function listarBloqueados(token: string, opcoes: Opcoes = {}): Promise<ResultadoBloqueados> {
+  return requisitar({ metodo: "GET", caminho: "/friends/blocks", token }, opcoes, (status, corpo) => {
+    if (status === 401) return SESSAO_INVALIDA;
+    if (status !== 200) return null;
+    const pessoas = ehObjeto(corpo) ? listaValida(corpo.blocked, pessoaValida) : null;
+    return pessoas === null ? INESPERADA : { ok: true, pessoas };
+  });
+}
+
+export function alterarContato(token: string, id: string, acao: AcaoContato, opcoes: Opcoes = {}): Promise<ResultadoRevogacao> {
+  if (!FORMATO_UUID.test(id)) return Promise.resolve(ID_INVALIDO);
+  const caminho = acao === "unblock" ? `/friends/blocks/${id}/unblock` as const : `/friends/${id}/${acao}` as const;
+  return requisitar({ metodo: "POST", caminho, token, corpo: {} }, opcoes, (status) => {
+    if (status === 204) return { ok: true };
+    if (status === 401) return SESSAO_INVALIDA;
+    if (status === 404) return NAO_ENCONTRADO;
+    return null;
+  });
+}
+
 function tratarPerfil(status: number, corpo: unknown): ResultadoPerfil | null {
   if (status === 200) {
     const perfil = ehObjeto(corpo) ? perfilValido(corpo.profile) : null;
@@ -478,18 +553,23 @@ type Pedido =
         | `/servers/${string}/invites`
         | `/servers/${string}/invites/${string}/revoke`
         | "/invites/accept"
+        | "/invites/direct/accept"
         | `/servers/${string}/channels`
         | `/friends/${string}/messages`
         | `/servers/${string}/channels/${string}/messages`
         | "/friends/requests"
-        | `/friends/requests/${string}/${AcaoAmizade}`;
+        | `/friends/requests/${string}/${AcaoAmizade}`
+        | `/friends/${string}/${"remove" | "block"}`
+        | `/friends/blocks/${string}/unblock`;
       token: string;
-      corpo: { code?: string; name?: string; username?: string } | NovaMensagem;
+      corpo: { code?: string; name?: string; username?: string; recipientId?: string; inviteId?: string } | NovaMensagem;
     }
   | {
       metodo: "GET";
       caminho:
         | "/friends"
+        | "/friends/blocks"
+        | `/friends/${string}/invites`
         | "/friends/requests"
         | "/auth/me"
         | "/auth/me/profile"
@@ -731,16 +811,19 @@ function amizadeValida(valor: unknown): Amizade | null {
   const { id, since } = valor;
   const user = pessoaValida(valor.user);
   if (typeof id !== "string" || !FORMATO_UUID.test(id) || !dataValida(since) || user === null) return null;
-  return { id, since, user };
+  if (valor.presence === undefined) return { id, since, user };
+  return presencaValida(valor.presence) ? { id, since, user, presence: valor.presence } : null;
 }
 
 // { id, createdAt, expiresAt }: UUID e datas ISO reais. Campos a mais não são copiados.
 function conviteValido(valor: unknown): Convite | null {
   if (!ehObjeto(valor)) return null;
-  const { id, createdAt, expiresAt } = valor;
+  const { id, createdAt, expiresAt, recipientId } = valor;
   if (typeof id !== "string" || !FORMATO_UUID.test(id)) return null;
   if (!dataValida(createdAt) || !dataValida(expiresAt)) return null;
-  return { id, createdAt, expiresAt };
+  if (recipientId === undefined) return { id, createdAt, expiresAt };
+  if (typeof recipientId !== "string" || !FORMATO_UUID.test(recipientId)) return null;
+  return { id, createdAt, expiresAt, recipientId };
 }
 
 function conviteCriadoValido(valor: unknown): ConviteCriado | null {

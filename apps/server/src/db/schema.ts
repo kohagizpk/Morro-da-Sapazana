@@ -54,6 +54,38 @@ export const serverMembers = sqliteTable(
   ],
 );
 
+// Amizades (1.4.1). Uma linha por par de contas, nas duas direções: o índice
+// único usa o menor e o maior id, então A→B e B→A não convivem. requester_id
+// é sempre quem pediu primeiro. 'pending' vira 'accepted' só pelo aceite do
+// destinatário; recusa e cancelamento apagam a linha. Apagar qualquer uma das
+// contas apaga o vínculo. A identidade é o UUID, nunca o @.
+export const friendships = sqliteTable(
+  "friendships",
+  {
+    id: text("id").primaryKey(),
+    requesterId: text("requester_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    addresseeId: text("addressee_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    status: text("status", { enum: ["pending", "accepted"] }).notNull(),
+    // UTC em ISO 8601, gerados pelo backend. accepted_at só existe no aceite.
+    createdAt: text("created_at").notNull(),
+    acceptedAt: text("accepted_at"),
+  },
+  (tabela) => [
+    uniqueIndex("friendships_pair_unique").on(sql`min(requester_id, addressee_id)`, sql`max(requester_id, addressee_id)`),
+    index("friendships_requester_id_idx").on(tabela.requesterId),
+    index("friendships_addressee_id_idx").on(tabela.addresseeId),
+    check("friendships_not_self", sql`requester_id <> addressee_id`),
+    check(
+      "friendships_status",
+      sql`(status = 'pending' AND accepted_at IS NULL) OR (status = 'accepted' AND accepted_at IS NOT NULL)`,
+    ),
+  ],
+);
+
 // Convites (1.2.3). O código nunca é gravado: só o SHA-256 dele, único. O id
 // é o identificador administrativo (para listar e revogar), distinto do código.
 // Apagar o servidor apaga os convites dele.
@@ -65,13 +97,20 @@ export const serverInvites = sqliteTable(
       .notNull()
       .references(() => servers.id, { onDelete: "cascade" }),
     codeHash: text("code_hash").notNull().unique(),
+    recipientId: text("recipient_id").references(() => users.id, { onDelete: "cascade" }),
+    friendshipId: text("friendship_id").references(() => friendships.id, { onDelete: "cascade" }),
     // UTC em ISO 8601, gerados pelo backend. Vencido a partir de expires_at.
     createdAt: text("created_at").notNull(),
     expiresAt: text("expires_at").notNull(),
     // Preenchido ao revogar; nulo enquanto o convite não foi revogado.
     revokedAt: text("revoked_at"),
   },
-  (tabela) => [index("server_invites_server_id_created_at_idx").on(tabela.serverId, tabela.createdAt)],
+  (tabela) => [
+    index("server_invites_server_id_created_at_idx").on(tabela.serverId, tabela.createdAt),
+    index("server_invites_friendship_idx").on(tabela.friendshipId),
+    index("server_invites_recipient_idx").on(tabela.serverId, tabela.recipientId),
+    check("server_invites_direct_pair", sql`(recipient_id IS NULL) = (friendship_id IS NULL)`),
+  ],
 );
 
 // Canais de texto (1.3.1). O nome não repete dentro do mesmo servidor
@@ -122,38 +161,6 @@ export const channelMessages = sqliteTable(
   ],
 );
 
-// Amizades (1.4.1). Uma linha por par de contas, nas duas direções: o índice
-// único usa o menor e o maior id, então A→B e B→A não convivem. requester_id
-// é sempre quem pediu primeiro. 'pending' vira 'accepted' só pelo aceite do
-// destinatário; recusa e cancelamento apagam a linha. Apagar qualquer uma das
-// contas apaga o vínculo. A identidade é o UUID, nunca o @.
-export const friendships = sqliteTable(
-  "friendships",
-  {
-    id: text("id").primaryKey(),
-    requesterId: text("requester_id")
-      .notNull()
-      .references(() => users.id, { onDelete: "cascade" }),
-    addresseeId: text("addressee_id")
-      .notNull()
-      .references(() => users.id, { onDelete: "cascade" }),
-    status: text("status", { enum: ["pending", "accepted"] }).notNull(),
-    // UTC em ISO 8601, gerados pelo backend. accepted_at só existe no aceite.
-    createdAt: text("created_at").notNull(),
-    acceptedAt: text("accepted_at"),
-  },
-  (tabela) => [
-    uniqueIndex("friendships_pair_unique").on(sql`min(requester_id, addressee_id)`, sql`max(requester_id, addressee_id)`),
-    index("friendships_requester_id_idx").on(tabela.requesterId),
-    index("friendships_addressee_id_idx").on(tabela.addresseeId),
-    check("friendships_not_self", sql`requester_id <> addressee_id`),
-    check(
-      "friendships_status",
-      sql`(status = 'pending' AND accepted_at IS NULL) OR (status = 'accepted' AND accepted_at IS NOT NULL)`,
-    ),
-  ],
-);
-
 // O canal privado é a amizade. Apagar o vínculo apaga a conversa dos dois.
 export const directMessages = sqliteTable(
   "direct_messages",
@@ -175,5 +182,19 @@ export const directMessages = sqliteTable(
     uniqueIndex("direct_messages_author_channel_client_unique").on(tabela.authorId, tabela.channelId, tabela.clientMessageId),
     index("direct_messages_channel_id_seq_idx").on(tabela.channelId, tabela.seq),
     index("direct_messages_created_at_idx").on(tabela.createdAt),
+  ],
+);
+
+// Bloqueio direcional. Cada conta pode desfazer apenas os próprios bloqueios.
+export const userBlocks = sqliteTable(
+  "user_blocks",
+  {
+    blockerId: text("blocker_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    blockedId: text("blocked_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  },
+  (tabela) => [
+    uniqueIndex("user_blocks_pair_unique").on(tabela.blockerId, tabela.blockedId),
+    index("user_blocks_blocked_idx").on(tabela.blockedId),
+    check("user_blocks_not_self", sql`blocker_id <> blocked_id`),
   ],
 );

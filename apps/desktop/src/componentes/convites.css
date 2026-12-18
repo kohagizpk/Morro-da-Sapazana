@@ -59,3 +59,58 @@
 .convites li strong { color: var(--destaque); }
 .convites-confirmar, .convites-codigo { margin-top: 16px; }
 .convites-confirmar button:last-child { color: var(--erro-campo); }
+
+.convites-amigos {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--linha);
+}
+.convites-amigos input {
+  font: inherit;
+}
+.convites-amigos ul {
+  max-height: min(280px, 42vh);
+  overflow-y: auto;
+}
+.convites-amigo {
+  display: flex;
+  flex: 1 1 150px;
+  min-width: 0;
+  align-items: center;
+  gap: 10px;
+}
+.convites-arroba {
+  display: block;
+  color: var(--texto-suave);
+}
+
+.dm-convites {
+  padding: 8px 12px;
+  flex: none;
+  max-height: min(218px, 42vh);
+  overflow: auto;
+}
+.dm-convites__atalho > summary { cursor: pointer; }
+.dm-convites__escolher, .dm-convites__cartao {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.dm-convites__escolher select {
+  color: var(--texto);
+  background: var(--fundo);
+  border: 1px solid var(--linha);
+  padding: 6px;
+  max-width: 100%;
+}
+.dm-convites__lista { padding: 0; margin: 6px 0; list-style: none; }
+.dm-convites__cartao {
+  justify-content: space-between;
+  border: 1px solid var(--linha);
+  border-radius: 8px;
+  padding: 10px;
+  margin-top: 5px;
+  overflow-wrap: anywhere;
+}
+.dm-convites p { color: var(--texto-suave); font-size: 13px; }

@@ -128,8 +128,10 @@ export default function App() {
         acoesConversa={gerenciador.conversas}
         conversa={conversa}
         bloqueioEnvio={bloqueioEnvio}
+        definirPresenca={gerenciador.definirPresenca}
         tempoReal={tempoReal}
         aoReconectar={() => gerenciador.reconectarTempoReal()}
+        contatos={gerenciador}
         acoesAmizades={gerenciador.amizades}
         amizades={amizades}
         bloqueioAmizade={bloqueioAmizade}

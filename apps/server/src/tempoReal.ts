@@ -19,6 +19,7 @@
 import websocket from "@fastify/websocket";
 import {
   type EventoWs,
+  type Presenca,
   lerComandoWs,
   WS_CAMINHO,
   WS_FECHAMENTO,
@@ -59,6 +60,7 @@ export interface AvisoMensagem {
 }
 
 interface Conexao {
+  presenca: Presenca;
   socket: WebSocket;
   conta: string | null;
   // Fim do prazo do token, em ms.
@@ -166,6 +168,7 @@ export async function registrarTempoReal(
       const conexao: Conexao = {
         socket,
         conta: null,
+        presenca: "online",
         expiraEm: 0,
         inscricao: null,
         fila: Promise.resolve(),
@@ -205,6 +208,16 @@ export async function registrarTempoReal(
         }
         if (comando.type === "auth") {
           autenticar(conexao, comando.token);
+          return;
+        }
+        if (comando.type === "presence.set") {
+          enfileirar(conexao, async () => {
+            const id = conexao.conta;
+            if (!id || conexao.presenca === comando.status) return;
+            const antes = presenca(id);
+            conexao.presenca = comando.status;
+            informarMudanca(id, antes);
+          });
           return;
         }
         // Cancela já a entrega antiga. A fila também remove inscrições ainda pendentes.
@@ -248,6 +261,7 @@ export async function registrarTempoReal(
         fechar(conexao, WS_FECHAMENTO.MUITAS_CONEXOES, "Conexões demais nesta conta.");
         return;
       }
+      const antes = presenca(sessao.id);
       conexao.conta = sessao.id;
       conexao.expiraEm = sessao.exp * 1000;
       if (conexao.temporizador !== null) clearTimeout(conexao.temporizador);
@@ -257,6 +271,7 @@ export async function registrarTempoReal(
         Math.max(0, conexao.expiraEm - Date.now()),
       );
       enviar(conexao, { type: "auth.ok" });
+      informarMudanca(sessao.id, antes);
     });
   }
 
@@ -321,9 +336,11 @@ export async function registrarTempoReal(
 
   function limpar(conexao: Conexao): void {
     if (conexao.fechada) return;
+    const antes = conexao.conta ? presenca(conexao.conta) : undefined;
     conexao.fechada = true;
     desinscrever(conexao);
     conexoes.delete(conexao);
+    if (conexao.conta) informarMudanca(conexao.conta, antes);
     if (conexao.temporizador !== null) clearTimeout(conexao.temporizador);
     conexao.temporizador = null;
   }
@@ -377,12 +394,32 @@ export async function registrarTempoReal(
 
   // A conversa privada nunca entra nas inscrições dos canais de servidor.
   // Só a dupla recebe o aviso. Ler o conteúdo exige uma nova autorização HTTP.
-  function direta(channelId: string): void {
+  function direta(channelId: string, type: "direct.changed" | "direct.invites.changed" = "direct.changed"): void {
     void db.get(sql`SELECT requester_id, addressee_id FROM friendships
       WHERE id = ${channelId} AND status = 'accepted'`).then((ids) => {
-      if (ids) avisarContas(ids as [string, string], { type: "direct.changed", channelId });
+      if (ids) avisarContas(ids as [string, string], { type, channelId });
     }).catch(() => console.error("Falha ao avisar a conversa privada."));
   }
 
-  return { mensagem, amizades, direta };
+  // A preferência de silêncio tem prioridade, depois uma janela em uso.
+  function presenca(id: string): Presenca | undefined {
+    let estado: Presenca | undefined;
+    for (const c of conexoes) {
+      if (c.conta !== id) continue;
+      if (c.presenca === "dnd") return "dnd";
+      if (!estado || c.presenca === "online") estado = c.presenca;
+    }
+    return estado;
+  }
+
+  function informarMudanca(id: string, antes: Presenca | undefined): void {
+    if (conexoes.size === 0 || presenca(id) === antes) return;
+    // O aviso não identifica quem mudou. GET /friends reconfere os vínculos.
+    void db.all(sql`SELECT CASE WHEN requester_id = ${id} THEN addressee_id ELSE requester_id END
+      FROM friendships WHERE status = 'accepted' AND (requester_id = ${id} OR addressee_id = ${id})`)
+      .then((linhas) => amizades((linhas as [string][]).map(([outro]) => outro)))
+      .catch(() => console.error("Falha ao sincronizar presença."));
+  }
+
+  return { mensagem, amizades, direta, presenca };
 }

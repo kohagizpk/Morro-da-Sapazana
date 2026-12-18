@@ -294,6 +294,17 @@ describe("tempo real: desktop com servidor isolado", () => {
       }), acao);
     }
     assert.deepEqual(terceiros, []);
+    const situacao = (g: GerenciadorSessao) => g.amizades.estado().amigos[0]?.presence;
+    await ate(() => situacao(ana) === "online" && situacao(bia) === "online", "presença após aceitar");
+    ana.definirPresenca("away");
+    outra.definirPresenca("dnd");
+    await ate(() => situacao(bia) === "dnd", "não perturbe tem prioridade");
+    outra.definirPresenca("online");
+    await ate(() => situacao(bia) === "online", "uma janela ativa");
+    outra.definirPresenca("away");
+    await ate(() => situacao(bia) === "away", "duas janelas ausentes");
+    bia.definirPresenca("dnd");
+    await ate(() => situacao(ana) === "dnd", "Bia em não perturbe");
     const amizade = ana.amizades.estado().amigos[0].id;
     const dupla = [ana, outra, bia];
     for (const g of dupla) g.conversas.abrir(DIRETA, amizade);
@@ -310,6 +321,13 @@ describe("tempo real: desktop com servidor isolado", () => {
     assert.equal((await bia.conversas.enviar("recebi")).tipo, "enviada");
     await ate(() => dupla.every((g) => textos(g).length === 3), "resposta recebida");
     for (const g of dupla) assert.deepEqual(textos(g), ["conversa particular", "durante a queda", "recebi"]);
+    await ate(() => situacao(ana) === "dnd", "não perturbe após reconectar");
+    outra.sair();
+    bia.definirPresenca("online");
+    await ate(() => situacao(ana) === "online", "outra janela ainda conectada");
+    assert.equal(situacao(bia), "away");
+    ana.sair();
+    await ate(() => bia.amizades.estado().amigos.length === 1 && !situacao(bia), "última sessão saiu");
     assert.deepEqual(terceiros, []);
     for (const g of janelas) g.sair();
   });

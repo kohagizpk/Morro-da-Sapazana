@@ -11,7 +11,7 @@
 //   de outra pessoa: o mesmo 404.
 // - Nada de corpo, perfil ou token vai para o terminal.
 import { randomUUID } from "node:crypto";
-import { FORMATO_UUID, nomeCanonico, type SolicitacaoAmizade } from "@sapazana/shared";
+import { FORMATO_UUID, nomeCanonico, type Presenca, type SolicitacaoAmizade } from "@sapazana/shared";
 import { sql } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import { chaveDaConta, consultarSessao, sessaoInvalida } from "./auth/conta.ts";
@@ -45,7 +45,7 @@ const ESQUEMA_AMIZADE = {
   type: "object",
   additionalProperties: false,
   required: ["id", "since", "user"],
-  properties: { id: { type: "string" }, since: { type: "string" }, user: ESQUEMA_PESSOA },
+  properties: { id: { type: "string" }, since: { type: "string" }, presence: { type: "string" }, user: ESQUEMA_PESSOA },
 } as const;
 
 const PARAMS = { type: "object", required: ["id"], properties: { id: { type: "string" } } } as const;
@@ -58,6 +58,7 @@ export async function contatosDaConta(db: Banco, id: string): Promise<string[]> 
 }
 
 export interface OpcoesAmizades {
+  presenca(id: string): Presenca | undefined;
   aoMudar(ids: string[]): void;
   db: Banco;
   agora: () => number;
@@ -97,6 +98,10 @@ export function registrarRotasAmizades(app: FastifyInstance, opcoes: OpcoesAmiza
   const outro = (eu: string) => sql`JOIN users u ON u.id = CASE WHEN f.requester_id = ${eu} THEN f.addressee_id ELSE f.requester_id END
     WHERE (f.requester_id = ${eu} OR f.addressee_id = ${eu})`;
 
+  const bloqueado = (eu: string, alvo: string) => sql`EXISTS (
+    SELECT 1 FROM user_blocks WHERE (blocker_id = ${eu} AND blocked_id = ${alvo})
+      OR (blocker_id = ${alvo} AND blocked_id = ${eu}))`;
+
   app.post(
     "/friends/requests",
     {
@@ -135,7 +140,7 @@ export function registrarRotasAmizades(app: FastifyInstance, opcoes: OpcoesAmiza
       const gravado = await db.get(sql`
         INSERT INTO friendships (id, requester_id, addressee_id, status, created_at)
         SELECT ${id}, ${eu}, id, 'pending', ${new Date(agora()).toISOString()} FROM users
-        WHERE id = ${alvoId} AND username = ${leitura.username}
+        WHERE id = ${alvoId} AND username = ${leitura.username} AND NOT ${bloqueado(eu, alvoId)}
           AND (SELECT count(*) FROM friendships WHERE requester_id = ${eu} AND status = 'pending') < ${PENDENTES_ENVIADOS_MAXIMO}
         ON CONFLICT DO NOTHING
         RETURNING id`);
@@ -150,6 +155,8 @@ export function registrarRotasAmizades(app: FastifyInstance, opcoes: OpcoesAmiza
       }
 
       // Não gravou: descobre o motivo sem tratar erro do banco como conflito.
+      const [semContato] = (await db.get(sql`SELECT ${bloqueado(eu, alvoId)}`)) as [number];
+      if (semContato) return resposta.code(404).send(ERRO_CONTA);
       const existente = (await db.get(sql`SELECT status, requester_id = ${eu} FROM friendships
         WHERE (requester_id = ${eu} AND addressee_id = ${alvoId}) OR (requester_id = ${alvoId} AND addressee_id = ${eu})`)) as
         | [string, number]
@@ -228,10 +235,58 @@ export function registrarRotasAmizades(app: FastifyInstance, opcoes: OpcoesAmiza
       const linhas = (await db.all(sql`SELECT f.id, f.accepted_at, u.id, u.username, u.display_name
         FROM friendships f ${outro(eu)} AND f.status = 'accepted'
         ORDER BY u.username`)) as Linha[];
-      const friends = linhas.map(paraItem).map(({ data, ...resto }) => ({ ...resto, since: data }));
+      const friends = linhas.map(paraItem).map(({ data, ...resto }) => ({ ...resto, since: data, presence: opcoes.presenca(resto.user.id) }));
       return resposta.code(200).send({ friends });
     },
   );
+
+  app.get("/friends/blocks", {
+    onRequest: semCache,
+    schema: { response: {
+      200: { type: "object", required: ["blocked"], properties: {
+        blocked: { type: "array", items: ESQUEMA_PESSOA },
+      } },
+      "4xx": ESQUEMA_ERRO,
+    } },
+  }, async (requisicao, resposta) => {
+    const eu = await contaDaSessao(requisicao.headers.authorization);
+    if (eu === null) return sessaoInvalida(resposta);
+    const linhas = (await db.all(sql`SELECT u.id, u.username, u.display_name
+      FROM user_blocks b JOIN users u ON u.id = b.blocked_id
+      WHERE b.blocker_id = ${eu} ORDER BY u.username`)) as [string, string, string][];
+    return resposta.send({ blocked: linhas.map(([id, username, displayName]) => ({ id, username, displayName })) });
+  });
+
+  const relacao = (id: string, eu: string) => sql`id = ${id} AND (requester_id = ${eu} OR addressee_id = ${eu})`;
+  const contatos = {
+    "/friends/:id/remove": (id: string, eu: string) => sql`DELETE FROM friendships
+      WHERE ${relacao(id, eu)} AND status = 'accepted'
+      RETURNING CASE WHEN requester_id = ${eu} THEN addressee_id ELSE requester_id END`,
+    "/friends/:id/block": (id: string, eu: string) => sql`INSERT INTO user_blocks (blocker_id, blocked_id)
+      SELECT ${eu}, CASE WHEN requester_id = ${eu} THEN addressee_id ELSE requester_id END
+      FROM friendships WHERE ${relacao(id, eu)}
+      ON CONFLICT DO NOTHING RETURNING blocked_id`,
+    "/friends/blocks/:id/unblock": (id: string, eu: string) => sql`DELETE FROM user_blocks
+      WHERE blocker_id = ${eu} AND blocked_id = ${id} RETURNING blocked_id`,
+  };
+
+  for (const [caminho, comando] of Object.entries(contatos)) {
+    app.post<{ Params: { id: string } }>(
+      caminho,
+      { bodyLimit: LIMITE_CORPO_BYTES, onRequest: semCache, schema: { params: PARAMS, response: { "4xx": ESQUEMA_ERRO } } },
+      async (requisicao, resposta) => {
+        const eu = await contaDaSessao(requisicao.headers.authorization);
+        if (eu === null) return sessaoInvalida(resposta);
+        const { id } = requisicao.params;
+        if (!FORMATO_UUID.test(id)) return resposta.code(400).send(ERRO_ID);
+        if (requisicao.body === null || !corpoVazio(requisicao.body)) return resposta.code(400).send(ERRO_CORPO_VAZIO);
+        const alvo = (await db.get(comando(id, eu))) as [string] | undefined;
+        if (!alvo) return resposta.code(404).send(ERRO_CONTA);
+        opcoes.aoMudar([eu, alvo[0]]);
+        return resposta.code(204).send();
+      },
+    );
+  }
 
   // Cada ação é um comando condicional: só a pessoa certa, só se ainda pendente.
   const acoes = {

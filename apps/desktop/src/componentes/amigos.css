@@ -281,3 +281,68 @@
     flex: 1 1 auto;
   }
 }
+
+.presenca__controle {
+  display: grid;
+  gap: 7px;
+  border-top: 1px solid var(--linha);
+  padding-top: 14px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.presenca__controle select {
+  width: 100%;
+  min-width: 0;
+  font: inherit;
+  color: var(--texto);
+  background: var(--fundo);
+  border: 1px solid var(--linha);
+  border-radius: 8px;
+  padding: 8px;
+}
+.presenca__controle select:focus-visible {
+  outline: 2px solid var(--acao);
+  outline-offset: 2px;
+}
+.presenca {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--texto-suave);
+  font-size: 13px;
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
+.presenca::before {
+  content: "";
+  width: 9px;
+  height: 9px;
+  flex: none;
+  border-radius: 50%;
+  background: currentColor;
+}
+.presenca[data-estado="online"]::before { background: #22b378; }
+.presenca[data-estado="away"]::before { background: #e4a62d; }
+.presenca[data-estado="dnd"]::before {
+  background: linear-gradient(white, white) center / 5px 2px no-repeat #e34255;
+}
+
+.amigos__opcoes summary,
+.amigos > details > summary {
+  width: fit-content;
+  padding: 8px;
+  cursor: pointer;
+}
+
+.amigos__opcoes[open] {
+  flex-basis: 100%;
+}
+
+.amigos__opcoes .amigos__acoes {
+  margin-top: 6px;
+}
+
+.amigos__opcoes .amigos__acoes > p {
+  flex-basis: 100%;
+  margin: 0;
+}

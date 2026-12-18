@@ -1,6 +1,8 @@
+import { AcoesDaPessoa, ListaBloqueados, type AcoesContatos } from "./Contatos";
 // Amigos (1.4.2): Todos, Recebidas, Enviadas e Adicionar amigo. O estado vem de
 // amizades.ts (memória). Nomes sempre como texto React; nunca mostra UUID.
 // A sessão sincroniza as listas ao receber avisos ou reconectar.
+import { type Presenca, presencaValida } from "@sapazana/shared";
 import { useEffect, useRef, useState, type FormEvent, type RefObject } from "react";
 import { Check, CircleAlert, CircleCheck, LoaderCircle, RotateCw, Send, UserPlus, Users, X } from "lucide-react";
 import type { AcaoAmizade, PessoaAmizade } from "../api";
@@ -23,13 +25,29 @@ type Aviso = { tipo: "status" | "alerta"; texto: string } | null;
 
 const NOMES_ABAS = { todos: "Todos", recebidas: "Recebidas", enviadas: "Enviadas" } as const;
 
+const ROTULOS = { online: "Online", away: "Ausente", dnd: "Não perturbe", offline: "Offline" };
+
+export function EstadoPessoa({ estado, disponivel }: { estado?: Presenca; disponivel: boolean }) {
+  const valor = estado ?? "offline";
+  return (
+    <span className="presenca" data-estado={disponivel ? valor : "incerto"}>
+      {disponivel ? ROTULOS[valor] : "Sem conexão com a presença"}
+    </span>
+  );
+}
+
 // Navegação contextual: na coluna ao lado da faixa ou, em janela estreita, no
 // topo do painel. Só uma existe na página por vez.
 export function NavegacaoAmigos({
+  modo, presenca, conectado, aoMudar,
   estado,
   aba,
   aoEscolher,
 }: {
+  modo: Presenca;
+  presenca: Presenca;
+  conectado: boolean;
+  aoMudar: (estado: Presenca) => void;
   estado: EstadoAmizades;
   aba: AbaAmigos;
   aoEscolher: (aba: AbaAmigos) => void;
@@ -69,11 +87,25 @@ export function NavegacaoAmigos({
           Adicionar amigo
         </button>
       </div>
+      <div className="presenca__controle">
+        <label htmlFor="minha-presenca">Meu status</label>
+        <select id="minha-presenca" value={modo} onChange={(e) => {
+          const valor = e.currentTarget.value;
+          if (presencaValida(valor)) aoMudar(valor);
+        }}>
+          <option value="online">Online (automático)</option>
+          <option value="away">Ausente</option>
+          <option value="dnd">Não perturbe</option>
+        </select>
+        <EstadoPessoa estado={presenca} disponivel={conectado} />
+      </div>
     </nav>
   );
 }
 
 export function PainelAmigos({
+  contatos,
+  conectado,
   estado,
   aba,
   bloqueio,
@@ -81,6 +113,8 @@ export function PainelAmigos({
   aoEscolher,
   aoConversar,
 }: {
+  contatos: AcoesContatos;
+  conectado: boolean;
   aoConversar: (id: string) => void;
   estado: EstadoAmizades;
   aba: AbaAmigos;
@@ -89,6 +123,7 @@ export function PainelAmigos({
   aoEscolher: (aba: AbaAmigos) => void;
 }) {
   const [aviso, setAviso] = useState<Aviso>(null);
+  const [revisaoBloqueados, setRevisaoBloqueados] = useState(0);
   // Trocar de aba apaga o aviso da anterior.
   // biome-ignore lint/correctness/useExhaustiveDependencies: só a troca de aba limpa o aviso.
   useEffect(() => setAviso(null), [aba]);
@@ -109,8 +144,9 @@ export function PainelAmigos({
       {aba === "adicionar" ? (
         <FormularioAmigo estado={estado} bloqueio={bloqueio} acoes={acoes} avisar={setAviso} aoVerEnviadas={() => aoEscolher("enviadas")} />
       ) : (
-        <ListaAmigos aoConversar={aoConversar} estado={estado} aba={aba} acoes={acoes} avisar={setAviso} aoAdicionar={() => aoEscolher("adicionar")} />
+        <ListaAmigos aoAlterarContato={() => setRevisaoBloqueados((n) => n + 1)} contatos={contatos} conectado={conectado} aoConversar={aoConversar} estado={estado} aba={aba} acoes={acoes} avisar={setAviso} aoAdicionar={() => aoEscolher("adicionar")} />
       )}
+      {aba === "todos" && <ListaBloqueados contatos={contatos} revisaoExterna={revisaoBloqueados} />}
     </div>
   );
 }
@@ -151,7 +187,7 @@ function Situacao({ estado, aoAtualizar }: { estado: EstadoAmizades; aoAtualizar
   );
 }
 
-function Pessoa({ pessoa }: { pessoa: PessoaAmizade }) {
+function Pessoa({ pessoa, estado }: { pessoa: PessoaAmizade; estado?: React.ReactNode }) {
   return (
     <span className="amigos__pessoa">
       <span className="servidores__avatar" aria-hidden="true">
@@ -160,6 +196,7 @@ function Pessoa({ pessoa }: { pessoa: PessoaAmizade }) {
       <span className="amigos__nomes">
         <span className="amigos__nome">{pessoa.displayName}</span>
         <span className="amigos__arroba">@{pessoa.username}</span>
+        {estado}
       </span>
     </span>
   );
@@ -174,6 +211,9 @@ const ACOES: Record<AcaoAmizade, { rotulo: string; feito: (p: PessoaAmizade) => 
 };
 
 function ListaAmigos({
+  contatos,
+  aoAlterarContato,
+  conectado,
   estado,
   aba,
   acoes,
@@ -182,10 +222,13 @@ function ListaAmigos({
   aoAdicionar,
 }: {
   estado: EstadoAmizades;
+  contatos: AcoesContatos;
+  aoAlterarContato: () => void;
   aba: Exclude<AbaAmigos, "adicionar">;
   acoes: AcoesAmizades;
   avisar: (aviso: Aviso) => void;
   aoConversar: (id: string) => void;
+  conectado: boolean;
   aoAdicionar: () => void;
 }) {
   const lista = useRef<HTMLUListElement>(null);
@@ -204,7 +247,7 @@ function ListaAmigos({
     if (resultado.tipo === "feito" || resultado.tipo === "resolvida") focarDepoisDeRemover(lista, titulo, indice);
   }
 
-  const itens: { id: string; user: PessoaAmizade }[] = aba === "todos" ? estado.amigos : aba === "recebidas" ? estado.recebidas : estado.enviadas;
+  const itens: { id: string; user: PessoaAmizade; presence?: Presenca }[] = aba === "todos" ? estado.amigos : aba === "recebidas" ? estado.recebidas : estado.enviadas;
   const vazio = {
     todos: "Você ainda não tem amigos. Envie uma solicitação pelo @ exato de alguém.",
     recebidas: "Nenhuma solicitação recebida aguardando resposta.",
@@ -230,12 +273,19 @@ function ListaAmigos({
         <ul ref={lista} className="amigos__lista" aria-labelledby="titulo-lista-amigos">
           {itens.map((item, indice) => (
             <li key={item.id} className="amigos__linha" data-linha="">
-              <Pessoa pessoa={item.user} />
+              <Pessoa pessoa={item.user} estado={aba === "todos" && (
+                <EstadoPessoa estado={item.presence} disponivel={conectado && !estado.falhaLeitura} />
+              )} />
               {aba === "todos" && (
                 <button type="button" className="botao-conta" data-amizade={item.id} aria-label={`Conversar com @${item.user.username}`} onClick={() => aoConversar(item.id)}>
                   Conversar
                 </button>
               )}
+              <AcoesDaPessoa id={item.id} nome={item.user.username} amigo={aba === "todos"} contatos={contatos}
+                aoConcluir={() => {
+                  aoAlterarContato();
+                  focarDepoisDeRemover(lista, titulo, indice);
+                }} />
               {aba !== "todos" && (
                 <span className="amigos__acoes">
                   {(aba === "recebidas" ? (["accept", "decline"] as const) : (["cancel"] as const)).map((acao) => (

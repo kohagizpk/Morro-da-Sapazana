@@ -1,3 +1,5 @@
+import ConvitesNaDm, { type AcoesConvitesDaDm } from "./ConvitesNaDm";
+import type { AcoesContatos } from "./Contatos";
 import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import { CircleAlert, Crown, Ticket, UserPlus, LoaderCircle, LogOut, Plus, RotateCw, Users } from "lucide-react";
 import { NOME_SERVIDOR_MAXIMO } from "@sapazana/shared";
@@ -5,7 +7,10 @@ import type { AlteracaoPerfil, Canal, Servidor } from "../api";
 import { formatarDataDaConta, inicialDoNome } from "../mensagens";
 import type { EstadoConversa } from "../conversa";
 import type { EstadoAmizades } from "../amizades";
-import { NavegacaoAmigos, PainelAmigos, type AbaAmigos, type AcoesAmizades } from "./Amigos";
+import type { Presenca } from "@sapazana/shared";
+import { acompanharAtividade } from "../presenca";
+import { RELOGIO_DO_SISTEMA } from "../sessao";
+import { EstadoPessoa, NavegacaoAmigos, PainelAmigos, type AbaAmigos, type AcoesAmizades } from "./Amigos";
 import type { EstadoTempoReal } from "../tempoReal";
 import { DIRETA } from "../api";
 import Conversa, { type AcoesConversa } from "./Conversa";
@@ -37,8 +42,9 @@ function assinarJanela(avisar: () => void) {
 const janelaEstreita = () => window.matchMedia(JANELA_ESTREITA).matches;
 
 interface Props {
+  definirPresenca: (estado: Presenca) => void;
   aoExcluir: (senha: string) => Promise<string>;
-  convites: AcoesConvites;
+  convites: AcoesConvites & AcoesConvitesDaDm;
   acoesCanais: AcoesCanais;
   canais: EstadoCanais;
   acoesConversa: AcoesConversa & Pick<GerenciadorSessao["conversas"], "abrir" | "fechar">;
@@ -46,6 +52,7 @@ interface Props {
   bloqueioEnvio: number | null;
   tempoReal: EstadoTempoReal;
   aoReconectar: () => void;
+  contatos: AcoesContatos;
   acoesAmizades: AcoesAmizades;
   amizades: EstadoAmizades;
   bloqueioAmizade: number | null;
@@ -76,8 +83,10 @@ export default function TelaServidores({
   acoesConversa,
   conversa,
   bloqueioEnvio,
+  definirPresenca,
   tempoReal,
   aoReconectar,
+  contatos,
   acoesAmizades,
   amizades,
   bloqueioAmizade,
@@ -99,6 +108,23 @@ export default function TelaServidores({
     if (!usuario) setPainel(null);
   }, [usuario]);
   const [visao, setVisao] = useState<Visao>("servidores");
+  const [modo, setModo] = useState<Presenca>("online");
+  const [presenca, setPresenca] = useState<Presenca>("online");
+  useEffect(() => {
+    function publicar(estado: Presenca) {
+      setPresenca(estado);
+      definirPresenca(estado);
+    }
+    publicar(modo);
+    if (modo !== "online") return;
+    const monitor = acompanharAtividade(RELOGIO_DO_SISTEMA, publicar);
+    const eventos = ["pointerdown", "pointermove", "keydown", "wheel", "focus"];
+    for (const evento of eventos) window.addEventListener(evento, monitor.atividade, { passive: true });
+    return () => {
+      for (const evento of eventos) window.removeEventListener(evento, monitor.atividade);
+      monitor.encerrar();
+    };
+  }, [definirPresenca, modo]);
   const [abaAmigos, setAbaAmigos] = useState<AbaAmigos>("todos");
   const mostrarAmigos = visao === "amigos" && usuario !== null;
   const [selecionado, setSelecionado] = useState<string | null>(null);
@@ -306,7 +332,7 @@ export default function TelaServidores({
         ? canalAtivo.name
         : "Visão geral";
   const navegacaoAmigos = (
-    <NavegacaoAmigos estado={amizades} aba={abaAmigos} aoEscolher={escolherAba} />
+    <NavegacaoAmigos modo={modo} presenca={presenca} conectado={tempoReal.fase === "ligado"} aoMudar={setModo} estado={amizades} aba={abaAmigos} aoEscolher={escolherAba} />
   );
   const repetidos = nomesRepetidos(lista);
   const listaCanais: ReactNode = ativo && (
@@ -448,16 +474,21 @@ export default function TelaServidores({
               tempoReal={tempoReal}
               aoReconectar={aoReconectar}
               barra={(atualizar, lendo) => (
-                <div className="conversa__barra">
-                  <p className="canais__origem"><span>Conversa privada com <strong>@{amigo.user.username}</strong></span></p>
-                  {tempoReal.fase === "pausado" && (
-                    <button type="button" className="botao-conta" disabled={lendo} onClick={atualizar}>Atualizar</button>
-                  )}
-                  <button type="button" className="botao-conta" onClick={() => {
-                    escolherAba("todos");
-                    requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-amizade="${amigo.id}"]`)?.focus());
-                  }}>Voltar aos amigos</button>
-                </div>
+                <>
+                  <div className="conversa__barra">
+                    <p className="canais__origem"><span>Conversa privada com <strong>@{amigo.user.username}</strong></span></p>
+                    <EstadoPessoa estado={amigo.presence} disponivel={tempoReal.fase === "ligado" && !amizades.falhaLeitura} />
+                    {tempoReal.fase === "pausado" && (
+                      <button type="button" className="botao-conta" disabled={lendo} onClick={atualizar}>Atualizar</button>
+                    )}
+                    <button type="button" className="botao-conta" onClick={() => {
+                      escolherAba("todos");
+                      requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-amizade="${amigo.id}"]`)?.focus());
+                    }}>Voltar aos amigos</button>
+                  </div>
+                  <ConvitesNaDm key={amigo.id} amizadeId={amigo.id} amigoId={amigo.user.id}
+                    servidores={lista} acoes={convites} abrirServidor={escolherServidor} />
+                </>
               )}
             />
           </div>
@@ -472,6 +503,8 @@ export default function TelaServidores({
               </div>
             )}
             <PainelAmigos
+              contatos={contatos}
+              conectado={tempoReal.fase === "ligado"}
               aoConversar={(id) => {
                 setDmId(id);
                 requestAnimationFrame(() => titulo.current?.focus());
