@@ -651,3 +651,36 @@ describe("canais de voz: migração", () => {
     }
   });
 });
+
+describe("perfil de outra pessoa (cartão)", () => {
+  it("lê quem divide servidor (e a si mesmo); terceiros e IDs soltos recebem 404", async () => {
+    const app = await abrir();
+    try {
+      const dona = await criarConta(app, "dona_card");
+      const membro = await criarConta(app, "membro_card");
+      const terceiro = await criarConta(app, "terceiro_card");
+      const serverId = await novoServidor(app, dona.bearer, "Morro");
+      await convidar(app, dona, serverId, membro);
+      const salvar = await app.inject({
+        method: "PATCH",
+        url: "/auth/me/profile",
+        headers: { authorization: dona.bearer, "content-type": "application/json" },
+        payload: JSON.stringify({ bio: "oi, sou a dona" }),
+      });
+      assert.equal(salvar.statusCode, 200, salvar.body);
+      const ler = (bearer: string, id: string) =>
+        app.inject({ method: "GET", url: `/users/${id}/profile`, headers: { authorization: bearer } });
+
+      const visto = await ler(membro.bearer, dona.id);
+      assert.equal(visto.statusCode, 200, visto.body);
+      assert.deepEqual(visto.json(), { profile: { id: dona.id, username: "dona_card", displayName: "dona_card", bio: "oi, sou a dona" } });
+      assert.equal((await ler(dona.bearer, dona.id)).statusCode, 200, "a si mesma");
+      assert.equal((await ler(terceiro.bearer, dona.id)).statusCode, 404, "sem servidor em comum");
+      assert.equal((await ler(membro.bearer, INEXISTENTE)).statusCode, 404);
+      assert.equal((await ler(membro.bearer, "nao-e-uuid")).statusCode, 400);
+      assert.equal((await app.inject({ method: "GET", url: `/users/${dona.id}/profile` })).statusCode, 401);
+    } finally {
+      await app.close();
+    }
+  });
+});

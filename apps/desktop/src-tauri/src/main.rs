@@ -24,6 +24,20 @@ fn main() {
         .plugin(tauri_plugin_process::init());
     #[cfg(any(all(dev, target_os = "linux"), all(windows, feature = "diagnostico-teste")))]
     let builder = diagnostico_midia::instalar(builder);
+    // Chamadas de voz no Linux: o WebKitGTK recusa o microfone quando ninguém
+    // responde ao pedido (e não mostra pergunta nenhuma). Libera só o microfone,
+    // só para a janela principal; câmera, tela e o resto continuam recusados.
+    // No Windows a WebView2 pergunta sozinha. Em `tauri dev` no Linux, quem
+    // responde é o diagnóstico acima.
+    #[cfg(all(target_os = "linux", not(dev)))]
+    let builder = builder.on_permission_request(|webview, tipo| {
+        use tauri::webview::{PermissionKind, PermissionResponse};
+        if webview.label() == "main" && matches!(tipo, PermissionKind::Microphone) {
+            PermissionResponse::Allow
+        } else {
+            PermissionResponse::Deny
+        }
+    });
     builder
         .run(tauri::generate_context!())
         .expect("erro ao iniciar o Morro da Sapazana");

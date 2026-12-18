@@ -97,6 +97,10 @@ export class Chamada {
   get mudo(): boolean {
     return this.#mudo;
   }
+  // O microfone desta pessoa (só dentro da chamada), para medir quando ela fala.
+  get microfoneLocal(): MediaStream | null {
+    return this.#microfone;
+  }
   pessoas(): ReadonlyMap<string, Pessoa> {
     return new Map([...this.#pares].map(([id, par]) => [id, par.pessoa]));
   }

@@ -583,6 +583,9 @@ export type AlvoImagem = { tipo: "avatar" | "banner" } | { tipo: "icone"; server
 type CaminhoImagem = "/auth/me/avatar" | "/auth/me/banner" | `/servers/${string}/icon`;
 export type ResultadoImagem = { ok: true; version: string } | Falhou;
 export type ResultadoMembros = { ok: true; membros: PessoaAmizade[] } | Falhou;
+// Cartão de perfil de outra pessoa: o que as telas mostram além do nome.
+export type PerfilPublico = PessoaAmizade & { bio: string };
+export type ResultadoPerfilPublico = { ok: true; perfil: PerfilPublico } | Falhou;
 // Imagens enviadas demoram mais que um JSON; 20 s cobrem uma rede lenta.
 const PRAZO_IMAGEM_MS = 20_000;
 
@@ -635,6 +638,21 @@ export function listarMembros(token: string, serverId: string, opcoes: Opcoes = 
     if (status !== 200) return null;
     const membros = ehObjeto(corpo) ? listaValida(corpo.members, pessoaValida) : null;
     return membros === null ? INESPERADA : { ok: true, membros };
+  });
+}
+
+// GET /users/:id/profile: a própria conta, quem divide servidor ou amizade.
+export function consultarPerfilDe(token: string, userId: string, opcoes: Opcoes = {}): Promise<ResultadoPerfilPublico> {
+  if (!FORMATO_UUID.test(userId)) return Promise.resolve(ID_INVALIDO);
+  return requisitar({ metodo: "GET", caminho: `/users/${userId}/profile`, token }, opcoes, (status, corpo) => {
+    if (status === 401) return SESSAO_INVALIDA;
+    if (status === 404) return NAO_ENCONTRADO;
+    if (status !== 200) return null;
+    const bruto = ehObjeto(corpo) ? corpo.profile : null;
+    const pessoa = pessoaValida(bruto);
+    const bio = ehObjeto(bruto) ? bruto.bio : null;
+    if (pessoa === null || pessoa.id !== userId || typeof bio !== "string" || problemaNaBio(bio) !== null) return INESPERADA;
+    return { ok: true, perfil: { ...pessoa, bio } };
   });
 }
 
@@ -701,6 +719,7 @@ type Pedido =
         | `/servers/${string}/invites`
         | `/servers/${string}/channels`
         | `/servers/${string}/members`
+        | `/users/${string}/profile`
         | `/friends/${string}/messages${string}`
         | `/servers/${string}/channels/${string}/messages${string}`;
       token: string;

@@ -185,6 +185,66 @@ export function registrarRotasCanais(app: FastifyInstance, opcoes: { db: Banco; 
     },
   );
 
+  // Cartão de perfil: nome, @ e bio de uma pessoa. Quem lê é a própria conta,
+  // alguém que divide um servidor com ela ou um amigo (ou com pedido pendente);
+  // para qualquer outra pessoa, ou ID inexistente, a resposta é a mesma: 404.
+  // Foto e banner já são públicos em /users/:id/avatar|banner.
+  app.get<{ Params: { userId: string } }>(
+    "/users/:userId/profile",
+    {
+      onRequest: semCache,
+      schema: {
+        params: { type: "object", required: ["userId"], properties: { userId: { type: "string" } } },
+        response: {
+          200: {
+            type: "object",
+            additionalProperties: false,
+            required: ["profile"],
+            properties: {
+              profile: {
+                type: "object",
+                additionalProperties: false,
+                required: ["id", "username", "displayName", "bio"],
+                properties: {
+                  id: { type: "string" },
+                  username: { type: "string" },
+                  displayName: { type: "string" },
+                  bio: { type: "string" },
+                },
+              },
+            },
+          },
+          "4xx": ESQUEMA_ERRO,
+        },
+      },
+    },
+    async (requisicao, resposta) => {
+      const idConta = await contaDaSessao(requisicao.headers.authorization);
+      if (idConta === null) return sessaoInvalida(resposta);
+      const { userId } = requisicao.params;
+      if (!FORMATO_UUID.test(userId)) return resposta.code(400).send(ERRO_ID);
+      const [pode] = (await db.get(sql`
+        SELECT (
+          ${userId} = ${idConta}
+          OR EXISTS (
+            SELECT 1 FROM server_members a JOIN server_members b ON a.server_id = b.server_id
+            WHERE a.user_id = ${idConta} AND b.user_id = ${userId})
+          OR EXISTS (
+            SELECT 1 FROM friendships
+            WHERE (requester_id = ${idConta} AND addressee_id = ${userId})
+               OR (requester_id = ${userId} AND addressee_id = ${idConta}))
+        )`)) as [number];
+      if (pode !== 1) return resposta.code(404).send({ erro: "Pessoa não encontrada." });
+      const perfil = await db
+        .select({ id: users.id, username: users.username, displayName: users.displayName, bio: users.bio })
+        .from(users)
+        .where(eq(users.id, userId))
+        .get();
+      if (perfil === undefined) return resposta.code(404).send({ erro: "Pessoa não encontrada." });
+      return resposta.code(200).send({ profile: perfil });
+    },
+  );
+
   app.post<{ Params: { serverId: string } }>(
     "/servers/:serverId/channels",
     {

@@ -38,26 +38,42 @@ function useMembros(serverId: string, acoes: AcoesMembros, naChamada: string[]):
   return mapa;
 }
 
-function Participante({ id, idConta, membros, chamada }: { id: string; idConta: string; membros: Map<string, PessoaAmizade> | null; chamada: Chamada }) {
+function Participante({ id, idConta, membros, chamada, falando, aoAbrir }: {
+  id: string;
+  idConta: string;
+  membros: Map<string, PessoaAmizade> | null;
+  chamada: Chamada;
+  falando: boolean;
+  aoAbrir?: (pessoa: PessoaAmizade, gatilho: HTMLElement) => void;
+}) {
   const voce = id === idConta;
   const pessoa = membros?.get(id);
   const nome = pessoa?.displayName ?? "Alguém";
   const estado = voce ? undefined : chamada.pessoas().get(id)?.estado;
   return (
     <li className="chamada__pessoa">
-      <Foto
-        url={urlDaImagem({ tipo: "avatar", id })}
-        className="chamada__avatar"
-        fallback={
-          <span className="chamada__avatar" aria-hidden="true">
-            {inicialDoNome(pessoa?.username ?? nome)}
-          </span>
-        }
-      />
-      <span className="chamada__nome">
-        {nome}
-        {voce && " (você)"}
-      </span>
+      <button
+        type="button"
+        className="chamada__abrir"
+        disabled={pessoa === undefined || aoAbrir === undefined}
+        aria-haspopup="dialog"
+        onClick={(evento) => pessoa && aoAbrir?.(pessoa, evento.currentTarget)}
+      >
+        <Foto
+          url={urlDaImagem({ tipo: "avatar", id })}
+          className={`chamada__avatar${falando ? " chamada__avatar--falando" : ""}`}
+          fallback={
+            <span className={`chamada__avatar${falando ? " chamada__avatar--falando" : ""}`} aria-hidden="true">
+              {inicialDoNome(pessoa?.username ?? nome)}
+            </span>
+          }
+        />
+        <span className="chamada__nome">
+          {nome}
+          {voce && " (você)"}
+        </span>
+        {falando && <span className="sr-only">falando agora</span>}
+      </button>
       {voce && chamada.mudo && (
         <span className="chamada__estado">
           <MicOff aria-hidden="true" focusable="false" size={14} />
@@ -84,7 +100,11 @@ export default function PainelChamada({
   conectado,
   aoCriar,
   aoMenu,
+  falando,
+  aoAbrirPessoa,
 }: {
+  falando: ReadonlySet<string>;
+  aoAbrirPessoa?: (pessoa: PessoaAmizade, gatilho: HTMLElement) => void;
   // Só o dono: o + ao lado do título e o botão direito num canal de voz.
   aoCriar?: (gatilho: HTMLElement) => void;
   aoMenu?: (canal: Canal, evento: MouseEvent<HTMLElement>) => void;
@@ -165,7 +185,7 @@ export default function PainelChamada({
                 {participantes.length > 0 && (
                   <ul className="chamada__pessoas" aria-label={`Pessoas na chamada de ${canal.name}`}>
                     {participantes.map((id) => (
-                      <Participante key={id} id={id} idConta={idConta} membros={membros} chamada={chamada} />
+                      <Participante key={id} id={id} idConta={idConta} membros={membros} chamada={chamada} falando={falando.has(id)} aoAbrir={aoAbrirPessoa} />
                     ))}
                   </ul>
                 )}

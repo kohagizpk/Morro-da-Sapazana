@@ -3,7 +3,7 @@ import type { AcoesContatos } from "./Contatos";
 import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent, type KeyboardEvent, type MouseEvent as EventoMouse, type ReactNode } from "react";
 import { CircleAlert, Hash, ImagePlus, Pencil, Ticket, Trash2, UserPlus, LoaderCircle, LogOut, Plus, RotateCw, Users } from "lucide-react";
 import { NOME_SERVIDOR_MAXIMO } from "@sapazana/shared";
-import type { AlteracaoPerfil, Canal, Servidor, TipoCanal } from "../api";
+import type { AlteracaoPerfil, Canal, PessoaAmizade, Servidor, TipoCanal } from "../api";
 import { inicialDoNome } from "../mensagens";
 import type { EstadoConversa } from "../conversa";
 import type { EstadoAmizades } from "../amizades";
@@ -30,6 +30,9 @@ import type { Chamada } from "../chamada";
 import { IconeDoServidor, JanelaDoIcone, removerIcone, type AcoesIcone } from "./IconeDoServidor";
 import PainelChamada, { BarraDaChamada, SomDaChamada, type AcoesMembros } from "./PainelChamada";
 import Foto from "./Foto";
+import CartaoPerfil, { type AcoesPerfil } from "./CartaoPerfil";
+import ListaMembros from "./ListaMembros";
+import { useFalando } from "./useFalando";
 import MenuContexto, { posicaoDoMenu, type PosicaoMenu } from "./MenuContexto";
 import { urlDaImagem } from "../api";
 
@@ -73,7 +76,7 @@ interface Props {
   aoCriarServidor: (nome: string) => Promise<ResultadoCriarServidor>;
   aoSair: () => void;
   // Fotos, ícone e pessoas do servidor; a chamada de voz (null sem tempo real).
-  imagens: AcoesImagem & AcoesIcone & AcoesMembros;
+  imagens: AcoesImagem & AcoesIcone & AcoesMembros & AcoesPerfil;
   chamada: Chamada | null;
 }
 
@@ -180,6 +183,26 @@ export default function TelaServidores({
     if (primeiro) setCanalId(primeiro.id);
   }, [estreita, canalId, criando, criandoCanal, visao, canais, idAtivo]);
 
+  // Cartão de perfil de quem foi clicado (membros, chamada). "Conversar" leva à DM.
+  const [cartao, setCartao] = useState<{ pessoa: PessoaAmizade; gatilho: HTMLElement } | null>(null);
+  const falando = useFalando(chamada, usuario?.id ?? "");
+  function abrirCartao(pessoa: PessoaAmizade, gatilho: HTMLElement) {
+    setCartao({ pessoa, gatilho });
+  }
+  function fecharCartao() {
+    const gatilho = cartao?.gatilho;
+    setCartao(null);
+    requestAnimationFrame(() => (gatilho?.isConnected ? gatilho : null)?.focus());
+  }
+  function conversarCom(pessoa: PessoaAmizade) {
+    const amizade = amizades.amigos.find((a) => a.user.id === pessoa.id);
+    if (amizade === undefined) return;
+    setCartao(null);
+    abrirAmigos();
+    setDmId(amizade.id);
+    requestAnimationFrame(() => titulo.current?.focus());
+  }
+
   // Menu do botão direito num servidor da faixa, e a janela do ícone que ele abre.
   const [menu, setMenu] = useState<{ servidor: Servidor; x: number; y: number; origem: HTMLElement } | null>(null);
   const [janelaIcone, setJanelaIcone] = useState<Servidor | null>(null);
@@ -241,12 +264,14 @@ export default function TelaServidores({
     else acoesConversa.fechar();
   }, [acoesConversa, diretaId, idAtivo, idCanal]);
 
-  // Só sincroniza as listas enquanto Amigos está aberto.
+  // Só sincroniza as listas enquanto Amigos ou um cartão de perfil (que mostra
+  // "Conversar" para amigos) está aberto.
+  const precisaDeAmigos = mostrarAmigos || cartao !== null;
   useEffect(() => {
-    if (!mostrarAmigos) return;
+    if (!precisaDeAmigos) return;
     acoesAmizades.abrir();
     return () => acoesAmizades.fechar();
-  }, [acoesAmizades, mostrarAmigos]);
+  }, [acoesAmizades, precisaDeAmigos]);
 
   // Quando chega uma resposta nova da lista depois de um envio incerto, libera
   // o envio. Só reage à troca do estado (não ao clique), por isso não depende de "atualizando".
@@ -424,6 +449,8 @@ export default function TelaServidores({
             canais={canais.fase === "pronto" && canais.serverId === ativo.id ? canais.canais.filter((canal) => canal.kind === "voice") : []}
             aoCriar={ativo.isOwner ? (gatilho) => abrirCriacaoCanal(gatilho, "voice") : undefined}
             aoMenu={ativo.isOwner ? abrirMenuCanal : undefined}
+            falando={falando}
+            aoAbrirPessoa={abrirCartao}
             chamada={chamada}
             idConta={usuario.id}
             acoes={imagens}
@@ -441,10 +468,12 @@ export default function TelaServidores({
     faseChamada && faseChamada.fase !== "fora" && canais.fase === "pronto" && canais.serverId === faseChamada.serverId
       ? canais.canais.find((c) => c.id === faseChamada.channelId)
       : undefined;
+  // Lista de membros na direita: só com o servidor aberto e a janela larga.
+  const mostrarMembros = !estreita && usuario !== null && ativo !== null && visao === "servidores" && !criando;
   const ondeDaChamada = [canalDaChamada?.name, servidorDaChamada?.name].filter(Boolean).join(" · ") || "voz";
 
   return (
-    <div className="servidores">
+    <div className={mostrarMembros ? "servidores servidores--membros" : "servidores"}>
       {chamada !== null && <SomDaChamada chamada={chamada} />}
       <nav className="servidores__faixa" aria-label="Servidores">
         <button
@@ -673,6 +702,20 @@ export default function TelaServidores({
           </div>
         )}
       </section>
+      {mostrarMembros && ativo && usuario && (
+        <ListaMembros servidor={ativo} acoes={imagens} idConta={usuario.id} falando={falando} atualizar={canais} aoAbrir={abrirCartao} />
+      )}
+      {cartao && usuario && (
+        <CartaoPerfil
+          key={cartao.pessoa.id}
+          pessoa={cartao.pessoa}
+          voce={cartao.pessoa.id === usuario.id}
+          amigo={amizades.amigos.some((a) => a.user.id === cartao.pessoa.id)}
+          acoes={imagens}
+          aoConversar={() => conversarCom(cartao.pessoa)}
+          fechar={fecharCartao}
+        />
+      )}
       {menu && (
         <MenuContexto
           rotulo="Opções do servidor"

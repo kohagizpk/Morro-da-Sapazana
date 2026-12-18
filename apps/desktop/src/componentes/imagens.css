@@ -150,6 +150,29 @@ img.mensagem__foto {
   font-size: 14px;
 }
 
+.chamada__abrir {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.chamada__abrir:disabled {
+  cursor: default;
+}
+
+.chamada__abrir:hover:not(:disabled) .chamada__nome {
+  text-decoration: underline;
+}
+
 .chamada__avatar {
   display: inline-flex;
   flex: none;

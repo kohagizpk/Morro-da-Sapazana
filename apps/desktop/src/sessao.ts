@@ -1,6 +1,6 @@
 import { aceitarConviteDireto, listarConvitesDiretos, gerarConviteDireto, listarAmigos as buscarAmigos } from "./api.ts";
 import type { Presenca } from "@sapazana/shared";
-import { alterarContato, DIRETA, enviarImagem, listarBloqueados, listarMembros, removerImagem, type AcaoContato, type AlvoImagem } from "./api.ts";
+import { alterarContato, consultarPerfilDe, DIRETA, enviarImagem, listarBloqueados, listarMembros, removerImagem, type AcaoContato, type AlvoImagem } from "./api.ts";
 // Sessão do aplicativo (1.1c.5), só na memória.
 //
 // - O token do login fica num campo privado deste objeto: nunca vai para o
@@ -542,6 +542,8 @@ export class GerenciadorSessao {
     this.#comToken((token, s) => enviarImagem(token, alvo, imagem, { sinal: s }), sinal);
   readonly removerImagem = (alvo: AlvoImagem, sinal?: AbortSignal) =>
     this.#comToken((token, s) => removerImagem(token, alvo, { sinal: s }), sinal);
+  readonly lerPerfilDe = (id: string, sinal?: AbortSignal) =>
+    this.#comToken((token, s) => consultarPerfilDe(token, id, { sinal: s }), sinal);
   readonly listarMembros = (serverId: string, sinal?: AbortSignal) =>
     this.#comToken((token, s) => listarMembros(token, serverId, { sinal: s }), sinal);
   // Muda a cada novidade da chamada (snapshot do React).

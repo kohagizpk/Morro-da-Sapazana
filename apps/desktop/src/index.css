@@ -1975,3 +1975,204 @@ body {
   gap: 8px;
   margin-top: 12px;
 }
+
+/* ── Quem está falando: borda roxa na foto ────────────────────────────── */
+.chamada__avatar--falando,
+.membros__avatar--falando {
+  box-shadow: 0 0 0 2px var(--fundo), 0 0 0 4px #8b4dff;
+}
+
+/* ── Lista de membros (direita do servidor) ───────────────────────────── */
+.servidores--membros {
+  grid-template-columns: 74px 206px minmax(0, 1fr) 232px;
+}
+
+.membros {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 16px 8px;
+  border-left: 1px solid var(--linha);
+  background: var(--fundo);
+}
+
+.membros__titulo {
+  margin: 0 8px 8px;
+  color: var(--texto-suave);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.membros__vazio {
+  margin: 0 8px;
+  color: var(--texto-suave);
+  font-size: 14px;
+}
+
+.membros__lista {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.membros__item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--texto);
+  font: inherit;
+  font-size: 14px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.membros__item:hover,
+.membros__item:focus-visible {
+  background: var(--seletor-fundo);
+}
+
+.membros__avatar {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: var(--avatar);
+  color: var(--avatar-texto);
+  font-size: 14px;
+  font-weight: 700;
+  object-fit: cover;
+}
+
+.membros__nome {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ── Cartão de perfil ─────────────────────────────────────────────────── */
+.cartao-perfil {
+  width: min(340px, calc(100vw - 32px));
+  margin: auto;
+  padding: 0;
+  border: 1px solid var(--linha);
+  border-radius: 10px;
+  background: var(--seletor-fundo);
+  color: var(--texto);
+  overflow: visible;
+}
+
+.cartao-perfil::backdrop {
+  background: rgba(0, 0, 0, 0.55);
+}
+
+.cartao-perfil__banner {
+  height: 110px;
+  overflow: hidden;
+  border-radius: 10px 10px 0 0;
+  background: linear-gradient(135deg, #6725c6, #bf9aff);
+}
+
+.cartao-perfil__banner-imagem {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.cartao-perfil__avatar {
+  position: absolute;
+  top: 70px;
+  left: 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 80px;
+  height: 80px;
+  border: 5px solid var(--seletor-fundo);
+  border-radius: 50%;
+  background: var(--avatar);
+  color: var(--avatar-texto);
+  font-size: 32px;
+  font-weight: 700;
+  object-fit: cover;
+}
+
+.cartao-perfil__corpo {
+  padding: 48px 16px 16px;
+}
+
+.cartao-perfil__nome {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.cartao-perfil__arroba {
+  margin: 2px 0 12px;
+  color: var(--texto-suave);
+  font-size: 14px;
+}
+
+.cartao-perfil__bio {
+  padding: 12px;
+  border-radius: 8px;
+  background: var(--fundo);
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+.cartao-perfil__bio h3 {
+  margin: 0 0 6px;
+  color: var(--texto-suave);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.cartao-perfil__bio p {
+  margin: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.cartao-perfil__vazio {
+  margin: 12px 0 0;
+  color: var(--texto-suave);
+  font-size: 13px;
+}
+
+.cartao-perfil__bio .cartao-perfil__vazio {
+  margin: 0;
+}
+
+.cartao-perfil__conversar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  margin-top: 12px;
+}
+
+@media (max-width: 760px) {
+  .servidores--membros {
+    grid-template-columns: 74px minmax(0, 1fr);
+  }
+}
