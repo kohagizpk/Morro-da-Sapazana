@@ -21,5 +21,5 @@ Revisão do código do servidor com o piloto aberto ao público. Não é revisã
 1. **Backups guardam a conta apagada** (backups até 7 dias; snapshots da Square até alguém apagar). **Corrigido:** o aviso de privacidade do app (`Privacidade.tsx`, que já aparece no login, no cadastro e em "Minha conta") agora diz isso.
 2. **Dono de comunidade com outras pessoas não consegue excluir a conta** (409). O app já trata o caso e a tela de exclusão explica e manda falar com a Julia. Continua sem transferência de dono nem exclusão de comunidade: é uma funcionalidade nova, não uma correção. Fica como pendência.
 3. **Aviso de privacidade:** já existia e é completo. Estava só desatualizado ("versão local"). **Corrigido:** menciona o piloto na Square Cloud e o acesso técnico da hospedagem.
-4. **Qualquer pessoa pode se cadastrar.** Sem convite obrigatório. Decisão do projeto, em aberto.
+4. **Qualquer pessoa pode se cadastrar.** Sem convite obrigatório. Decisão da Julia em 2026-12-18: manter cadastro livre no piloto.
 5. **Fora do nosso controle:** a Square Cloud pode ter seus próprios registros de acesso (IP) no painel e no proxy. Não verifiquei.
