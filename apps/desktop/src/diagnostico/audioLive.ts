@@ -73,6 +73,8 @@ export class Contador {
 }
 
 export interface Ponte {
+  // Os mesmos blocos do canal, entregues à mão (app Electron, sem Channel do Tauri).
+  entregar?(dados: ArrayBuffer): void;
   // Canal do Tauri entregue ao Rust junto com o pedido.
   canal: unknown;
   trilha: MediaStreamTrack;

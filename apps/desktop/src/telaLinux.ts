@@ -46,30 +46,13 @@ export async function capturarTela(monitor: boolean): Promise<MediaStream> {
     void invoke("tela_parar").catch(() => {});
     throw erro;
   }
-  const origem = canvas.captureStream(20);
-  // Este WebKit não desenha um <video> ligado direto a um canvas (fica preto),
-  // mas desenha o que vem pelo WebRTC: dá uma volta por uma ligação interna.
-  const envia = new RTCPeerConnection();
-  const recebe = new RTCPeerConnection();
-  envia.onicecandidate = (e) => e.candidate && void recebe.addIceCandidate(e.candidate);
-  recebe.onicecandidate = (e) => e.candidate && void envia.addIceCandidate(e.candidate);
-  const volta = new Promise<MediaStreamTrack>((resolver) => {
-    recebe.ontrack = (e) => resolver(e.track);
-  });
-  envia.addTrack(origem.getVideoTracks()[0], origem);
-  await envia.setLocalDescription(await envia.createOffer());
-  await recebe.setRemoteDescription(envia.localDescription as RTCSessionDescriptionInit);
-  await recebe.setLocalDescription(await recebe.createAnswer());
-  await envia.setRemoteDescription(recebe.localDescription as RTCSessionDescriptionInit);
-  const trilha = await volta;
-  const fluxo = new MediaStream([trilha]);
+  const fluxo = canvas.captureStream(20);
+  const trilha = fluxo.getVideoTracks()[0];
   const parar = trilha.stop.bind(trilha);
   // Parar a trilha (botão da Live) também fecha a captura no sistema.
   trilha.stop = () => {
     parar();
     clearInterval(repintar);
-    envia.close();
-    recebe.close();
     ultima?.close();
     ultima = null;
     canal.onmessage = () => {};

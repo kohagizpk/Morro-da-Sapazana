@@ -3,7 +3,7 @@
 // MediaStreamTrack. Transmissor e receptor ficam na mesma WebView, sem STUN
 // nem TURN: só candidatos do próprio computador, trocados aqui dentro, então
 // nada sai da máquina. Nada toca nos fones nem é gravado.
-import { Channel } from "@tauri-apps/api/core";
+import { Channel, isTauri } from "@tauri-apps/api/core";
 // Arquivo próprio, nunca embutido como data: (a CSP só aceita 'self').
 import urlProcessador from "./ponteLive.worklet.js?url&no-inline";
 import { Contador, estatisticasRecebidas, lerQuadro, type Ponte } from "./audioLive";
@@ -30,18 +30,21 @@ export async function abrirPonte(): Promise<Ponte> {
   no.port.onmessage = (e: MessageEvent) => {
     extra = e.data as typeof extra;
   };
-  const canal = new Channel<ArrayBuffer>((dados) => {
+  const entregar = (dados: ArrayBuffer) => {
     const q = lerQuadro(dados);
     if (q === null) return;
     contador.registrar(q.seq, q.ms, Date.now());
     no.port.postMessage(q.amostras);
-  });
+  };
+  // Fora do Tauri (app Electron) não há canal: os blocos chegam por entregar().
+  const canal = isTauri() ? new Channel<ArrayBuffer>(entregar) : null;
   return {
     canal,
+    entregar,
     trilha: destino.stream.getAudioTracks()[0],
     metricas: () => ({ recebidos: contador.recebidos, perdidos: contador.perdidos, atrasoMs: contador.atrasoMs, ...extra }),
     fechar() {
-      canal.onmessage = () => {};
+      if (canal) canal.onmessage = () => {};
       no.disconnect();
       void contexto.close().catch(() => {});
     },

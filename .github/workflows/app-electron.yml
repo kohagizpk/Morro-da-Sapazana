@@ -1,0 +1,74 @@
+# Instaladores do app Electron (Linux AppImage e Windows .exe).
+# O app é uma janela que abre a versão web publicada, com o Chromium dentro para
+# a captura de tela e o som da Live (ver electron/main.js). Atualizar o site já
+# atualiza a interface; este workflow só é preciso quando electron/ muda.
+# Só roda quando alguém pede (aba Actions ou `gh workflow run app-electron.yml`).
+# Publica o Release "v<version de electron/package.json>", que vira o mais recente
+# (os links do site apontam para releases/latest).
+name: App Electron (Windows e Linux)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Baixar o código
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Node da versão do .nvmrc
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+
+      - name: Gerar o AppImage
+        working-directory: electron
+        run: |
+          npm ci
+          npm run dist:linux
+
+      - name: Criar o Release e enviar o AppImage
+        working-directory: electron
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          versao="v$(node -p "require('./package.json').version")"
+          gh release view "$versao" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
+            gh release create "$versao" --repo "$GITHUB_REPOSITORY" --title "Morro da Sapazana $versao" \
+              --notes "App para Linux (AppImage) e Windows (.exe). Live com tela e som, sem as vozes da chamada."
+          gh release upload "$versao" dist/*.AppImage --clobber --repo "$GITHUB_REPOSITORY"
+
+  windows:
+    needs: linux
+    runs-on: windows-2025
+    steps:
+      - name: Baixar o código
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Node da versão do .nvmrc
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+
+      - name: Gerar o instalador
+        working-directory: electron
+        run: |
+          npm ci
+          npm run dist:win
+
+      - name: Enviar o instalador ao Release
+        working-directory: electron
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          versao="v$(node -p "require('./package.json').version")"
+          gh release upload "$versao" dist/*.exe --clobber --repo "$GITHUB_REPOSITORY"

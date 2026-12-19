@@ -1,0 +1,43 @@
+{
+  "name": "morro-da-sapazana",
+  "productName": "Morro da Sapazana",
+  "version": "0.2.0",
+  "description": "App do Morro da Sapazana: abre a versão web com o Chromium (captura de tela e som da Live)",
+  "private": true,
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "dist:linux": "electron-builder --linux AppImage --publish never",
+    "dist:win": "electron-builder --win nsis --publish never"
+  },
+  "devDependencies": {
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0"
+  },
+  "author": "Morro da Sapazana",
+  "build": {
+    "appId": "app.sapazana.desktop",
+    "productName": "Morro da Sapazana",
+    "artifactName": "Morro-da-Sapazana-${version}-${os}-${arch}.${ext}",
+    "files": [
+      "main.js",
+      "preload.js",
+      "audio.js"
+    ],
+    "linux": {
+      "target": "AppImage",
+      "category": "Network",
+      "icon": "build/icon.png"
+    },
+    "win": {
+      "target": "nsis",
+      "icon": "build/icon.ico"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false
+    },
+    "publish": null
+  },
+  "desktopName": "morro-da-sapazana.desktop"
+}
