@@ -1,100 +1,127 @@
-# Morro da Sapazana
+<p align="center">
+  <img src="docs/images/mascot.webp" width="140" alt="A cat sculpted from transparent PET bottles with turquoise eyes">
+</p>
 
-Aplicativo de comunicação open-source para conversar com amigos em servidores e canais: mensagens, chamadas de voz e câmera, e Live (compartilhar a tela com o som de um aplicativo, sem devolver as vozes da chamada para quem assiste).
+<h1 align="center">Morro da Sapazana</h1>
 
-- **Site e versão web:** <https://morro-da-sapazana.vercel.app>
-- **App para Linux (AppImage) e Windows (.exe):** na página de [Releases](https://github.com/kohagizpk/Morro-da-Sapazana/releases/latest).
-- **Privacidade:** [PRIVACIDADE.md](PRIVACIDADE.md). **Licença:** [GNU GPL v3](LICENSE).
+<p align="center">
+  Chat, voice calls and screen sharing with game sound, for you and your friends.
+</p>
 
-## Como as partes se encaixam
+<p align="center">
+  <a href="#download">Download</a> ·
+  <a href="#what-it-does">Features</a> ·
+  <a href="#run-it-locally">Run locally</a> ·
+  <a href="#publishing">Publishing</a> ·
+  <a href="#documentation">Docs</a>
+</p>
 
-| Parte | Pasta | Onde roda |
-|---|---|---|
-| Interface (React + Vite + Tailwind) | [`apps/desktop`](apps/desktop) | Compilada como site e publicada na Vercel |
-| Site de apresentação e download | [`apps/web`](apps/web) | Vercel (a interface vai em `/app/`) |
-| API, WebSocket e sinalização (Fastify + SQLite) | [`apps/server`](apps/server) | Square Cloud |
-| Tipos e validações comuns | [`packages/shared`](packages/shared) | Usado pelo servidor e pela interface |
-| App Linux e Windows (Electron) | [`electron`](electron) | Abre a versão web com o Chromium, para captura de tela e som da Live |
-| Scripts de publicação e manutenção | [`scripts`](scripts) | Na sua máquina |
-| Documentação | [`docs`](docs) | — |
+![The sign-in screen: the PET-bottle cat on the left, a dark form on the right](docs/images/login.png)
 
-O app Electron só abre o site: atualizar a interface é publicar o site. O workflow `app-electron.yml` só é preciso quando a pasta `electron/` muda.
+Morro da Sapazana is a small, open-source place to talk with friends. Make a server, add text and voice channels, invite people and hang out. Its main trick is the **Live**: share your screen with the sound of one application, **without sending the voices of the call back** to the people watching.
 
-> `apps/desktop/src-tauri` guarda o app Tauri antigo (até a 0.1.8), substituído pelo Electron porque o WebKitGTK não dá conta da Live. Ele ainda compila no CI e a interface ainda tem adaptadores para ele.
+The interface is in Brazilian Portuguese.
 
-## Requisitos
+## Download
 
-- **Node.js 26.15.0** (arquivo `.nvmrc`; o `package.json` declara `>=26.15.0 <27`).
-- **Git**.
-- **Rust** só se for mexer em `apps/desktop/src-tauri` (ou rodar `npm run typecheck` completo, que inclui `cargo check`).
+- **In your browser:** [morro-da-sapazana.vercel.app](https://morro-da-sapazana.vercel.app). Nothing to install.
+- **Linux and Windows app:** grab the AppImage or the `.exe` from the [latest release](https://github.com/kohagizpk/Morro-da-Sapazana/releases/latest). Use the app when you want to share your screen with sound: it carries its own Chromium for that.
 
-## Instalação
+The app has no auto-update yet. To update it, download the new release.
 
-Na pasta raiz:
+## What it does
+
+![A text channel in the dark theme with a short conversation, channels on the left and members on the right](docs/images/chat-dark.png)
+
+- **Servers and channels** — text and voice channels, member list, invite codes and invites sent straight to a friend.
+- **Friends and direct messages** — friend requests, blocking, online, away and *do not disturb* status.
+- **Voice, camera and Live** — group calls with a call screen, a chat inside the voice channel and a Live that keeps the call out of the shared sound.
+- **GIFs and attachments** — GIF search with favorites, plus images, video and audio.
+- **Dark and light themes**, switched in one click.
+
+<details>
+<summary>See the light theme</summary>
+
+![The same channel in the light theme](docs/images/chat-light.png)
+
+</details>
+
+Your account stays on the server you connect to. Read what is stored and for how long in [PRIVACIDADE.md](PRIVACIDADE.md) (Portuguese).
+
+## How the pieces fit
+
+| Part | Folder | Where it runs |
+| --- | --- | --- |
+| Interface (React, Vite, Tailwind) | [`apps/desktop`](apps/desktop) | Built as a website and served by Vercel |
+| Landing page and downloads | [`apps/web`](apps/web) | Vercel. The interface lives under `/app/` |
+| API, WebSocket and signaling (Fastify, SQLite) | [`apps/server`](apps/server) | Square Cloud |
+| Shared types and validation | [`packages/shared`](packages/shared) | Used by the server and the interface |
+| Linux and Windows app (Electron) | [`electron`](electron) | Opens the web version inside Chromium |
+| Publishing and maintenance scripts | [`scripts`](scripts) | Your machine |
+
+The Electron app only opens the website, so updating the interface means publishing the site. The Electron workflow is needed only when `electron/` changes.
+
+> `apps/desktop/src-tauri` holds the old Tauri app (up to 0.1.8). Electron replaced it because WebKitGTK could not handle the Live. It still builds in CI, and the interface keeps a few adapters for it.
+
+## Run it locally
+
+You need **Node.js 26.15.0** (see `.nvmrc`) and **Git**. Rust is only needed to touch `apps/desktop/src-tauri`.
 
 ```bash
+git clone https://github.com/kohagizpk/Morro-da-Sapazana.git
+cd Morro-da-Sapazana
 npm ci
 ```
 
-`npm ci` instala exatamente as versões do `package-lock.json`. Se o npm avisar que bloqueou scripts de instalação (argon2, esbuild), isso é esperado. Não copie `node_modules` de um sistema para outro.
+`npm ci` installs the exact versions in `package-lock.json`. If npm says it blocked install scripts (argon2, esbuild), that is expected.
 
-## Rodar em desenvolvimento
-
-**Terminal 1 · API**
+Start the API in one terminal and the interface in another.
 
 ```bash
 npm run dev:server
 ```
 
-Espere `Servidor pronto em http://127.0.0.1:3000`. Confira em <http://127.0.0.1:3000/health>: deve responder `{"status":"ok"}`.
-
-**Terminal 2 · Interface no navegador**
-
 ```bash
 npm run dev:frontend -w @sapazana/desktop
 ```
 
-O banco local fica em `apps/server/data/sapazana.sqlite`, é persistente e nunca vai para o Git.
+Wait for `Servidor pronto em http://127.0.0.1:3000`, then open the address Vite prints. <http://127.0.0.1:3000/health> should answer `{"status":"ok"}`.
 
-Para abrir a interface dentro do app Tauri antigo, use `npm run dev:desktop` (exige Rust e as dependências do Tauri 2).
+The local database lives in `apps/server/data/sapazana.sqlite`. It persists between runs and never goes to Git.
 
-## Testes e verificações
+### Tests
 
 ```bash
 npm run typecheck
-```
-
-```bash
 npm run test:server
-```
-
-```bash
 npm run test:desktop
 ```
 
-Os testes usam dados fictícios e bancos temporários. Esperado: `fail 0` e nenhum erro de tipos.
+They use made-up data and temporary databases, so your local database stays untouched. Expect `fail 0` and no type errors.
 
-A cada push na `main` e a cada pull request, o workflow [Verificações](.github/workflows/verificacoes.yml) roda no Ubuntu 24.04 e no Windows Server 2025: instalação limpa, tipos, Clippy, testes Rust, testes do servidor e da interface, e compilação. Biome (`npm run lint`, `npm run format:check`) e rustfmt (`npm run rust:fmt`) aparecem como relatório e não bloqueiam; a dívida antiga de estilo fica para tarefas próprias.
+Every push to `main` and every pull request runs [Verificações](.github/workflows/verificacoes.yml) on Ubuntu 24.04 and Windows Server 2025: clean install, types, Clippy, Rust tests, server and interface tests, and the build. Biome and rustfmt run as a report and never block.
 
-## Publicar
+## Publishing
 
-| O quê | Como |
-|---|---|
-| **Servidor** (sempre primeiro) | `bash scripts/empacotar-piloto-square.sh <zip> <nome>` e `squarecloud commit <appID> --file <zip> --snapshot --restart` |
-| **Site e interface** | `npm run build:web -w @sapazana/desktop` e depois o deploy da pasta `apps/web` na Vercel |
-| **App Electron** | Suba a `version` em `electron/package.json` e rode `gh workflow run app-electron.yml` |
+| What | How |
+| --- | --- |
+| **Server** (always first) | `bash scripts/empacotar-piloto-square.sh <zip> <name>`, then `squarecloud commit <appID> --file <zip> --snapshot --restart` |
+| **Website and interface** | `npm run build:web -w @sapazana/desktop`, then deploy `apps/web` to Vercel |
+| **Electron app** | Raise `version` in `electron/package.json` and run `gh workflow run app-electron.yml` |
 
-Variáveis do servidor (todas começam com `SAPAZANA_`): `JWT` (chave fixa dos tokens), `PROXIES`, `ABERTO`, `ORIGENS` (origens liberadas na web), `PILOTO`, `KLIPY` e `TENOR` (chaves de GIF). Scripts de apoio em [`scripts`](scripts): backups, chave de GIF, JWT e vigilância do piloto na Square.
+The server reads these variables, all prefixed with `SAPAZANA_`: `JWT` (fixed token key), `PROXIES`, `ABERTO`, `ORIGENS` (origins allowed on the web), `PILOTO`, and `KLIPY` and `TENOR` (GIF keys). The [`scripts`](scripts) folder has helpers for backups, GIF keys, the JWT secret and watching the server on Square Cloud.
 
-## Documentação
+## Documentation
 
-- [Arquitetura](docs/ARCHITECTURE.md) e [regras para quem contribui](docs/RULES.md)
-- [Roadmap](ROADMAP.md) e [pendências conhecidas](docs/PENDENCIAS.md)
-- [Decisão de hospedagem e web](docs/decisions/001-hospedagem-e-web.md)
-- [Identidade visual](docs/visual-v3/README.md)
-- [Privacidade e LGPD](PRIVACIDADE.md), [revisão](docs/REVISAO_LGPD.md)
-- [Roteiros de teste por tarefa](docs/testes) (histórico das fases)
+Most of these are written in Portuguese.
 
-## Encerrar
+- [Architecture](docs/ARCHITECTURE.md) and [contributing rules](docs/RULES.md)
+- [Roadmap](ROADMAP.md) and [known issues](docs/PENDENCIAS.md)
+- [Hosting and web decision](docs/decisions/001-hospedagem-e-web.md)
+- [Visual identity](docs/visual-v3/README.md)
+- [Privacy](PRIVACIDADE.md) and the [LGPD review](docs/REVISAO_LGPD.md)
+- [Test scripts for each task](docs/testes), a record of the early phases
 
-Em cada terminal, **Ctrl+C**. A API fecha o banco e termina. No Windows, use Ctrl+C no próprio terminal: fechar a janela não passa pelo encerramento organizado.
+## License
+
+[GNU GPL v3](LICENSE). The fonts are under the SIL OFL and the icons under ISC; their licenses are in `apps/desktop/public/licencas`.
