@@ -60,6 +60,7 @@ import { ClienteTempoReal, type EstadoTempoReal, type SocketTempoReal } from "./
 import { isTauri } from "@tauri-apps/api/core";
 import { Chamada } from "./chamada.ts";
 import { chegamQuadros } from "./imagemDaTela.ts";
+import { capturarTela } from "./telaLinux.ts";
 import { lerPreferencias } from "./preferenciasChamada.ts";
 
 // Falhas que não dizem nada sobre o token: dá para tentar de novo.
@@ -293,6 +294,8 @@ export function inserirServidor<T extends { id: string; createdAt: string }>(lis
 
 // setTimeout aceita no máximo ~24,8 dias; o prazo real é bem menor, mas a
 // espera é dividida por segurança.
+// Só no app Linux: o WebKit dele não entrega quadros da captura de tela (telaLinux.ts).
+const APP_LINUX = isTauri() && /Linux/.test(navigator.userAgent);
 const ESPERA_MAXIMA_MS = 2 ** 31 - 1;
 
 const INTERVALO_REVALIDACAO_MS = 30_000;
@@ -522,7 +525,7 @@ export class GerenciadorSessao {
             criarConexao: (config) => new RTCPeerConnection(config),
             temWebrtc: () => typeof RTCPeerConnection !== "undefined",
             // Só no app Linux: o WebKit dele pode abrir a captura sem entregar imagem.
-            imagemChega: isTauri() && /Linux/.test(navigator.userAgent) ? (fluxo) => chegamQuadros(fluxo) : undefined,
+            imagemChega: APP_LINUX ? (fluxo) => chegamQuadros(fluxo) : undefined,
             microfone: async (id, ruido) => {
               const fluxo = await navigator.mediaDevices.getUserMedia({
                 audio: {
@@ -544,7 +547,9 @@ export class GerenciadorSessao {
               }),
             // O seletor do sistema deixa a pessoa escolher; "displaySurface" só indica o que mostrar primeiro.
             tela: ({ superficie, som }) =>
-              navigator.mediaDevices.getDisplayMedia({
+              APP_LINUX
+                ? capturarTela(superficie === "monitor")
+                : navigator.mediaDevices.getDisplayMedia({
                 video: { displaySurface: superficie, frameRate: { ideal: 30 } },
                 // 2.5b: restrictOwnAudio tira do som capturado o que esta página
                 // toca (as vozes da chamada), para quem assiste não se ouvir de volta.

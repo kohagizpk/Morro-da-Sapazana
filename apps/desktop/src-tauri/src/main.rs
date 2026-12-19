@@ -15,6 +15,9 @@ mod diagnostico_audio;
 mod diagnostico_audio_windows;
 #[cfg(windows)]
 use diagnostico_audio_windows as diagnostico_audio;
+// Live no Linux: captura de tela própria (o WebKit não entrega quadros).
+#[cfg(target_os = "linux")]
+mod tela_linux;
 // As regras do Windows não chamam o Windows: os testes rodam em qualquer sistema.
 #[cfg(test)]
 #[path = "diagnostico_audio_windows/regras.rs"]
@@ -48,9 +51,23 @@ fn main() {
         use diagnostico_audio::comandos as som;
         builder
             .manage(som::Estado::default())
-            .on_page_load(|webview, _| som::parar_tudo(webview))
-            .invoke_handler(tauri::generate_handler![som::audio_live_listar, som::audio_live_transmitir, som::audio_live_parar])
+            .on_page_load(|webview, _| {
+                som::parar_tudo(webview);
+                #[cfg(target_os = "linux")]
+                tela_linux::parar_tudo(webview);
+            })
+            .invoke_handler(tauri::generate_handler![
+                som::audio_live_listar,
+                som::audio_live_transmitir,
+                som::audio_live_parar,
+                #[cfg(target_os = "linux")]
+                tela_linux::tela_iniciar,
+                #[cfg(target_os = "linux")]
+                tela_linux::tela_parar
+            ])
     };
+    #[cfg(target_os = "linux")]
+    let builder = builder.manage(tela_linux::Estado::default());
     // No Linux o WebKitGTK recusa microfone, câmera e tela quando ninguém
     // responde ao pedido (e não mostra pergunta nenhuma). Libera os três só
     // para a janela principal do app; o seletor de tela do sistema (portal)
