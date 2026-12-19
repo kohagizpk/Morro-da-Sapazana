@@ -52,6 +52,8 @@ export interface PortaChamada {
   criarConexao(config: RTCConfiguration): Conexao;
   // false: este navegador ou WebView não tem WebRTC (ex.: WebKitGTK do Ubuntu no AppImage).
   temWebrtc?(): boolean;
+  // true: a Live deste aparelho (vídeo de canvas no app Linux) só passa em H264.
+  liveEmH264?(): boolean;
   // false: a captura de tela abriu mas não entrega imagem (só no app Linux).
   imagemChega?(fluxo: MediaStream): Promise<boolean>;
   // id: o microfone escolhido (null: o padrão do sistema). ruido: nível de redução de ruído.
@@ -544,15 +546,24 @@ export class Chamada {
   }
 
   // O servidor recusa descrições com mais de SDP_MAXIMO_CARACTERES. Com todos os
-  // codecs de vídeo, câmera e Live juntas passam disso (~10,6 mil); só VP8 dá ~5,8 mil.
+  // codecs de vídeo, câmera e Live juntas passam disso (~10,6 mil); só VP8 dá ~5,8 mil (mais um H264, pouco acima).
   // Vale também para as linhas de vídeo criadas por ofertas das outras pessoas.
   #soVp8(conexao: Conexao): void {
     try {
-      const codecs =
-        RTCRtpSender.getCapabilities?.("video")?.codecs.filter((c) => /^video\/(VP8|rtx)$/i.test(c.mimeType)) ?? [];
-      if (!codecs.some((c) => /VP8/i.test(c.mimeType))) return;
+      const todos = RTCRtpSender.getCapabilities?.("video")?.codecs ?? [];
+      const vp8 = todos.filter((c) => /^video\/(VP8|rtx)$/i.test(c.mimeType));
+      if (!vp8.some((c) => /VP8/i.test(c.mimeType))) return;
+      // Um só H264 (baseline, modo 1) para a Live do app Linux: o vídeo de canvas
+      // do WebKit não sai em VP8. Os outros aparelhos precisam aceitá-lo.
+      const h264 = todos.find(
+        (c) => /^video\/H264$/i.test(c.mimeType) && /packetization-mode=1/.test(c.sdpFmtpLine ?? "") && /profile-level-id=42e01f/i.test(c.sdpFmtpLine ?? ""),
+      );
+      const livePrecisaH264 = h264 !== undefined && this.#porta.liveEmH264?.() === true;
+      const trilhaLive = this.#live?.getVideoTracks()[0];
       for (const transceptor of conexao.getTransceivers()) {
-        if (transceptor.receiver.track.kind === "video") transceptor.setCodecPreferences(codecs);
+        if (transceptor.receiver.track.kind !== "video") continue;
+        const daLive = livePrecisaH264 && trilhaLive !== undefined && transceptor.sender.track === trilhaLive;
+        transceptor.setCodecPreferences(daLive ? [h264] : h264 === undefined ? vp8 : [...vp8, h264]);
       }
     } catch {
       // Sem controle de codec: segue com os padrões.

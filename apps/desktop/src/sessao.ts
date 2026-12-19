@@ -523,6 +523,7 @@ export class GerenciadorSessao {
             enviar: (comando) => tempoReal.enviarChamada(comando),
             criarConexao: (config) => new RTCPeerConnection(config),
             temWebrtc: () => typeof RTCPeerConnection !== "undefined",
+            liveEmH264: () => APP_LINUX,
             microfone: async (id, ruido) => {
               const fluxo = await navigator.mediaDevices.getUserMedia({
                 audio: {
