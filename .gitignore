@@ -15,6 +15,9 @@ apps/web/public/app/
 # Esquemas gerados automaticamente pelo Tauri
 **/src-tauri/gen/schemas/
 
+# Configuração local do Claude Code
+.claude/
+
 # Logs
 logs/
 *.log

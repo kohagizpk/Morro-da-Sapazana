@@ -25,59 +25,59 @@ O MVP deve permitir conversar com amigos e compartilhar a tela com áudio sem re
     - [x] **1.1c.3** Montar o formulário de cadastro e a troca entre as duas telas.
     - [x] **1.1c.4** Conectar os formulários à API e tratar carregamento, falhas e limites de tentativas.
     - [x] **1.1c.5** Validar a sessão, tratar expiração e permitir sair da conta.
-    - [x] **1.1c.6** Testar o fluxo completo no Linux e no Windows. [Resultados e cobertura](docs/TESTE_1_1C_6.md).
+    - [x] **1.1c.6** Testar o fluxo completo no Linux e no Windows. [Resultados e cobertura](docs/testes/TESTE_1_1C_6.md).
 - [x] **1.1c.7** Centralizar as validações comuns em `packages/shared` e preservar o contrato das duas aplicações. [Critérios da pendência 07](docs/PENDENCIAS.md#entrada-e-conta).
 - [ ] **1.1e** Provar a viabilidade da Live. A 4b libera o perfil. Retomar os testes físicos pendentes e a 4c antes de integrar a Live na Fase 2. [Testes de mídia](docs/PENDENCIAS.md#mídia-e-reprodução-em-grupo).
-  - [x] **1.1e.1** Criar diagnóstico de mídia exclusivo de desenvolvimento no Tauri. Separar API presente, recurso testado e resultado. Capturar somente após ação explícita. [Resultados e limites do diagnóstico](docs/TESTE_1_1E_1.md).
-  - [ ] **1.1e.2** Isolar som de aplicativo e voz recebida no Linux. Testar PipeWire, portal no Wayland e captura no X11. [Áudio local validado no Wayland e Xvfb. Vídeo em Xorg real pendente](docs/TESTE_1_1E_2.md).
-  - [x] **1.1e.3** Repetir no Windows, registrando versão, fonte e suporte à captura por processo. [Medidor validado no Windows 10 21H2, build 19044](docs/TESTE_1_1E_3.md).
+  - [x] **1.1e.1** Criar diagnóstico de mídia exclusivo de desenvolvimento no Tauri. Separar API presente, recurso testado e resultado. Capturar somente após ação explícita. [Resultados e limites do diagnóstico](docs/testes/TESTE_1_1E_1.md).
+  - [ ] **1.1e.2** Isolar som de aplicativo e voz recebida no Linux. Testar PipeWire, portal no Wayland e captura no X11. [Áudio local validado no Wayland e Xvfb. Vídeo em Xorg real pendente](docs/testes/TESTE_1_1E_2.md).
+  - [x] **1.1e.3** Repetir no Windows, registrando versão, fonte e suporte à captura por processo. [Medidor validado no Windows 10 21H2, build 19044](docs/testes/TESTE_1_1E_3.md).
   - [ ] **1.1e.4** Validar entre dois PCs nos dois sentidos, incluindo microfone, troca de saída e perda da fonte. Registrar a decisão sobre os componentes nativos necessários.
-    - [x] **1.1e.4a** [Live local testada nos dois sistemas](docs/TESTE_1_1E_4.md). Correção 17d verificada em ambiente isolado e retestada no Artix Wayland.
-    - [x] **1.1e.4b** [Dois clientes Linux em rede virtual isolada no mesmo PC](docs/TESTE_1_1E_4B.md). Preservar a validação Linux e Windows nos dois sentidos em máquinas distintas como pendência separada (17c).
+    - [x] **1.1e.4a** [Live local testada nos dois sistemas](docs/testes/TESTE_1_1E_4.md). Correção 17d verificada em ambiente isolado e retestada no Artix Wayland.
+    - [x] **1.1e.4b** [Dois clientes Linux em rede virtual isolada no mesmo PC](docs/testes/TESTE_1_1E_4B.md). Preservar a validação Linux e Windows nos dois sentidos em máquinas distintas como pendência separada (17c).
     - [ ] **1.1e.4c** Registrar as medições e escolher os componentes nativos necessários.
 - [x] **1.1d** Perfil básico com imagem padrão.
   - [x] **1.1d.1** Persistir nome de exibição, @ único e bio. Preservar o UUID interno e testar conflitos e login com o novo @.
-  - [x] **1.1d.2** [Editar perfil, salvar, cancelar e reabrir a conta](docs/TESTE_1_1D_2.md). Validação no Windows pendente.
+  - [x] **1.1d.2** [Editar perfil, salvar, cancelar e reabrir a conta](docs/testes/TESTE_1_1D_2.md). Validação no Windows pendente.
 - [x] **1.2** Criar e entrar em servidores por convite.
-  - [x] **1.2.1** [Criar e listar servidores da conta pela API](docs/TESTE_1_2_1.md). Registrar o criador como dono e membro.
-  - [x] **1.2.2** [Mostrar e criar servidores no desktop](docs/TESTE_1_2_2.md). Interface aprovada com bolinhas e coluna de canais.
-  - [x] **1.2.3** [Gerar, listar, revogar e aceitar convites pela API](docs/TESTE_1_2_3.md).
-  - [x] **1.2.4** [Convidar e entrar pelo desktop](docs/TESTE_1_2_4.md). Fluxo aprovado no Linux.
-- [x] **1.2.5** [Manutenção da API local e instruções para rodar o projeto](docs/TESTE_1_2_5.md). Padronizar 404, definir prazos HTTP, enviar nosniff, tratar o encerramento e documentar a versão do Node.
-- [x] **1.2.6** [Automatizar](docs/TESTE_1_2_6.md) verificações no Linux e Windows com GitHub Actions. Introduzir Biome, rustfmt e Clippy sem reformatação em massa.
+  - [x] **1.2.1** [Criar e listar servidores da conta pela API](docs/testes/TESTE_1_2_1.md). Registrar o criador como dono e membro.
+  - [x] **1.2.2** [Mostrar e criar servidores no desktop](docs/testes/TESTE_1_2_2.md). Interface aprovada com bolinhas e coluna de canais.
+  - [x] **1.2.3** [Gerar, listar, revogar e aceitar convites pela API](docs/testes/TESTE_1_2_3.md).
+  - [x] **1.2.4** [Convidar e entrar pelo desktop](docs/testes/TESTE_1_2_4.md). Fluxo aprovado no Linux.
+- [x] **1.2.5** [Manutenção da API local e instruções para rodar o projeto](docs/testes/TESTE_1_2_5.md). Padronizar 404, definir prazos HTTP, enviar nosniff, tratar o encerramento e documentar a versão do Node.
+- [x] **1.2.6** [Automatizar](docs/testes/TESTE_1_2_6.md) verificações no Linux e Windows com GitHub Actions. Introduzir Biome, rustfmt e Clippy sem reformatação em massa.
 - [x] **1.3** Implementar canais de texto e histórico com WebSocket autenticado. Testar permissões e reconexão.
-  - [x] **1.3.1** [Criar e listar canais de texto pela API](docs/TESTE_1_3_1.md), com acesso por servidor.
-  - [x] **1.3.2** [Mostrar os canais](docs/TESTE_1_3_2.md) na coluna ao lado das bolinhas e permitir que o dono crie canais no desktop.
+  - [x] **1.3.1** [Criar e listar canais de texto pela API](docs/testes/TESTE_1_3_1.md), com acesso por servidor.
+  - [x] **1.3.2** [Mostrar os canais](docs/testes/TESTE_1_3_2.md) na coluna ao lado das bolinhas e permitir que o dono crie canais no desktop.
   - [x] **1.3.3** Enviar mensagens e consultar o histórico paginado por canal.
-    - [x] **1.3.3a** [Gravar e consultar mensagens na API](docs/TESTE_1_3_3A.md).
-    - [x] **1.3.3b** [Enviar mensagens e navegar pelo histórico no desktop](docs/TESTE_1_3_3B.md).
+    - [x] **1.3.3a** [Gravar e consultar mensagens na API](docs/testes/TESTE_1_3_3A.md).
+    - [x] **1.3.3b** [Enviar mensagens e navegar pelo histórico no desktop](docs/testes/TESTE_1_3_3B.md).
   - [x] **1.3.4** Entregar mensagens em tempo real por WebSocket autenticado.
-    - [x] **1.3.4a** [Autenticar conexões no servidor e notificar os inscritos no canal após gravar uma mensagem](docs/TESTE_1_3_4A.md).
-    - [x] **1.3.4b** [Conectar o desktop e atualizar a conversa aberta automaticamente, preservando a leitura e o rascunho](docs/TESTE_1_3_4B.md).
-  - [x] **1.3.5** [Testar reconexão, recuperação de mensagens, permissões e isolamento entre canais e contas](docs/TESTE_1_3_5.md).
+    - [x] **1.3.4a** [Autenticar conexões no servidor e notificar os inscritos no canal após gravar uma mensagem](docs/testes/TESTE_1_3_4A.md).
+    - [x] **1.3.4b** [Conectar o desktop e atualizar a conversa aberta automaticamente, preservando a leitura e o rascunho](docs/testes/TESTE_1_3_4B.md).
+  - [x] **1.3.5** [Testar reconexão, recuperação de mensagens, permissões e isolamento entre canais e contas](docs/testes/TESTE_1_3_5.md).
 - [x] **1.4** Mensagens diretas, amigos e presença.
-  - [x] **1.4.1** [Criar a API de solicitações de amizade e listar amizades aceitas](docs/TESTE_1_4_1.md).
-  - [x] **1.4.2** [Mostrar amigos e sincronizar solicitações automaticamente no desktop](docs/TESTE_1_4_2.md).
-  - [x] **1.4.3** [Enviar e consultar mensagens privadas entre amigos](docs/TESTE_1_4_3.md).
-  - [x] **1.4.4** [Atualizar conversas privadas em tempo real](docs/TESTE_1_4_3.md).
-  - [x] **1.4.5** [Implementar os estados online, ausente, não perturbe e offline](docs/TESTE_1_4_5.md).
-  - [x] **1.4.6** [Bloquear pessoas e remover amigos](docs/TESTE_1_4_6.md).
+  - [x] **1.4.1** [Criar a API de solicitações de amizade e listar amizades aceitas](docs/testes/TESTE_1_4_1.md).
+  - [x] **1.4.2** [Mostrar amigos e sincronizar solicitações automaticamente no desktop](docs/testes/TESTE_1_4_2.md).
+  - [x] **1.4.3** [Enviar e consultar mensagens privadas entre amigos](docs/testes/TESTE_1_4_3.md).
+  - [x] **1.4.4** [Atualizar conversas privadas em tempo real](docs/testes/TESTE_1_4_3.md).
+  - [x] **1.4.5** [Implementar os estados online, ausente, não perturbe e offline](docs/testes/TESTE_1_4_5.md).
+  - [x] **1.4.6** [Bloquear pessoas e remover amigos](docs/testes/TESTE_1_4_6.md).
   - [x] **1.4.7** Convidar pelo servidor, escolhendo um amigo para receber o convite por DM.
-    - [x] **1.4.7a** [Vincular o convite ao servidor e ao destinatário](docs/TESTE_1_4_7A.md). Validar amizade, bloqueios, permissão, participação, prazo e revogação. Testar duplicatas, aceite simultâneo e tentativa por terceiros.
-    - [x] **1.4.7b** Em [Convites → Convidar amigo](docs/TESTE_1_4_7B.md), mostrar a lista de amigos com “Convidar” em cada linha, sem exigir digitação. A busca opcional filtra localmente por trechos do nome ou @ a cada letra digitada ou apagada. Limpar a busca restaura a lista. Manter a opção de gerar um código.
-    - [x] **1.4.7c** [Entregar o cartão “Entrar no servidor” na DM](docs/TESTE_1_4_7C.md) e sincronizar o aceite e a barra de servidores. Oferecer também o atalho “Convidar para servidor” na conversa.
-- [x] **1.4.8** [Atualização automática em toda a interface](docs/TESTE_1_4_8.md), sem botões de atualizar. Mantém “Tentar de novo” só quando há falha.
+    - [x] **1.4.7a** [Vincular o convite ao servidor e ao destinatário](docs/testes/TESTE_1_4_7A.md). Validar amizade, bloqueios, permissão, participação, prazo e revogação. Testar duplicatas, aceite simultâneo e tentativa por terceiros.
+    - [x] **1.4.7b** Em [Convites → Convidar amigo](docs/testes/TESTE_1_4_7B.md), mostrar a lista de amigos com “Convidar” em cada linha, sem exigir digitação. A busca opcional filtra localmente por trechos do nome ou @ a cada letra digitada ou apagada. Limpar a busca restaura a lista. Manter a opção de gerar um código.
+    - [x] **1.4.7c** [Entregar o cartão “Entrar no servidor” na DM](docs/testes/TESTE_1_4_7C.md) e sincronizar o aceite e a barra de servidores. Oferecer também o atalho “Convidar para servidor” na conversa.
+- [x] **1.4.8** [Atualização automática em toda a interface](docs/testes/TESTE_1_4_8.md), sem botões de atualizar. Mantém “Tentar de novo” só quando há falha.
   - [x] **1.4.8a** Remover os botões “Atualizar” da conversa e dos canais.
   - [x] **1.4.8b** Lista de convites sem botão fixo; “Tentar de novo” só em caso de falha.
   - [x] **1.4.8c** O servidor avisa por WebSocket quando servidores, canais e convites mudam (só a quem pode ler a lista, sem conteúdo). O desktop relê a lista afetada e, ao reconectar, relê tudo o que estiver aberto.
 - [x] **1.5** Publicar o servidor e validar uma conversa entre dois PCs pela internet.
   - [x] **1.5-prep** Endereço da API por `VITE_API_URL` (só https) e origens da versão Web por `SAPAZANA_ORIGENS` (CORS e WebSocket, só https exato). Pendente: a CSP do Tauri (`connect-src`) precisa do endereço real da Square Cloud no build publicado.
-  - [x] **1.5a** [Testar Node.js, Argon2id, migrações, SQLite, persistência e WSS na Square Cloud com dados fictícios](docs/TESTE_1_5A.md).
+  - [x] **1.5a** [Testar Node.js, Argon2id, migrações, SQLite, persistência e WSS na Square Cloud com dados fictícios](docs/testes/TESTE_1_5A.md).
   - [ ] **1.5b** Testar backup e restauração, autenticação do WebSocket na primeira mensagem, proxy da hospedagem, limites e consumo. [Verificações de publicação](docs/PENDENCIAS.md#publicação-e-sessões-longas).
-    - [x] **1.5b.1** [Chave fixa dos tokens, IP real atrás do proxy, backup diário conferido e restauração](docs/TESTE_1_5B.md), testados localmente.
-    - [x] **1.5b.2** Na Square Cloud: `SAPAZANA_JWT`, `SAPAZANA_PROXIES`, carga e restauração de um backup real feitos ([resultado](docs/TESTE_1_5B.md)).
+    - [x] **1.5b.1** [Chave fixa dos tokens, IP real atrás do proxy, backup diário conferido e restauração](docs/testes/TESTE_1_5B.md), testados localmente.
+    - [x] **1.5b.2** Na Square Cloud: `SAPAZANA_JWT`, `SAPAZANA_PROXIES`, carga e restauração de um backup real feitos ([resultado](docs/testes/TESTE_1_5B.md)).
   - [x] **1.5c** Revisar privacidade e exclusão de conta, publicar com autorização e testar entre duas redes.
-    - [x] Servidor aberto ao público na Square Cloud (`SAPAZANA_ABERTO`), CSP do Tauri liberada ([notas](docs/TESTE_1_5B.md)).
+    - [x] Servidor aberto ao público na Square Cloud (`SAPAZANA_ABERTO`), CSP do Tauri liberada ([notas](docs/testes/TESTE_1_5B.md)).
     - [x] Privacidade e exclusão de conta revisadas ([notas](docs/PRIVACIDADE_1_5C.md)); cadastro livre mantido.
     - [x] App de desktop (release, `VITE_API_URL` do piloto) testado pela Julia em 2026-12-18: duas contas em duas janelas, convite, mensagens em tempo real e amizade funcionando contra o servidor da Square. Rust consertado com rustup.
     - [x] Duas redes de verdade: confirmado pela Julia em 2026-12-18.

@@ -1,6 +1,6 @@
 # Privacidade do Morro da Sapazana antes da hospedagem
 
-**Registro histórico anterior às correções.** Consulte o [aviso atual](../PRIVACIDADE.md) e o [andamento das correções](TESTE_PRIVACIDADE.md).
+**Registro histórico anterior às correções.** Consulte o [aviso atual](../PRIVACIDADE.md) e o [andamento das correções](testes/TESTE_PRIVACIDADE.md).
 
 Revisão técnica preliminar de 17/12/2026. Referência estável `9a961f4` (1.3.1), com a 1.3.2 em desenvolvimento. Este documento é interno ao projeto. O aviso aos usuários depende das decisões de quem operar cada instalação.
 
@@ -20,7 +20,7 @@ A [LGPD, arts. 3º e 4º](https://planalto.gov.br/ccivil_03/_ato2015-2018/2018/l
 | Comunidades | [Servidores](../apps/server/src/servidores.ts), [convites](../apps/server/src/convites.ts), [canais](../apps/server/src/canais.ts) | Propriedade, vínculos de membros, nomes, identificadores, datas e hash do convite. Usados para organizar comunidades e controlar acesso. Convites expirados ou revogados deixam de funcionar, mas não encontrei rotina de descarte. A filiação pode revelar informações sensíveis dependendo da comunidade. |
 | Sessão e abuso | [API](../apps/server/src/app.ts), [token](../apps/server/src/auth/token.ts), [sessão](../apps/desktop/src/sessao.ts) | JWT de 15 minutos em memória no cliente. Limites por IP ou conta conforme rota. Registros de requisições desativados no Fastify. Conferir proxy, suporte e backups separadamente. |
 | Dispositivo | [Tema](../apps/desktop/src/tema.ts), [Tauri](../apps/desktop/src-tauri/src/main.rs) | O armazenamento local explícito encontrado na interface guarda o tema. Diagnóstico de mídia condicionado à compilação. Reavaliar dados de dispositivos, IP, áudio e tela antes de calls reais. |
-| Chat e mídia futuros | [Arquitetura](../ARCHITECTURE.md) | A 1.3.1 ainda não armazena mensagens. O desenho inicial permite leitura pelo servidor. Avisar antes do envio. Planejar acesso ao histórico, exclusão e moderação antes da 1.3.3. |
+| Chat e mídia futuros | [Arquitetura](ARCHITECTURE.md) | A 1.3.1 ainda não armazena mensagens. O desenho inicial permite leitura pelo servidor. Avisar antes do envio. Planejar acesso ao histórico, exclusão e moderação antes da 1.3.3. |
 
 ## Antes de receber dados reais de terceiros
 
@@ -34,4 +34,4 @@ A [LGPD, arts. 3º e 4º](https://planalto.gov.br/ccivil_03/_ato2015-2018/2018/l
 
 ## Higiene do repositório público
 
-Os roteiros [1.1e.3](TESTE_1_1E_3.md#L22) e [1.1e.4](TESTE_1_1E_4.md#L37) incluem o nome de usuário local em caminhos absolutos. Substituir por caminhos relativos à pasta pessoal. A mudança futura não apaga o histórico. Revisar capturas e metadados antes de publicar. Usar dados fictícios e atendimento privado, sem pedidos de titulares em issues públicas.
+Os roteiros [1.1e.3](testes/TESTE_1_1E_3.md#L22) e [1.1e.4](testes/TESTE_1_1E_4.md#L37) incluem o nome de usuário local em caminhos absolutos. Substituir por caminhos relativos à pasta pessoal. A mudança futura não apaga o histórico. Revisar capturas e metadados antes de publicar. Usar dados fictícios e atendimento privado, sem pedidos de titulares em issues públicas.
