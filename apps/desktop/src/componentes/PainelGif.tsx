@@ -46,10 +46,13 @@ export default function PainelGif({ acoes, aoEscolher }: { acoes: AcoesMidia; ao
         setCarregando(false);
         if (r?.ok) {
           setAviso(null);
-          setFontes([
+          const todas = [
             { nome: "Tenor", gifs: r.tenor },
             { nome: "Klipy", gifs: r.klipy },
-          ]);
+          ];
+          // Fonte sem chave no servidor some, a não ser que nenhuma funcione.
+          const ativas = todas.filter((f) => f.gifs !== null);
+          setFontes(ativas.length > 0 ? ativas : todas);
         } else
           setAviso(
             r?.ok === false && r.falha.tipo === "limite"
