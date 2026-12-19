@@ -57,7 +57,9 @@ import type {
 import { GerenciadorAmizades } from "./amizades.ts";
 import { GerenciadorConversa } from "./conversa.ts";
 import { ClienteTempoReal, type EstadoTempoReal, type SocketTempoReal } from "./tempoReal.ts";
+import { isTauri } from "@tauri-apps/api/core";
 import { Chamada } from "./chamada.ts";
+import { chegamQuadros } from "./imagemDaTela.ts";
 import { lerPreferencias } from "./preferenciasChamada.ts";
 
 // Falhas que não dizem nada sobre o token: dá para tentar de novo.
@@ -519,6 +521,8 @@ export class GerenciadorSessao {
             enviar: (comando) => tempoReal.enviarChamada(comando),
             criarConexao: (config) => new RTCPeerConnection(config),
             temWebrtc: () => typeof RTCPeerConnection !== "undefined",
+            // Só no app Linux: o WebKit dele pode abrir a captura sem entregar imagem.
+            imagemChega: isTauri() && /Linux/.test(navigator.userAgent) ? (fluxo) => chegamQuadros(fluxo) : undefined,
             microfone: async (id, ruido) => {
               const fluxo = await navigator.mediaDevices.getUserMedia({
                 audio: {

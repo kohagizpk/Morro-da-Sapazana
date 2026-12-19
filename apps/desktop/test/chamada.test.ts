@@ -299,6 +299,25 @@ describe("2.1 · motor da chamada", () => {
     assert.equal(enviador.fechada, false);
   });
 
+  it("Live: se a captura de tela não entrega imagem, não começa e avisa", async () => {
+    const m = montar();
+    const parada: boolean[] = [];
+    const chamada = new Chamada({
+      ...m.porta,
+      imagemChega: async (fluxo) => {
+        parada.push(fluxo.getTracks().length > 0);
+        return false;
+      },
+    });
+    await chamada.entrar(S, C);
+    chamada.receber({ type: "call.joined", serverId: S, channelId: C, participants: [] });
+    await tick();
+    assert.equal(await chamada.iniciarLive({ superficie: "monitor", som: false }), false);
+    assert.equal(chamada.liveLocal, null);
+    assert.equal(chamada.erroMidia, "live-sem-imagem");
+    assert.deepEqual(parada, [true]);
+  });
+
   it("liga a câmera e a Live com renegociação sobre a mesma conexão, e desliga", async () => {
     const { chamada, enviados, videos, telas } = montar();
     await chamada.entrar(S, C);

@@ -164,5 +164,7 @@ export const MENSAGENS_DA_CHAMADA = {
   caiu: "A conexão caiu e você saiu da chamada. Entre de novo.",
   camera: "Não foi possível ligar a câmera. Libere o acesso a ela nas configurações do navegador ou do sistema.",
   live: "Não foi possível compartilhar a tela. Libere a gravação de tela nas configurações do sistema e tente de novo.",
+  "live-sem-imagem":
+    "A captura de tela deste app não entrega imagem neste computador (problema do WebKit com o portal de tela), então a Live não começou. Para transmitir a tela, use a versão do navegador em morro-da-sapazana.vercel.app/app/.",
   "som-live": "A Live começou sem som: não foi possível capturar o som desse aplicativo. Pare e tente de novo.",
 } as const;

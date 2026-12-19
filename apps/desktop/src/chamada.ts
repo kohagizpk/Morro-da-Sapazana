@@ -52,6 +52,8 @@ export interface PortaChamada {
   criarConexao(config: RTCConfiguration): Conexao;
   // false: este navegador ou WebView não tem WebRTC (ex.: WebKitGTK do Ubuntu no AppImage).
   temWebrtc?(): boolean;
+  // false: a captura de tela abriu mas não entrega imagem (só no app Linux).
+  imagemChega?(fluxo: MediaStream): Promise<boolean>;
   // id: o microfone escolhido (null: o padrão do sistema). ruido: nível de redução de ruído.
   microfone(id: string | null, ruido: NivelRuido): Promise<MediaStream>;
   camera(): Promise<MediaStream>;
@@ -110,7 +112,7 @@ export interface SomExterno {
 
 // Falha ao ligar câmera ou Live; a tela mostra e a pessoa tenta de novo.
 // "som-live": a Live seguiu só com a imagem.
-export type ErroMidia = "camera" | "live" | "som-live";
+export type ErroMidia = "camera" | "live" | "live-sem-imagem" | "som-live";
 
 export type ErroChamada = "microfone" | "sem-webrtc" | "sem-conexao" | "cheia" | "sem-acesso" | "outra-janela" | "caiu";
 
@@ -464,6 +466,15 @@ export class Chamada {
       // Cancelar o seletor do sistema também cai aqui; a tela só avisa se foi erro.
       if (geracao === this.#geracao) {
         this.#erroMidia = "live";
+        this.#avisar();
+      }
+      return false;
+    }
+    if ((await this.#porta.imagemChega?.(fluxo)) === false) {
+      for (const trilha of fluxo.getTracks()) trilha.stop();
+      soltar();
+      if (geracao === this.#geracao) {
+        this.#erroMidia = "live-sem-imagem";
         this.#avisar();
       }
       return false;
