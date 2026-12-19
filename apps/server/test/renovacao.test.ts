@@ -64,10 +64,19 @@ describe("sessões renováveis (1.8)", () => {
     const login = await logar();
     const nova = (await renovar({ refreshToken: login.refreshToken })).json() as Sessao;
 
+    relogio += 61_000; // passou a janela de repetição
     const copia = await renovar({ refreshToken: login.refreshToken });
     assert.equal(copia.statusCode, 401);
     // Nem o dono, com o código mais novo, renova mais: precisa entrar de novo.
     assert.equal((await renovar({ refreshToken: nova.refreshToken })).statusCode, 401);
+  });
+
+  it("resposta perdida: o código anterior, logo depois, devolve um código novo sem derrubar a sessão", async () => {
+    const login = await logar();
+    assert.equal((await renovar({ refreshToken: login.refreshToken })).statusCode, 200); // resposta que se perdeu
+    const outra = await renovar({ refreshToken: login.refreshToken });
+    assert.equal(outra.statusCode, 200, outra.body);
+    assert.equal((await renovar({ refreshToken: (outra.json() as Sessao).refreshToken })).statusCode, 200);
   });
 
   it("sair apaga a sessão e responde 204 até para código desconhecido", async () => {

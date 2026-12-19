@@ -47,6 +47,8 @@ export interface OpcoesTempoReal {
   comandos: { maximo: number; janelaMs: number };
   conexoesPorConta: number;
   conexoesTotais: number;
+  // Por IP, já antes de autenticar: um só endereço não esgota o teto total.
+  conexoesPorIp: number;
   // Origens exatas aceitas no upgrade (as do app mais as extras da configuração).
   origens: readonly string[];
 }
@@ -58,6 +60,7 @@ export const TEMPO_REAL_PADRAO: OpcoesTempoReal = {
   comandos: { maximo: 20, janelaMs: 10_000 },
   conexoesPorConta: 5,
   conexoesTotais: 200,
+  conexoesPorIp: 20,
   origens: ORIGENS_DO_APP,
 };
 
@@ -68,6 +71,7 @@ export interface AvisoMensagem {
 }
 
 interface Conexao {
+  ip: string;
   presenca: Presenca;
   socket: WebSocket;
   conta: string | null;
@@ -185,11 +189,17 @@ export async function registrarTempoReal(
         if (conexoes.size >= opcoes.conexoesTotais) {
           return resposta.code(503).send({ erro: "Muitas conexões. Tente mais tarde." });
         }
+        let doIp = 0;
+        for (const c of conexoes) if (c.ip === requisicao.ip) doIp++;
+        if (doIp >= opcoes.conexoesPorIp) {
+          return resposta.code(429).send({ erro: "Muitas conexões deste endereço. Tente mais tarde." });
+        }
       },
     },
-    (socket) => {
+    (socket, requisicao) => {
       const conexao: Conexao = {
         socket,
+        ip: requisicao.ip,
         conta: null,
         presenca: "online",
         expiraEm: 0,

@@ -267,6 +267,15 @@ describe("tempo real: entrada na conexão", () => {
     }
   });
 
+  it("um só IP não passa do limite de conexões, mesmo sem autenticar", async () => {
+    await comServidor({ conexoesPorIp: 2 }, async (a) => {
+      const um = a.cliente();
+      const dois = a.cliente();
+      assert.ok((await um.aberto) && (await dois.aberto));
+      assert.equal(await a.cliente().aberto, false, "a terceira do mesmo IP é recusada no upgrade");
+    });
+  });
+
   it("limites de comandos, de conexões por conta e no total", async () => {
     await comServidor(
       { comandos: { maximo: 4, janelaMs: 10_000 }, conexoesPorConta: 2, conexoesTotais: 4 },

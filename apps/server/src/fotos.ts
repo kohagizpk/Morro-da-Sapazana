@@ -30,10 +30,16 @@ const MENSAGENS: Record<Exclude<ResultadoImagem, { ok: true }>["motivo"], string
 // Uma imagem por vez no servidor inteiro: decodificar uma foto de 40 MP usa
 // até ~160 MB, e o piloto tem 512 MB.
 let fila: Promise<unknown> = Promise.resolve();
+// Cada envio na espera segura até 5 MB: acima disso responde 429.
+const FILA_MAXIMA = 4;
+let pendentes = 0;
 function naFila<T>(tarefa: () => Promise<T>): Promise<T> {
+  pendentes++;
   const vez = fila.then(tarefa);
   fila = vez.catch(() => {});
-  return vez;
+  return vez.finally(() => {
+    pendentes--;
+  });
 }
 
 // A sharp só carrega no primeiro envio: se a biblioteca nativa faltar na
@@ -51,6 +57,10 @@ async function preparar(dados: Buffer, tipo: TipoImagem): Promise<ResultadoImage
 async function receber(requisicao: FastifyRequest, resposta: FastifyReply, tipo: TipoImagem): Promise<Buffer | null> {
   if (!Buffer.isBuffer(requisicao.body)) {
     await resposta.code(415).send({ erro: MENSAGENS.formato });
+    return null;
+  }
+  if (pendentes >= FILA_MAXIMA) {
+    await resposta.code(429).send({ erro: "Muitos envios de foto agora. Tente de novo em instantes." });
     return null;
   }
   const imagem = await preparar(requisicao.body, tipo);
@@ -89,7 +99,11 @@ const ESQUEMA_ENVIO = {
 export function registrarRotasFotos(app: FastifyInstance, opcoes: { db: Banco }): void {
   const { db } = opcoes;
   const contaDaSessao = consultarSessao(app, db);
-  const envio = { bodyLimit: LIMITE_CORPO_FOTO, onRequest: semCache, config: limitePorConta(app, "envio de foto", 20), schema: ESQUEMA_ENVIO };
+  // Confere a sessão antes de ler o corpo de até 5 MB: sem token válido, nada é lido.
+  const soComSessao = async (requisicao: FastifyRequest, resposta: FastifyReply) => {
+    if ((await contaDaSessao(requisicao.headers.authorization)) === null) return sessaoInvalida(resposta);
+  };
+  const envio = { bodyLimit: LIMITE_CORPO_FOTO, onRequest: [semCache, soComSessao], config: limitePorConta(app, "envio de foto", 20), schema: ESQUEMA_ENVIO };
   const remocao = { onRequest: semCache, config: limitePorConta(app, "remoção de foto", 20) };
 
   // Só o dono mexe no ícone. Quem não é dono recebe 404, como se o servidor

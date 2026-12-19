@@ -69,6 +69,8 @@ export async function criarSessao(db: Banco, idConta: string, agora: number): Pr
 }
 
 // Corpo com exatamente { refreshToken } no formato emitido; senão, null.
+const JANELA_REPETICAO_MS = 60_000;
+
 function lerCodigo(corpo: unknown): string | null {
   if (typeof corpo !== "object" || corpo === null || Array.isArray(corpo)) return null;
   const chaves = Object.keys(corpo);
@@ -104,7 +106,7 @@ export function registrarRotasSessao(
       const novo = randomBytes(32).toString("base64url");
       // Troca atômica: com o mesmo código, só uma renovação ganha. ISO 8601 em
       // UTC compara certo como texto.
-      const [sessao] = await db
+      let [sessao] = await db
         .update(userSessions)
         .set({ tokenHash: hashDoCodigo(novo), previousHash: hash, lastUsedAt: new Date(momento).toISOString() })
         .where(and(
@@ -113,6 +115,19 @@ export function registrarRotasSessao(
         ))
         .returning({ userId: userSessions.userId });
 
+      if (sessao === undefined) {
+        // Resposta perdida (rede ruim): o código anterior volta logo depois da
+        // troca. Dentro da janela curta devolve um código novo, sem derrubar a
+        // sessão; a janela não renova, então não vira porta aberta.
+        [sessao] = await db
+          .update(userSessions)
+          .set({ tokenHash: hashDoCodigo(novo) })
+          .where(and(
+            eq(userSessions.previousHash, hash),
+            gte(userSessions.lastUsedAt, new Date(momento - JANELA_REPETICAO_MS).toISOString()),
+          ))
+          .returning({ userId: userSessions.userId });
+      }
       if (sessao === undefined) {
         // Código já trocado voltou: foi copiado. Apaga a sessão para os dois
         // lados (quem copiou e o dono, que entra de novo). Vencido ou
