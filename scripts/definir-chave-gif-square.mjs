@@ -28,7 +28,8 @@ function lerEscondido(pergunta) {
           process.stdin.pause();
           process.stdin.off("data", aoDigitar);
           process.stdout.write("\n");
-          return resolver(texto.trim());
+          // Colar no terminal envolve o texto em \e[200~ ... \e[201~ (bracketed paste).
+          return resolver(texto.replace(/\u001b\[20[01]~/g, "").trim());
         }
         if (c === "\u0003") process.exit(130); // Ctrl+C
         texto = c === "\u007f" ? texto.slice(0, -1) : texto + c;
@@ -38,8 +39,8 @@ function lerEscondido(pergunta) {
 }
 
 const chave = await lerEscondido(`Cole a chave do ${fonte === "tenor" ? "Tenor" : "Klipy"} e aperte Enter: `);
-if (!/^[\w.-]{10,200}$/.test(chave)) {
-  console.error("Isso não parece uma chave. Nada foi alterado.");
+if (!/^[\x21-\x7e]{10,200}$/.test(chave)) {
+  console.error(`Isso não parece uma chave (${chave.length} caracteres, com espaço ou acento?). Nada foi alterado.`);
   process.exit(1);
 }
 const pasta = mkdtempSync(path.join(os.tmpdir(), "sapazana-gif-"), { mode: 0o700 });
