@@ -179,6 +179,8 @@ export class Chamada {
   #erroMidia: ErroMidia | null = null;
   // Volume de cada pessoa só para quem ouve (0 a 1); vale até fechar o app.
   #volumes = new Map<string, number>();
+  // Volume da Live de cada pessoa, à parte da voz (0 a 1).
+  #volumesLive = new Map<string, number>();
   // Telas (chaves "<id>-live" ou "<id>-camera") que esta pessoa fechou, e a que está em foco.
   #fechadas = new Set<string>();
   #foco: string | null = null;
@@ -239,6 +241,14 @@ export class Chamada {
   }
   definirVolume(id: string, volume: number): void {
     this.#volumes.set(id, Math.min(1, Math.max(0, volume)));
+    this.#avisar();
+  }
+
+  volumeLiveDe(id: string): number {
+    return this.#volumesLive.get(id) ?? 1;
+  }
+  definirVolumeLive(id: string, volume: number): void {
+    this.#volumesLive.set(id, Math.min(1, Math.max(0, volume)));
     this.#avisar();
   }
 

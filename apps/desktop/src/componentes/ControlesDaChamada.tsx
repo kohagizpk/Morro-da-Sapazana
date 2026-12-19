@@ -1,21 +1,15 @@
-// 2.2, 2.4 e 2.5 · Ajustes de áudio, menu da Live e o palco com câmeras e telas
-// da chamada. O motor está em ../chamada.ts.
-import { type FormEvent, useEffect, useRef, useState } from "react";
-import { MENSAGEM_MAXIMO, problemaNoTextoDaMensagem } from "@sapazana/shared";
+// 2.2 e 2.5 · Ajustes de áudio e menu da Live (câmeras e telas: TelaDaChamada). O motor está em ../chamada.ts.
+import { useEffect, useRef, useState } from "react";
 import {
   AppWindow,
   ArrowLeft,
-  Maximize2,
-  Minimize2,
   Monitor,
   RefreshCw,
   ScreenShare,
   ScreenShareOff,
-  SendHorizontal,
   Settings2,
   Volume2,
   VolumeX,
-  X,
 } from "lucide-react";
 import type { Chamada, NivelRuido, OpcoesLive } from "../chamada";
 import { nivelDoSom } from "../falando";
@@ -161,6 +155,7 @@ export function AjustesDeAudio({ chamada }: { chamada: Chamada }) {
         className="botao-conta"
         aria-expanded={aberto}
         aria-haspopup="dialog"
+        title="Ajustes de áudio"
         onClick={() => setAberto(!aberto)}
       >
         <Settings2 aria-hidden="true" focusable="false" size={16} />
@@ -321,7 +316,7 @@ export function MenuDaLive({ chamada }: { chamada: Chamada }) {
 
   if (chamada.liveLocal !== null) {
     return (
-      <button type="button" className="botao-conta chamada__sair" onClick={() => chamada.pararLive()}>
+      <button type="button" className="botao-conta chamada__sair" title="Parar Live" onClick={() => chamada.pararLive()}>
         <ScreenShareOff aria-hidden="true" focusable="false" size={16} />
         Parar Live
       </button>
@@ -334,6 +329,7 @@ export function MenuDaLive({ chamada }: { chamada: Chamada }) {
         className="botao-conta"
         aria-expanded={escolha.passo !== "fechado"}
         aria-haspopup="menu"
+        title="Live"
         onClick={() => setEscolha(escolha.passo === "fechado" ? { passo: "modo" } : { passo: "fechado" })}
       >
         <ScreenShare aria-hidden="true" focusable="false" size={16} />
@@ -374,185 +370,5 @@ export function MenuDaLive({ chamada }: { chamada: Chamada }) {
         />
       )}
     </div>
-  );
-}
-
-function Video({
-  fluxo,
-  mudo,
-  saida,
-  rotulo,
-  volume,
-}: {
-  fluxo: MediaStream;
-  mudo: boolean;
-  saida: string | null;
-  rotulo: string;
-  volume: number;
-}) {
-  const elemento = useRef<HTMLVideoElement>(null);
-  useEffect(() => {
-    if (elemento.current) elemento.current.srcObject = fluxo;
-  }, [fluxo]);
-  useEffect(() => {
-    if (elemento.current) elemento.current.volume = volume;
-  }, [volume]);
-  useEffect(() => aplicarSaida(elemento.current, saida), [saida]);
-  return <video ref={elemento} autoPlay playsInline muted={mudo} aria-label={rotulo} />;
-}
-
-// Câmeras e telas: as suas (sempre sem som, para não ecoar) e as das outras pessoas.
-export function PalcoDaChamada({ chamada, nomes }: { chamada: Chamada; nomes: Map<string, string> | null }) {
-  const surdo = chamada.surdo;
-  const saida = chamada.saidaId;
-  const quadros: { chave: string; fluxo: MediaStream; legenda: string; local: boolean; volume: number }[] = [];
-  if (chamada.liveLocal)
-    quadros.push({ chave: "eu-live", fluxo: chamada.liveLocal, legenda: "Sua Live", local: true, volume: 1 });
-  if (chamada.cameraLocal)
-    quadros.push({ chave: "eu-camera", fluxo: chamada.cameraLocal, legenda: "Sua câmera", local: true, volume: 1 });
-  for (const [id, pessoa] of chamada.pessoas()) {
-    const nome = nomes?.get(id) ?? "Alguém";
-    const volume = chamada.volumeDe(id);
-    if (pessoa.live)
-      quadros.push({ chave: `${id}-live`, fluxo: pessoa.live, legenda: `Live de ${nome}`, local: false, volume });
-    if (pessoa.camera)
-      quadros.push({ chave: `${id}-camera`, fluxo: pessoa.camera, legenda: `Câmera de ${nome}`, local: false, volume });
-  }
-  const fechadas = chamada.telasFechadas;
-  const abertas = quadros.filter((q) => !fechadas.has(q.chave));
-  const escondidas = quadros.length - abertas.length;
-  if (quadros.length === 0) return null;
-  const foco = abertas.find((q) => q.chave === chamada.telaEmFoco)?.chave ?? null;
-  return (
-    <section className={`chamada__palco${foco ? " chamada__palco--foco" : ""}`} aria-label="Câmeras e telas da chamada">
-      {abertas.map(({ chave, fluxo, legenda, local, volume }) => {
-        const emFoco = chave === foco;
-        return (
-          <figure key={chave} className={`chamada__quadro${emFoco ? " chamada__quadro--foco" : ""}`}>
-            <Video fluxo={fluxo} mudo={local || surdo} saida={saida} rotulo={legenda} volume={volume} />
-            <figcaption>{legenda}</figcaption>
-            <div className="chamada__quadro-acoes">
-              <button
-                type="button"
-                className="chamada__quadro-botao"
-                aria-pressed={emFoco}
-                title={emFoco ? "Mostrar todas as telas" : "Focar só nesta tela"}
-                aria-label={emFoco ? `Mostrar todas as telas (saindo do foco em ${legenda})` : `Focar em ${legenda}`}
-                onClick={() => chamada.focarTela(emFoco ? null : chave)}
-              >
-                {emFoco ? <Minimize2 aria-hidden="true" size={16} /> : <Maximize2 aria-hidden="true" size={16} />}
-              </button>
-              <button
-                type="button"
-                className="chamada__quadro-botao"
-                title={local ? "Esconder esta prévia (a transmissão continua)" : "Fechar esta tela só para você"}
-                aria-label={local ? `Esconder a prévia: ${legenda}` : `Fechar ${legenda}`}
-                onClick={() => chamada.fecharTela(chave)}
-              >
-                <X aria-hidden="true" size={16} />
-              </button>
-            </div>
-          </figure>
-        );
-      })}
-      {escondidas > 0 && (
-        <button type="button" className="botao-conta chamada__reabrir" onClick={() => chamada.reabrirTelas()}>
-          {escondidas === 1 ? "Mostrar a tela fechada" : `Mostrar as ${escondidas} telas fechadas`}
-        </button>
-      )}
-    </section>
-  );
-}
-
-const HORA = new Intl.DateTimeFormat("pt-BR", { hour: "2-digit", minute: "2-digit" });
-
-// 2.3 · Chat da chamada: só quem está nela vê; some ao sair (nada fica guardado).
-export function ChatDaChamada({
-  chamada,
-  nomes,
-  idConta,
-}: {
-  chamada: Chamada;
-  nomes: Map<string, string> | null;
-  idConta: string;
-}) {
-  const [texto, setTexto] = useState("");
-  const [aviso, setAviso] = useState<string | null>(null);
-  const lista = useRef<HTMLOListElement>(null);
-  const campo = useRef<HTMLInputElement>(null);
-  const mensagens = chamada.chat;
-
-  // biome-ignore lint/correctness/useExhaustiveDependencies: rola só quando chega mensagem.
-  useEffect(() => {
-    const ol = lista.current;
-    if (ol) ol.scrollTop = ol.scrollHeight;
-  }, [mensagens.length]);
-
-  useEffect(() => campo.current?.focus(), []);
-
-  function enviar(evento: FormEvent) {
-    evento.preventDefault();
-    const problema = problemaNoTextoDaMensagem(texto);
-    if (problema === "vazio") return;
-    if (problema !== null) {
-      setAviso(
-        problema === "tamanho"
-          ? `Mensagem longa demais (até ${MENSAGEM_MAXIMO} caracteres).`
-          : "A mensagem tem caracteres que não podem ser enviados.",
-      );
-      return;
-    }
-    if (chamada.enviarChat(texto)) {
-      setTexto("");
-      setAviso(null);
-    } else {
-      setAviso("Sem conexão agora. A mensagem continua na caixa: tente de novo.");
-    }
-  }
-
-  return (
-    <section className="chamada__chat" aria-label="Chat da chamada">
-      {mensagens.length === 0 ? (
-        <p className="chamada__nota">
-          Ninguém escreveu ainda. Só quem está na chamada vê estas mensagens, e elas somem quando você sai.
-        </p>
-      ) : (
-        <ol ref={lista} className="chamada__chat-lista" aria-live="polite">
-          {mensagens.map((m, i) => (
-            // biome-ignore lint/suspicious/noArrayIndexKey: a lista só cresce no fim; o índice com a hora identifica cada mensagem.
-            <li key={`${m.em}-${i}`}>
-              <span className="chamada__chat-autor">{m.de === idConta ? "Você" : (nomes?.get(m.de) ?? "Alguém")}</span>
-              <time dateTime={m.em} className="chamada__nota">
-                {HORA.format(new Date(m.em))}
-              </time>
-              <p>{m.texto}</p>
-            </li>
-          ))}
-        </ol>
-      )}
-      <form className="chamada__chat-envio" onSubmit={enviar}>
-        <input
-          ref={campo}
-          type="text"
-          value={texto}
-          maxLength={MENSAGEM_MAXIMO * 2}
-          aria-label="Mensagem para a chamada"
-          placeholder="Escreva para quem está na chamada"
-          onChange={(e) => {
-            setTexto(e.target.value);
-            setAviso(null);
-          }}
-        />
-        <button type="submit" className="botao-conta" disabled={texto.trim() === ""}>
-          <SendHorizontal aria-hidden="true" focusable="false" size={16} />
-          Enviar
-        </button>
-      </form>
-      {aviso !== null && (
-        <p role="alert" className="chamada__nota chamada__nota--erro">
-          {aviso}
-        </p>
-      )}
-    </section>
   );
 }

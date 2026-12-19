@@ -1,6 +1,7 @@
 // 2.1 · Telas da chamada de voz: a lista no servidor aberto (quem está em cada
 // canal e Entrar), a barra com Mutar e Sair que acompanha a pessoa em qualquer
 // tela, e o som das outras pessoas. O motor está em ../chamada.ts.
+import type { AbrirPessoa } from "./CartaoPerfil";
 import { useEffect, useRef, useState, type MouseEvent } from "react";
 import {
   CircleAlert,
@@ -17,11 +18,12 @@ import {
   VideoOff,
   Volume2,
 } from "lucide-react";
-import { AjustesDeAudio, aplicarSaida, ChatDaChamada, MenuDaLive, PalcoDaChamada } from "./ControlesDaChamada";
+import { AjustesDeAudio, aplicarSaida, MenuDaLive } from "./ControlesDaChamada";
 import { urlDaImagem, type Canal, type PessoaAmizade, type Servidor } from "../api";
-import type { Chamada, MensagemDaChamada } from "../chamada";
+import type { Chamada } from "../chamada";
 import { inicialDoNome, MENSAGENS_DA_CHAMADA } from "../mensagens";
 import type { GerenciadorSessao } from "../sessao";
+import Contagem from "./Contagem";
 import Foto from "./Foto";
 import { BotaoJuntos, PainelJuntos } from "./Juntos";
 
@@ -102,7 +104,7 @@ function Participante({ id, idConta, membros, chamada, falando, aoAbrir }: {
   membros: Map<string, PessoaAmizade> | null;
   chamada: Chamada;
   falando: boolean;
-  aoAbrir?: (pessoa: PessoaAmizade, gatilho: HTMLElement) => void;
+  aoAbrir?: AbrirPessoa;
 }) {
   const voce = id === idConta;
   const pessoa = membros?.get(id);
@@ -118,7 +120,12 @@ function Participante({ id, idConta, membros, chamada, falando, aoAbrir }: {
           ? undefined
           : (evento) => {
               evento.preventDefault();
-              setMenu({ x: evento.clientX, y: evento.clientY });
+              const posicao = { x: evento.clientX, y: evento.clientY };
+              // Com o menu da pessoa (perfil, amizade), o volume vira um item dele.
+              const botao = evento.currentTarget.querySelector("button");
+              if (pessoa && aoAbrir && botao)
+                aoAbrir(pessoa, botao, { ...posicao, extras: [{ rotulo: "Volume", icone: <Volume2 aria-hidden="true" focusable="false" size={16} />, agir: () => setMenu(posicao) }] });
+              else setMenu(posicao);
             }
       }
     >
@@ -144,6 +151,7 @@ function Participante({ id, idConta, membros, chamada, falando, aoAbrir }: {
         </span>
         {falando && <span className="sr-only">falando agora</span>}
       </button>
+      {(voce ? chamada.liveLocal : chamada.pessoas().get(id)?.live) && <span className="chamada__selo-live">AO VIVO</span>}
       {voce && chamada.mudo && (
         <span className="chamada__estado">
           <MicOff aria-hidden="true" focusable="false" size={14} />
@@ -179,9 +187,12 @@ export default function PainelChamada({
   aoMenu,
   falando,
   aoAbrirPessoa,
+  aoAbrirChamada,
 }: {
+  // Clicar no canal de voz (entrando ou já dentro) abre a tela da chamada.
+  aoAbrirChamada: () => void;
   falando: ReadonlySet<string>;
-  aoAbrirPessoa?: (pessoa: PessoaAmizade, gatilho: HTMLElement) => void;
+  aoAbrirPessoa?: AbrirPessoa;
   // Só o dono: o + ao lado do título e o botão direito num canal de voz.
   aoCriar?: (gatilho: HTMLElement) => void;
   aoMenu?: (canal: Canal, evento: MouseEvent<HTMLElement>) => void;
@@ -243,15 +254,20 @@ export default function PainelChamada({
                   aria-haspopup={aoMenu ? "menu" : undefined}
                   data-canal={canal.id}
                   onContextMenu={aoMenu && ((evento) => aoMenu(canal, evento))}
-                  aria-disabled={estouAqui || !conectado || undefined}
-                  aria-label={estouAqui ? `Você está na chamada de ${canal.name}` : `Entrar na chamada de ${canal.name}`}
-                  title={conectado ? canal.name : "Sem conexão em tempo real agora"}
+                  aria-disabled={(!estouAqui && !conectado) || undefined}
+                  aria-label={estouAqui ? `Abrir a tela da chamada de ${canal.name}` : `Entrar na chamada de ${canal.name}`}
+                  title={conectado || estouAqui ? canal.name : "Sem conexão em tempo real agora"}
                   onClick={() => {
-                    if (!estouAqui && conectado) void chamada.entrar(servidor.id, canal.id);
+                    if (estouAqui) aoAbrirChamada();
+                    else if (conectado) {
+                      void chamada.entrar(servidor.id, canal.id);
+                      aoAbrirChamada();
+                    }
                   }}
                 >
                   <Volume2 aria-hidden="true" focusable="false" size={16} />
                   <span className="canais__nome">{canal.name}</span>
+                  <Contagem chave={`${servidor.id}/${canal.id}`} />
                   {participantes.length > 0 && (
                     <span className="chamada__contagem">
                       {participantes.length}
@@ -275,119 +291,138 @@ export default function PainelChamada({
   );
 }
 
-// Aparece em qualquer tela enquanto a pessoa está (ou entrando) numa chamada.
-export function BarraDaChamada({
+// Nomes de quem está na chamada (e de quem escreveu no chat dela).
+export function useNomesDaChamada(chamada: Chamada | null, acoes: AcoesMembros): Map<string, string> | null {
+  const fase = chamada?.fase;
+  const serverId = fase === undefined || fase.fase === "fora" ? "" : fase.serverId;
+  const membros = useMembros(serverId, acoes, chamada ? [...chamada.pessoas().keys(), ...chamada.chat.map((m) => m.de)] : []);
+  return membros && new Map([...membros].map(([id, pessoa]) => [id, pessoa.displayName]));
+}
+
+// Controles da chamada, só os ícones (o nome de cada um vai no title e para o
+// leitor de tela). Ficam no pé da coluna de canais, como no Discord.
+// Os botões da chamada, só ícones (o nome de cada um vai no title e para o
+// leitor de tela). No pé da coluna de canais e embaixo da tela da chamada.
+export function BotoesDaChamada({
   chamada,
-  onde,
-  acoes,
-  idConta,
+  chatAberto,
+  aoAlternarChat,
 }: {
   chamada: Chamada;
-  onde: string;
-  acoes: AcoesMembros;
-  idConta: string;
+  // O chat do canal de voz abre na coluna da direita, como no Discord.
+  chatAberto: boolean;
+  aoAlternarChat: () => void;
 }) {
-  const fase = chamada.fase;
-  const serverId = fase.fase === "fora" ? "" : fase.serverId;
-  const membros = useMembros(serverId, acoes, [...chamada.pessoas().keys(), ...chamada.chat.map((m) => m.de)]);
-  // 2.3: o chat abre num painel abaixo da barra; fechado, mostra quantas chegaram.
-  const [chatAberto, setChatAberto] = useState(false);
-  const [ultimaVista, setUltimaVista] = useState<MensagemDaChamada | null>(null);
-  const ultima = chamada.chat.at(-1) ?? null;
-  useEffect(() => {
-    if (chatAberto) setUltimaVista(ultima);
-  }, [chatAberto, ultima]);
-  if (fase.fase === "fora") return null;
-  const naoLidas = chatAberto ? 0 : chamada.chat.length - 1 - chamada.chat.indexOf(ultimaVista as MensagemDaChamada);
-  const entrando = fase.fase === "entrando";
-  const nomes = membros && new Map([...membros].map(([id, pessoa]) => [id, pessoa.displayName]));
+  const entrando = chamada.fase.fase === "entrando";
   const mudo = chamada.mudo || chamada.surdo;
+  const camera = chamada.cameraLocal ? "Desligar câmera" : "Câmera";
   return (
-    <>
-      <section className="chamada__barra" aria-label="Chamada de voz">
-        <p role="status" className="chamada__barra-texto">
-          {entrando ? (
-            <LoaderCircle className="painel-sessao__girando" aria-hidden="true" focusable="false" size={16} />
-          ) : (
-            <Phone aria-hidden="true" focusable="false" size={16} />
-          )}
-          {entrando ? "Entrando na chamada…" : `Em chamada: ${onde}`}
-        </p>
-        <button type="button" className="botao-conta" aria-pressed={mudo} onClick={() => chamada.alternarMudo()}>
-          {mudo ? (
-            <MicOff aria-hidden="true" focusable="false" size={16} />
-          ) : (
-            <Mic aria-hidden="true" focusable="false" size={16} />
-          )}
-          {mudo ? "Ativar microfone" : "Silenciar"}
-        </button>
-        <button
-          type="button"
-          className="botao-conta"
-          aria-pressed={chamada.surdo}
-          onClick={() => chamada.alternarSurdo()}
-        >
-          {chamada.surdo ? (
-            <HeadphoneOff aria-hidden="true" focusable="false" size={16} />
-          ) : (
-            <Headphones aria-hidden="true" focusable="false" size={16} />
-          )}
-          {chamada.surdo ? "Voltar a ouvir" : "Ensurdecer"}
-        </button>
-        {!entrando && (
-          <>
-            <button
-              type="button"
-              className="botao-conta"
-              aria-pressed={chamada.cameraLocal !== null}
-              onClick={() => (chamada.cameraLocal ? chamada.desligarCamera() : void chamada.ligarCamera())}
-            >
-              {chamada.cameraLocal ? (
-                <VideoOff aria-hidden="true" focusable="false" size={16} />
-              ) : (
-                <Video aria-hidden="true" focusable="false" size={16} />
-              )}
-              {chamada.cameraLocal ? "Desligar câmera" : "Câmera"}
-            </button>
-            <MenuDaLive chamada={chamada} />
-            <BotaoJuntos chamada={chamada} />
-          </>
+    <div className="chamada__botoes">
+      <button type="button" className="botao-conta" aria-pressed={mudo} title={mudo ? "Ativar microfone" : "Silenciar"} onClick={() => chamada.alternarMudo()}>
+        {mudo ? <MicOff aria-hidden="true" focusable="false" size={16} /> : <Mic aria-hidden="true" focusable="false" size={16} />}
+        {mudo ? "Ativar microfone" : "Silenciar"}
+      </button>
+      <button
+        type="button"
+        className="botao-conta"
+        aria-pressed={chamada.surdo}
+        title={chamada.surdo ? "Voltar a ouvir" : "Ensurdecer"}
+        onClick={() => chamada.alternarSurdo()}
+      >
+        {chamada.surdo ? (
+          <HeadphoneOff aria-hidden="true" focusable="false" size={16} />
+        ) : (
+          <Headphones aria-hidden="true" focusable="false" size={16} />
         )}
-        {!entrando && (
+        {chamada.surdo ? "Voltar a ouvir" : "Ensurdecer"}
+      </button>
+      {!entrando && (
+        <>
           <button
             type="button"
             className="botao-conta"
-            aria-pressed={chatAberto}
-            onClick={() => setChatAberto(!chatAberto)}
+            aria-pressed={chamada.cameraLocal !== null}
+            title={camera}
+            onClick={() => (chamada.cameraLocal ? chamada.desligarCamera() : void chamada.ligarCamera())}
           >
+            {chamada.cameraLocal ? (
+              <VideoOff aria-hidden="true" focusable="false" size={16} />
+            ) : (
+              <Video aria-hidden="true" focusable="false" size={16} />
+            )}
+            {camera}
+          </button>
+          <MenuDaLive chamada={chamada} />
+          <BotaoJuntos chamada={chamada} />
+          <button type="button" className="botao-conta" aria-pressed={chatAberto} title="Chat da chamada" onClick={aoAlternarChat}>
             <MessageSquare aria-hidden="true" focusable="false" size={16} />
             Chat
-            {naoLidas > 0 && (
-              <span className="chamada__contagem">
-                {naoLidas}
-                <span className="sr-only">{naoLidas === 1 ? " mensagem nova" : " mensagens novas"}</span>
-              </span>
-            )}
+            {chamada.fase.fase === "dentro" && <Contagem chave={`${chamada.fase.serverId}/${chamada.fase.channelId}`} />}
+          </button>
+        </>
+      )}
+      <AjustesDeAudio chamada={chamada} />
+      <button type="button" className="botao-conta chamada__sair" title="Sair da chamada" onClick={() => chamada.sair()}>
+        <PhoneOff aria-hidden="true" focusable="false" size={16} />
+        Sair da chamada
+      </button>
+    </div>
+  );
+}
+
+// Quadro da chamada no pé da coluna de canais, como no Discord. Clicar no
+// "Em chamada" abre a tela da chamada.
+export function BarraDaChamada({
+  chamada,
+  onde,
+  chatAberto,
+  aoAlternarChat,
+  aoAbrir,
+}: {
+  chamada: Chamada;
+  onde: string;
+  chatAberto: boolean;
+  aoAlternarChat: () => void;
+  aoAbrir: () => void;
+}) {
+  const fase = chamada.fase;
+  if (fase.fase === "fora") return null;
+  const entrando = fase.fase === "entrando";
+  return (
+    <section className="chamada__controles" aria-label="Chamada de voz">
+      <p role="status" className="chamada__barra-texto">
+        {entrando ? (
+          <LoaderCircle className="painel-sessao__girando" aria-hidden="true" focusable="false" size={14} />
+        ) : (
+          <Phone aria-hidden="true" focusable="false" size={14} />
+        )}
+        {entrando ? (
+          <span>Entrando na chamada…</span>
+        ) : (
+          <button type="button" className="chamada__abrir-tela" title={`Abrir a tela da chamada: ${onde}`} onClick={aoAbrir}>
+            Em chamada: {onde}
           </button>
         )}
-        <AjustesDeAudio chamada={chamada} />
-        <button type="button" className="botao-conta chamada__sair" onClick={() => chamada.sair()}>
-          <PhoneOff aria-hidden="true" focusable="false" size={16} />
-          Sair da chamada
-        </button>
-      </section>
+      </p>
+      <BotoesDaChamada chamada={chamada} chatAberto={chatAberto} aoAlternarChat={aoAlternarChat} />
+    </section>
+  );
+}
+
+// Na área principal: aviso de câmera/microfone e o Juntos, de altura limitada e
+// rolando por dentro. Câmeras e Lives ficam na tela da chamada (TelaDaChamada).
+export function CenaDaChamada({ chamada, nomes }: { chamada: Chamada; nomes: Map<string, string> | null }) {
+  if (chamada.fase.fase === "fora") return null;
+  return (
+    <>
       {chamada.erroMidia !== null && (
         <p role="alert" className="painel-sessao__alerta">
           <CircleAlert aria-hidden="true" focusable="false" size={16} />
           {MENSAGENS_DA_CHAMADA[chamada.erroMidia]}
         </p>
       )}
-      {chatAberto && !entrando && <ChatDaChamada chamada={chamada} nomes={nomes} idConta={idConta} />}
-      {/* Juntos e telas dividem uma cena de altura limitada, que rola por dentro:
-          a conversa e o resto da tela não somem para baixo. */}
       <div className="chamada__cena">
-        {!entrando && <PainelJuntos chamada={chamada} nomes={nomes} />}
-        <PalcoDaChamada chamada={chamada} nomes={nomes} />
+        {chamada.fase.fase !== "entrando" && <PainelJuntos chamada={chamada} nomes={nomes} />}
       </div>
     </>
   );

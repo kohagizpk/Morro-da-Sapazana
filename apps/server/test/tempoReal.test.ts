@@ -733,6 +733,44 @@ describe("2.1 · chamadas de voz", () => {
     });
   });
 
+  it("chat do canal de voz: avisa só quem está na chamada dele", async () => {
+    await comServidor({}, async (a) => {
+      const { ana, bia, S, vozGeral: geral, enviar } = await comunidade(a);
+      const [A, B] = [a.cliente(), a.cliente()];
+      await A.autenticar(ana.token);
+      await B.autenticar(bia.token);
+      A.enviar({ type: "notices.enable" });
+      A.enviar({ type: "call.join", serverId: S, channelId: geral });
+      await ate(A, "call.joined");
+      assert.equal((await enviar(bia, geral, "oi da voz")).status, 201);
+      // Os dois avisos, em qualquer ordem (o chat.new espera a consulta dos membros).
+      const chegaram = [await ate(A, "call.message", "chat.new"), await ate(A, "call.message", "chat.new")];
+      assert.deepEqual(
+        chegaram.sort((x, y) => String(x.type).localeCompare(String(y.type))),
+        [{ type: "call.message", serverId: S, channelId: geral }, { type: "chat.new", serverId: S, channelId: geral, from: bia.id }],
+      );
+      // Bia não está na chamada nem pediu os avisos: só o calls.state da entrada da Ana.
+      await ate(B, "calls.state");
+      await B.nada();
+    });
+  });
+
+  it("chat.new: avisa os membros que pediram, nunca o autor nem versões antigas", async () => {
+    await comServidor({}, async (a) => {
+      const { ana, bia, caio, S, geral, enviar } = await comunidade(a);
+      const [A, B, B2, C] = [a.cliente(), a.cliente(), a.cliente(), a.cliente()];
+      for (const [c, quem] of [[A, ana], [B, bia], [B2, bia], [C, caio]] as const) await c.autenticar(quem.token);
+      for (const c of [A, B, C]) c.enviar({ type: "notices.enable" });
+      await A.nada();
+      assert.equal((await enviar(ana, geral, "oi")).status, 201);
+      assert.deepEqual(await B.proximo(), { type: "chat.new", serverId: S, channelId: geral, from: ana.id });
+      // A autora recebe o próprio aviso (o app ignora pelo from); B2 é versão antiga; Caio é de fora.
+      assert.deepEqual(await A.proximo(), { type: "chat.new", serverId: S, channelId: geral, from: ana.id });
+      await B2.nada();
+      await C.nada();
+    });
+  });
+
   it("2.3 · chat da chamada só para quem está nela e avisou que entende", async () => {
     await comServidor({}, async (a) => {
       const { ana, bia, caio, S, vozGeral: geral, vozOutro: outro } = await comunidade(a);

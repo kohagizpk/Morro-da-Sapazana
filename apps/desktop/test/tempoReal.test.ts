@@ -82,8 +82,11 @@ class SocketFalso implements SocketTempoReal {
   constructor(url: string) {
     this.url = url;
   }
+  // Pedidos de aviso ao conectar (notices.enable) ficam à parte: estes testes olham a ordem dos canais.
+  readonly pedidosDeAviso: string[] = [];
   send(texto: string) {
-    this.enviados.push(texto);
+    if (texto === '{"type":"notices.enable"}') this.pedidosDeAviso.push(texto);
+    else this.enviados.push(texto);
   }
   close(codigo?: number) {
     this.fechadoCom = codigo ?? 1000;
@@ -381,8 +384,8 @@ describe("tempo real: conexão e ordem", () => {
   it("voltar ao canal confirmado durante o limite de comandos não trava a leitura", async () => {
     const { g, c, api, relogio, ligar } = await montar();
     const socket = await ligar();
-    // O auth já usou uma vaga. A última inscrição confirmada é a do canal 1.
-    for (let i = 0; i < LIMITE_COMANDOS - 1; i++) {
+    // O auth e o pedido de avisos já usaram duas vagas. A última inscrição confirmada é a do canal 1.
+    for (let i = 0; i < LIMITE_COMANDOS - 3; i++) {
       const canal = i % 2 === 0 ? CANAL_1 : CANAL_2;
       c.abrir(SERV_A, canal);
       socket.receber(ok(SERV_A, canal));
@@ -395,7 +398,7 @@ describe("tempo real: conexão e ordem", () => {
     await relogio.avancar(JANELA_COMANDOS_MS + 1);
     assert.equal(aberta(g).fase, "pronta");
     assert.equal(api.leituras, antes + 1);
-    assert.equal(socket.enviados.length, LIMITE_COMANDOS);
+    assert.equal(socket.enviados.length + socket.pedidosDeAviso.length, LIMITE_COMANDOS);
   });
 
   it("respeita 20 comandos em 10 s, esperando a janela em vez de exceder", async () => {

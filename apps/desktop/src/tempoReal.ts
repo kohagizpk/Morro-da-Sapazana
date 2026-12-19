@@ -49,6 +49,11 @@ export interface PortaTempoReal {
   autenticar(enviar: (texto: string) => void): boolean;
   inscrito(alvo: Alvo): void;
   novidade(alvo: Alvo): void;
+  // Mensagem nova no chat do canal de voz da chamada em que esta conexão está.
+  novidadeDaChamada?(alvo: Alvo): void;
+  // Mensagem nova em qualquer canal ou conversa privada (não lidas e som).
+  // Com isto, a conexão pede os avisos ("notices.enable") ao entrar.
+  chatNovo?(aviso: { serverId: string | null; channelId: string; from: string }): void;
   sincronizarAmigos(): void;
   sincronizarDireta?(channelId?: string): void;
   sincronizarConvitesDiretos?(channelId?: string): void;
@@ -145,6 +150,14 @@ export function lerEventoWs(dados: unknown): EventoWs | null {
     case "subscribe.error":
       return exatas(o, ["type", "serverId", "channelId", "error"]) && alvo && o.error === "not-found"
         ? { type: o.type, serverId: o.serverId as string, channelId: o.channelId as string, error: "not-found" }
+        : null;
+    case "chat.new":
+      return exatas(o, ["type", "serverId", "channelId", "from"]) && (o.serverId === null || uuid(o.serverId)) && uuid(o.channelId) && uuid(o.from)
+        ? { type: o.type, serverId: o.serverId, channelId: o.channelId, from: o.from }
+        : null;
+    case "call.message":
+      return exatas(o, ["type", "serverId", "channelId"]) && alvo
+        ? { type: o.type, serverId: o.serverId as string, channelId: o.channelId as string }
         : null;
     case "message.created":
       return exatas(o, ["type", "serverId", "channelId", "messageId"]) && alvo && uuid(o.messageId)
@@ -390,6 +403,12 @@ export class ClienteTempoReal {
       }
       this.#autenticado = true;
       this.#desarmarPrazo();
+      // Pede os avisos de mensagem nova (chat.new) e do chat da chamada.
+      // Conta no limite de comandos do servidor como os outros.
+      if (this.#porta.chatNovo && this.#socket !== null) {
+        this.#registrarEnvio();
+        this.#socket.send(JSON.stringify({ type: "notices.enable" }));
+      }
       this.#mudar({ fase: "ligado" });
       this.#porta.sincronizarAmigos();
       this.#porta.sincronizarDireta?.();
@@ -411,6 +430,12 @@ export class ClienteTempoReal {
       case "call.chat":
       case "call.together":
         this.#porta.chamada?.(evento);
+        return;
+      case "call.message":
+        this.#porta.novidadeDaChamada?.({ serverId: evento.serverId, channelId: evento.channelId });
+        return;
+      case "chat.new":
+        this.#porta.chatNovo?.(evento);
         return;
       case "servers.changed":
         this.#porta.sincronizarServidores?.();

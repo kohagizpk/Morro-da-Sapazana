@@ -82,6 +82,8 @@ interface Conexao {
   chamada: { serverId: string; channelId: string } | null;
   // 2.3: esta janela entende "call.chat" (mandou "call.chat.enable").
   chatDaChamada: boolean;
+  // Entende "chat.new" e "call.message" (mandou "notices.enable").
+  avisos: boolean;
   // Comandos e entregas em ordem.
   fila: Promise<void>;
   comandos: number[];
@@ -206,6 +208,7 @@ export async function registrarTempoReal(
         inscricao: null,
         chamada: null,
         chatDaChamada: false,
+        avisos: false,
         fila: Promise.resolve(),
         comandos: [],
         vivo: true,
@@ -288,6 +291,10 @@ export async function registrarTempoReal(
         }
         if (comando.type === "call.chat.enable") {
           conexao.chatDaChamada = true;
+          return;
+        }
+        if (comando.type === "notices.enable") {
+          conexao.avisos = true;
           return;
         }
         if (comando.type === "call.together") {
@@ -570,8 +577,21 @@ export async function registrarTempoReal(
   }
 
   // Depois de uma gravação nova. Nunca lança: o POST já foi confirmado.
-  function mensagem(aviso: AvisoMensagem) {
+  function mensagem(aviso: AvisoMensagem, autor?: string) {
     try {
+      if (autor !== undefined)
+        avisarConsulta(
+          sql`SELECT user_id FROM server_members WHERE server_id = ${aviso.serverId}`,
+          { type: "chat.new", serverId: aviso.serverId, channelId: aviso.channelId, from: autor },
+          "Falha ao avisar a mensagem nova.",
+          true,
+        );
+      // Chat do canal de voz: avisa quem está na chamada dele (o batimento confere a participação).
+      for (const conexao of conexoes) {
+        const c = conexao.chamada;
+        if (conexao.avisos && c?.serverId === aviso.serverId && c.channelId === aviso.channelId)
+          enfileirar(conexao, async () => enviar(conexao, { type: "call.message", serverId: aviso.serverId, channelId: aviso.channelId }));
+      }
       const inscritos = porCanal.get(chave(aviso.serverId, aviso.channelId));
       if (inscritos === undefined) return;
       for (const conexao of inscritos) {
@@ -603,10 +623,11 @@ export async function registrarTempoReal(
   }
 
   // Não depende do canal inscrito. Envia só às sessões das contas afetadas.
-  function avisarContas(ids: string[], evento: EventoWs): void {
+  // soAvisos: só para as janelas que mandaram "notices.enable".
+  function avisarContas(ids: string[], evento: EventoWs, soAvisos = false): void {
     const destino = new Set(ids);
     for (const conexao of conexoes) {
-      if (conexao.conta && destino.has(conexao.conta)) {
+      if (conexao.conta && destino.has(conexao.conta) && (!soAvisos || conexao.avisos)) {
         enfileirar(conexao, async () => enviar(conexao, evento));
       }
     }
@@ -618,10 +639,12 @@ export async function registrarTempoReal(
 
   // A conversa privada nunca entra nas inscrições dos canais de servidor.
   // Só a dupla recebe o aviso. Ler o conteúdo exige uma nova autorização HTTP.
-  function direta(channelId: string, type: "direct.changed" | "direct.invites.changed" = "direct.changed"): void {
+  function direta(channelId: string, type: "direct.changed" | "direct.invites.changed" = "direct.changed", autor?: string): void {
     void db.get(sql`SELECT requester_id, addressee_id FROM friendships
       WHERE id = ${channelId} AND status = 'accepted'`).then((ids) => {
-      if (ids) avisarContas(ids as [string, string], { type, channelId });
+      if (!ids) return;
+      avisarContas(ids as [string, string], { type, channelId });
+      if (autor !== undefined) avisarContas(ids as [string, string], { type: "chat.new", serverId: null, channelId, from: autor }, true);
     }).catch(() => console.error("Falha ao avisar a conversa privada."));
   }
 
@@ -631,10 +654,10 @@ export async function registrarTempoReal(
     avisarContas(ids, { type: "servers.changed" });
   }
 
-  function avisarConsulta(consulta: SQL, evento: EventoWs, falha: string): void {
+  function avisarConsulta(consulta: SQL, evento: EventoWs, falha: string, soAvisos = false): void {
     if (conexoes.size === 0) return;
     void db.all(consulta)
-      .then((linhas) => avisarContas((linhas as [string][]).map(([id]) => id), evento))
+      .then((linhas) => avisarContas((linhas as [string][]).map(([id]) => id), evento, soAvisos))
       .catch(() => console.error(falha));
   }
 

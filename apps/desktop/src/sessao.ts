@@ -55,7 +55,8 @@ import type {
   Usuario,
 } from "./api";
 import { GerenciadorAmizades } from "./amizades.ts";
-import { GerenciadorConversa } from "./conversa.ts";
+import { GerenciadorConversa, type PortaConversa } from "./conversa.ts";
+import { tocarSom } from "./sons.ts";
 import { ClienteTempoReal, type EstadoTempoReal, type SocketTempoReal } from "./tempoReal.ts";
 import { isTauri } from "@tauri-apps/api/core";
 import { Chamada } from "./chamada.ts";
@@ -378,6 +379,12 @@ export class GerenciadorSessao {
   // Conversa do canal aberto (1.3.3b). Não guarda o token: pede cada chamada
   // a este gerenciador, que confere sessão, prazo, geração e 401.
   readonly conversas: GerenciadorConversa;
+  // Chat do canal de voz da chamada, aberto ao lado do canal de texto. Sem
+  // inscrição: os avisos chegam por estar na chamada ("call.message").
+  readonly conversaDaChamada: GerenciadorConversa;
+  // Mensagens não lidas por conversa ("<serverId ou dm>/<channelId>"), desde
+  // que o app abriu: só na memória. Uma nova cópia a cada mudança (React).
+  #naoLidas: ReadonlyMap<string, number> = new Map();
   // Avisos do /ws (1.3.4b). Também não guarda o token: o auth sai daqui.
   readonly #tempoReal: ClienteTempoReal | null;
   // Amigos e solicitações (1.4.2). Também não guarda o token.
@@ -407,7 +414,7 @@ export class GerenciadorSessao {
     this.#exclusivo = opcoes.exclusivo ?? ((acao) => acao());
     const listarMensagens = opcoes.listarMensagens ?? null;
     const enviarMensagem = opcoes.enviarMensagem ?? null;
-    this.conversas = new GerenciadorConversa({
+    const portaConversa: PortaConversa = {
       listar: (serverId, channelId, antes, sinal) =>
         listarMensagens === null
           ? Promise.resolve(null)
@@ -431,7 +438,9 @@ export class GerenciadorSessao {
       },
       agendar: (acao, ms) => this.#relogio.agendar(acao, ms),
       cancelar: (id) => this.#relogio.cancelar(id),
-    });
+    };
+    this.conversas = new GerenciadorConversa(portaConversa);
+    this.conversaDaChamada = new GerenciadorConversa({ ...portaConversa, inscrever: () => false });
     const listarAmigos = opcoes.listarAmigos ?? null;
     const listarSolicitacoes = opcoes.listarSolicitacoesAmizade ?? null;
     const enviarSolicitacao = opcoes.enviarSolicitacaoAmizade ?? null;
@@ -503,6 +512,8 @@ export class GerenciadorSessao {
             sincronizarAmigos: () => this.amizades.novidade(),
             inscrito: ({ serverId, channelId }) => this.conversas.inscrito(serverId, channelId),
             novidade: ({ serverId, channelId }) => this.conversas.novidade(serverId, channelId),
+            novidadeDaChamada: ({ serverId, channelId }) => this.conversaDaChamada.novidade(serverId, channelId),
+            chatNovo: (aviso) => this.#chatNovo(aviso),
             semAcesso: ({ serverId, channelId }) => this.conversas.perdeuAcesso(serverId, channelId),
             indisponivel: () => this.conversas.indisponivel(),
             // 4003 chega quando o prazo antigo da conexão acaba antes da
@@ -575,6 +586,31 @@ export class GerenciadorSessao {
   readonly servidores = (): EstadoServidores => this.#servidores;
   readonly bloqueiosConvite = (): BloqueiosConvite => this.#bloqueios;
   readonly canais = (): EstadoCanais => this.#canais;
+  readonly naoLidas = (): ReadonlyMap<string, number> => this.#naoLidas;
+
+  // Abriu a conversa (ou voltou para a janela com ela aberta).
+  readonly marcarLido = (serverId: string | null, channelId: string): void => {
+    const chave = `${serverId ?? DIRETA}/${channelId}`;
+    if (!this.#naoLidas.has(chave)) return;
+    const copia = new Map(this.#naoLidas);
+    copia.delete(chave);
+    this.#naoLidas = copia;
+    this.#avisar();
+  };
+
+  // Mensagem de outra pessoa numa conversa que não está à vista: conta e toca o som.
+  #chatNovo({ serverId, channelId, from }: { serverId: string | null; channelId: string; from: string }): void {
+    if (from === this.#idDaConta) return;
+    const servidor = serverId ?? DIRETA;
+    const aberta = [this.conversas.estado(), this.conversaDaChamada.estado()].some(
+      (e) => e.fase !== "vazio" && e.serverId === servidor && e.channelId === channelId,
+    );
+    if (aberta && typeof document !== "undefined" && document.visibilityState === "visible") return;
+    const chave = `${servidor}/${channelId}`;
+    this.#naoLidas = new Map(this.#naoLidas).set(chave, (this.#naoLidas.get(chave) ?? 0) + 1);
+    this.#avisar();
+    if (!this.chamada?.surdo) tocarSom("mensagem");
+  }
   readonly listarBloqueados = (sinal: AbortSignal) => this.#comToken((token, s) => listarBloqueados(token, { sinal: s }), sinal);
 
   // Fotos, banner e ícone (1.6b/1.6c) e pessoas do servidor (2.1). null: a
@@ -1407,6 +1443,8 @@ export class GerenciadorSessao {
     this.#canais = CANAIS_VAZIO;
     this.#canaisIncertos.clear();
     this.conversas.limpar();
+    this.conversaDaChamada.limpar();
+    this.#naoLidas = new Map();
     this.amizades.limpar();
     this.#tempoReal?.desligar();
     if (this.#temporizador !== null) this.#relogio.cancelar(this.#temporizador);

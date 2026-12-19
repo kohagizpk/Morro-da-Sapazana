@@ -96,8 +96,9 @@ export interface OpcoesMensagens {
   // Envios por conta (padrão: 30 por minuto).
   limiteEnvio: LimiteTentativas;
   // Chamado só depois de uma gravação nova (201), para os avisos em tempo real.
-  aoGravarDireta?: (channelId: string) => void;
-  aoGravar?: (aviso: { serverId: string; channelId: string; messageId: string }) => void;
+  // autor: para o aviso de não lida ("chat.new") não voltar para quem escreveu.
+  aoGravarDireta?: (channelId: string, autor: string) => void;
+  aoGravar?: (aviso: { serverId: string; channelId: string; messageId: string }, autor: string) => void;
 }
 
 // { kind: "gif", url, width, height } ou { kind: "file", id }. null: fora do formato.
@@ -198,7 +199,7 @@ function registrarConversa(app: FastifyInstance, opcoes: OpcoesMensagens, corte:
         AND (f.requester_id = ${idConta} OR f.addressee_id = ${idConta}))`
     : sql`EXISTS (
     SELECT 1 FROM server_channels c JOIN server_members sm ON sm.server_id = c.server_id
-    WHERE c.id = ${channelId} AND c.server_id = ${serverId} AND c.kind = 'text' AND sm.user_id = ${idConta})`;
+    WHERE c.id = ${channelId} AND c.server_id = ${serverId} AND c.kind IN ('text', 'voice') AND sm.user_id = ${idConta})`;
 
   app.get<{ Params: Params }>(
     caminho,
@@ -306,8 +307,8 @@ function registrarConversa(app: FastifyInstance, opcoes: OpcoesMensagens, corte:
       if (gravada !== undefined) {
         // Um aviso que falhe nunca transforma a gravação em erro de envio.
         try {
-          if (direta) opcoes.aoGravarDireta?.(channelId);
-          else opcoes.aoGravar?.({ serverId, channelId, messageId: mensagem.id });
+          if (direta) opcoes.aoGravarDireta?.(channelId, idConta);
+          else opcoes.aoGravar?.({ serverId, channelId, messageId: mensagem.id }, idConta);
         } catch {
           console.error("Falha ao avisar a mensagem nova.");
         }

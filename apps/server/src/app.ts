@@ -267,7 +267,7 @@ export async function construirApp(opcoes: OpcoesApp): Promise<FastifyInstance> 
       agora: opcoes.agora ?? Date.now,
       limiteEnvio: opcoes.limiteEnvioMensagens ?? LIMITE_ENVIO_MENSAGENS_PADRAO,
       aoGravar: avisar.mensagem,
-      aoGravarDireta: avisar.direta,
+      aoGravarDireta: (id, autor) => avisar.direta(id, "direct.changed", autor),
     });
     // Depois das mensagens: a limpeza delas roda antes e libera os anexos vencidos.
     registrarRotasAnexos(app, {

@@ -1,5 +1,6 @@
 // Lista de membros na lateral direita do servidor aberto. Clicar na pessoa abre
 // o cartão de perfil dela. Quem está falando na chamada ganha a borda roxa.
+import { menuDaPessoa, type AbrirPessoa } from "./CartaoPerfil";
 import { useEffect, useState } from "react";
 import { urlDaImagem, type PessoaAmizade, type Servidor } from "../api";
 import { inicialDoNome } from "../mensagens";
@@ -15,7 +16,7 @@ export default function ListaMembros({ servidor, acoes, idConta, falando, atuali
   falando: ReadonlySet<string>;
   // Muda quando o servidor avisa que algo mudou (entrada de gente, canais).
   atualizar: unknown;
-  aoAbrir: (pessoa: PessoaAmizade, gatilho: HTMLElement) => void;
+  aoAbrir: AbrirPessoa;
 }) {
   const [lido, setLido] = useState<{ serverId: string; membros: PessoaAmizade[] } | null>(null);
 
@@ -44,6 +45,7 @@ export default function ListaMembros({ servidor, acoes, idConta, falando, atuali
                 title={`@${pessoa.username}`}
                 aria-haspopup="dialog"
                 onClick={(evento) => aoAbrir(pessoa, evento.currentTarget)}
+                onContextMenu={menuDaPessoa(aoAbrir, pessoa)}
               >
                 <Foto
                   url={urlDaImagem({ tipo: "avatar", id: pessoa.id })}

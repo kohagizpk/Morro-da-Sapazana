@@ -592,15 +592,18 @@ describe("canais de voz e renomear", () => {
     assert.equal(lista[0]?.id, texto.id);
   });
 
-  it("mensagens só em canal de texto", async () => {
+  it("canal de voz tem chat (como no Discord); quem não é do servidor recebe 404", async () => {
     const voz = (await criarCanal(app, dona.bearer, serverId, { name: "sala", kind: "voice" })).json() as { channel: Canal };
-    const r = await app.inject({
-      method: "POST",
-      url: `/servers/${serverId}/channels/${voz.channel.id}/messages`,
-      headers: { authorization: dona.bearer, "content-type": "application/json" },
-      payload: JSON.stringify({ text: "oi", clientMessageId: randomUUID() }),
-    });
-    assert.equal(r.statusCode, 404, r.body);
+    const postar = (bearer: string) =>
+      app.inject({
+        method: "POST",
+        url: `/servers/${serverId}/channels/${voz.channel.id}/messages`,
+        headers: { authorization: bearer, "content-type": "application/json" },
+        payload: JSON.stringify({ text: "oi", clientMessageId: randomUUID() }),
+      });
+    const r = await postar(dona.bearer);
+    assert.equal(r.statusCode, 201, r.body);
+    assert.equal((await postar(terceiro.bearer)).statusCode, 404);
   });
 
   it("o dono renomeia; membro, terceiro e canal inexistente recebem 404", async () => {

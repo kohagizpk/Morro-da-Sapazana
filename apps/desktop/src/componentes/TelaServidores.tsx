@@ -1,7 +1,7 @@
 import ConvitesNaDm, { type AcoesConvitesDaDm } from "./ConvitesNaDm";
 import type { AcoesContatos } from "./Contatos";
 import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent, type KeyboardEvent, type MouseEvent as EventoMouse, type ReactNode } from "react";
-import { CircleAlert, Hash, ImagePlus, Pencil, Ticket, Trash2, UserPlus, LoaderCircle, LogOut, Plus, RotateCw, Users } from "lucide-react";
+import { CircleAlert, Hash, ImagePlus, Pencil, Ticket, Trash2, UserPlus, LoaderCircle, LogOut, MessageCircle, MessageSquare, Plus, RotateCw, UserRound, Users, Volume2, X } from "lucide-react";
 import { NOME_SERVIDOR_MAXIMO } from "@sapazana/shared";
 import type { AlteracaoPerfil, Canal, PessoaAmizade, Servidor, TipoCanal } from "../api";
 import { inicialDoNome } from "../mensagens";
@@ -29,12 +29,15 @@ import TelaConta, { type AcoesImagem, type ImagemDoPerfil, type VersoesDaConta }
 import { FormularioCanal, JanelaRenomearCanal, ListaCanais, VisaoCanal } from "./Canais";
 import type { Chamada } from "../chamada";
 import { IconeDoServidor, JanelaDoIcone, removerIcone, type AcoesIcone } from "./IconeDoServidor";
-import PainelChamada, { BarraDaChamada, SomDaChamada, type AcoesMembros } from "./PainelChamada";
+import PainelChamada, { BarraDaChamada, CenaDaChamada, SomDaChamada, useNomesDaChamada, type AcoesMembros } from "./PainelChamada";
 import Foto from "./Foto";
-import CartaoPerfil, { type AcoesPerfil } from "./CartaoPerfil";
+import CartaoPerfil, { type AcoesPerfil, type MenuDaPessoa, type RelacaoAmizade } from "./CartaoPerfil";
 import ListaMembros from "./ListaMembros";
+import Contagem, { NaoLidas } from "./Contagem";
+import { tocarSom } from "../sons";
+import TelaDaChamada from "./TelaDaChamada";
 import { useFalando } from "./useFalando";
-import MenuContexto, { posicaoDoMenu, type PosicaoMenu } from "./MenuContexto";
+import MenuContexto, { posicaoDoMenu, type ItemMenu, type PosicaoMenu } from "./MenuContexto";
 import { urlDaImagem } from "../api";
 
 export type AcoesCanais = Pick<GerenciadorSessao, "abrirCanais" | "fecharCanais" | "carregarCanais" | "criarCanal" | "renomearCanal">;
@@ -57,6 +60,11 @@ interface Props {
   canais: EstadoCanais;
   acoesConversa: AcoesConversa & Pick<GerenciadorSessao["conversas"], "abrir" | "fechar">;
   conversa: EstadoConversa;
+  // Mensagens não lidas por conversa e como zerar (abrir a conversa zera).
+  naoLidas?: ReadonlyMap<string, number>;
+  marcarLido?: (serverId: string | null, channelId: string) => void;
+  // Chat do canal de voz da chamada (como no Discord), ao lado do canal aberto.
+  chatDaChamada?: { estado: EstadoConversa; acoes: AcoesConversa & Pick<GerenciadorSessao["conversas"], "abrir" | "fechar"> };
   bloqueioEnvio: number | null;
   tempoReal: EstadoTempoReal;
   aoReconectar: () => void;
@@ -86,6 +94,16 @@ type Visao = "servidores" | "conta" | "amigos";
 // Tela principal depois da confirmação da sessão: faixa de servidores à
 // esquerda, coluna de canais e Minha conta no rodapé, e a área de conteúdo.
 // A seleção, o formulário e a visão ficam só nesta tela (memória).
+const SEM_NAO_LIDAS: ReadonlyMap<string, number> = new Map();
+
+// Itens do menu da pessoa conforme a amizade. Pedido já enviado: nada a fazer aqui.
+function itensDeAmizade(relacao: RelacaoAmizade, agir: { adicionar: () => void; conversar: () => void }): ItemMenu[] {
+  if (relacao === "amigo") return [{ rotulo: "Enviar mensagem", icone: <MessageCircle aria-hidden="true" focusable="false" size={16} />, agir: agir.conversar }];
+  if (relacao === "nenhuma") return [{ rotulo: "Adicionar amigo", icone: <UserPlus aria-hidden="true" focusable="false" size={16} />, agir: agir.adicionar }];
+  if (relacao === "recebida") return [{ rotulo: "Aceitar pedido de amizade", icone: <UserPlus aria-hidden="true" focusable="false" size={16} />, agir: agir.adicionar }];
+  return [];
+}
+
 export default function TelaServidores({
   aoExcluir,
   convites,
@@ -93,6 +111,9 @@ export default function TelaServidores({
   canais,
   acoesConversa,
   conversa,
+  chatDaChamada: conversaDaChamada,
+  naoLidas = SEM_NAO_LIDAS,
+  marcarLido,
   bloqueioEnvio,
   definirPresenca,
   tempoReal,
@@ -117,6 +138,9 @@ export default function TelaServidores({
 }: Props) {
   const usuario = sessao.fase === "ativa" || sessao.fase === "verificando" ? sessao.usuario : null;
   const [painel, setPainel] = useState<"entrar" | Servidor | null>(null);
+  const [chatChamadaAberto, setChatChamadaAberto] = useState(false);
+  // Tela da chamada (grade de pessoas, câmeras e Lives) no lugar do canal aberto.
+  const [verChamada, setVerChamada] = useState(false);
   useEffect(() => {
     if (!usuario) setPainel(null);
   }, [usuario]);
@@ -187,8 +211,49 @@ export default function TelaServidores({
   // Cartão de perfil de quem foi clicado (membros, chamada). "Conversar" leva à DM.
   const [cartao, setCartao] = useState<{ pessoa: PessoaAmizade; gatilho: HTMLElement } | null>(null);
   const falando = useFalando(chamada, usuario?.id ?? "");
-  function abrirCartao(pessoa: PessoaAmizade, gatilho: HTMLElement) {
-    setCartao({ pessoa, gatilho });
+  // Botão direito numa pessoa (menu): Ver perfil e Adicionar amigo, mais o que
+  // quem chamou acrescentar (o volume, na chamada).
+  const [menuPessoa, setMenuPessoa] = useState<(MenuDaPessoa & { pessoa: PessoaAmizade; origem: HTMLElement }) | null>(null);
+  function abrirCartao(pessoa: PessoaAmizade, gatilho: HTMLElement, menu?: MenuDaPessoa) {
+    if (menu) setMenuPessoa({ ...menu, pessoa, origem: gatilho });
+    else setCartao({ pessoa, gatilho });
+  }
+  function fecharMenuPessoa(devolverFoco = true) {
+    const origem = menuPessoa?.origem;
+    setMenuPessoa(null);
+    if (devolverFoco) requestAnimationFrame(() => (origem?.isConnected ? origem : null)?.focus());
+  }
+  function relacaoCom(id: string): RelacaoAmizade {
+    if (id === usuario?.id) return "voce";
+    if (amizades.amigos.some((a) => a.user.id === id)) return "amigo";
+    if (amizades.enviadas.some((s) => s.user.id === id)) return "enviada";
+    if (amizades.recebidas.some((s) => s.user.id === id)) return "recebida";
+    return "nenhuma";
+  }
+  // Envia o pedido (ou aceita o que a pessoa já mandou). Devolve o aviso para mostrar.
+  async function adicionarAmigo(pessoa: PessoaAmizade): Promise<string> {
+    const recebida = amizades.recebidas.find((s) => s.user.id === pessoa.id);
+    if (recebida) {
+      const r = await acoesAmizades.responder(recebida.id, "accept");
+      return r.tipo === "feito" || r.tipo === "resolvida" ? `Agora você e @${pessoa.username} são amigos.` : "Não foi possível aceitar o pedido agora. Tente de novo.";
+    }
+    const r = await acoesAmizades.enviar(pessoa.username);
+    switch (r.tipo) {
+      case "enviada":
+        return `Pedido de amizade enviado para @${pessoa.username}.`;
+      case "conflito":
+        return `Já existe um pedido ou amizade com @${pessoa.username}.`;
+      case "limite":
+      case "cota":
+        return "Você mandou muitos pedidos. Tente mais tarde.";
+      case "nao-encontrada":
+        return "Esta conta não existe mais.";
+      default:
+        return "Não foi possível enviar o pedido agora. Tente de novo.";
+    }
+  }
+  async function adicionarPeloMenu(pessoa: PessoaAmizade) {
+    setAnuncio(await adicionarAmigo(pessoa));
   }
   function fecharCartao() {
     const gatilho = cartao?.gatilho;
@@ -267,7 +332,7 @@ export default function TelaServidores({
 
   // Só sincroniza as listas enquanto Amigos ou um cartão de perfil (que mostra
   // "Conversar" para amigos) está aberto.
-  const precisaDeAmigos = mostrarAmigos || cartao !== null;
+  const precisaDeAmigos = mostrarAmigos || cartao !== null || menuPessoa !== null;
   useEffect(() => {
     if (!precisaDeAmigos) return;
     acoesAmizades.abrir();
@@ -312,6 +377,7 @@ export default function TelaServidores({
   }
 
   function escolherServidor(servidor: Servidor) {
+    setVerChamada(false);
     acionador.current = null;
     setVisao("servidores");
     setCriando(false);
@@ -322,6 +388,7 @@ export default function TelaServidores({
   }
 
   function abrirConta() {
+    setVerChamada(false);
     acionador.current = null;
     setCriando(false);
     setCriandoCanal(false);
@@ -330,6 +397,7 @@ export default function TelaServidores({
   }
 
   function abrirAmigos() {
+    setVerChamada(false);
     setDmId(null);
     acionador.current = null;
     setCriando(false);
@@ -364,6 +432,7 @@ export default function TelaServidores({
   }
 
   function escolherCanal(canal: Canal) {
+    setVerChamada(false);
     // Vindo de Minha conta, o canal escolhido substitui a tela da conta.
     setVisao("servidores");
     setCriandoCanal(false);
@@ -452,6 +521,7 @@ export default function TelaServidores({
             aoMenu={ativo.isOwner ? abrirMenuCanal : undefined}
             falando={falando}
             aoAbrirPessoa={abrirCartao}
+            aoAbrirChamada={() => setVerChamada(true)}
             chamada={chamada}
             idConta={usuario.id}
             acoes={imagens}
@@ -472,9 +542,96 @@ export default function TelaServidores({
   // Lista de membros na direita: só com o servidor aberto e a janela larga.
   const mostrarMembros = !estreita && usuario !== null && ativo !== null && visao === "servidores" && !criando;
   const ondeDaChamada = [canalDaChamada?.name, servidorDaChamada?.name].filter(Boolean).join(" · ") || "voz";
+  const nomesDaChamada = useNomesDaChamada(chamada, imagens);
+  const emChamada = chamada !== null && chamada.fase.fase === "dentro";
+  // O chat da chamada abre na coluna da direita, no lugar dos membros (em tela estreita, na área principal).
+  const chatDaChamada = emChamada && chatChamadaAberto;
+  const barraDaChamada = chamada !== null && (
+    <BarraDaChamada chamada={chamada} onde={ondeDaChamada} chatAberto={chatDaChamada} aoAlternarChat={() => setChatChamadaAberto(!chatDaChamada)} aoAbrir={() => setVerChamada(true)} />
+  );
+  const alvoDoChat = chatDaChamada && faseChamada && faseChamada.fase === "dentro" ? faseChamada : null;
+  const acoesDoChat = conversaDaChamada?.acoes;
+  const chatServidor = alvoDoChat?.serverId;
+  const chatCanal = alvoDoChat?.channelId;
+  useEffect(() => {
+    if (chatServidor && chatCanal) acoesDoChat?.abrir(chatServidor, chatCanal);
+    else acoesDoChat?.fechar();
+  }, [acoesDoChat, chatServidor, chatCanal]);
+  // Sons da chamada: alguém entrou ou saiu dela (e você mesmo ao entrar e sair).
+  const meuCanal = faseChamada?.fase === "dentro" ? `${faseChamada.serverId}/${faseChamada.channelId}` : "";
+  const naChamada =
+    faseChamada?.fase === "dentro" && chamada
+      ? [...(chamada.chamadasDo(faseChamada.serverId).find((c) => c.channelId === faseChamada.channelId)?.participants ?? [])]
+          .sort()
+          .join(",")
+      : "";
+  const surdo = chamada?.surdo ?? false;
+  const anterior = useRef({ canal: "", pessoas: new Set<string>() });
+  useEffect(() => {
+    const antes = anterior.current;
+    const agora = new Set(naChamada === "" ? [] : naChamada.split(","));
+    anterior.current = { canal: meuCanal, pessoas: agora };
+    if (surdo) return;
+    if (meuCanal !== antes.canal) {
+      if (meuCanal !== "") tocarSom("entrou");
+      else tocarSom("saiu");
+      return;
+    }
+    // A primeira lista depois de entrar só marca quem já estava.
+    if (antes.pessoas.size === 0) return;
+    if ([...agora].some((id) => !antes.pessoas.has(id))) tocarSom("entrou");
+    else if ([...antes.pessoas].some((id) => !agora.has(id))) tocarSom("saiu");
+  }, [meuCanal, naChamada, surdo]);
+
+  // Conversas à vista (a aberta e o chat da chamada) não ficam com não lidas:
+  // zera ao abrir e ao voltar para a janela.
+  const vistas = [conversa, conversaDaChamada?.estado]
+    .flatMap((e) => (e && e.fase !== "vazio" ? [`${e.serverId}/${e.channelId}`] : []))
+    .join(",");
+  // biome-ignore lint/correctness/useExhaustiveDependencies: naoLidas só pede para zerar de novo o que chegou com a conversa à vista e a janela escondida.
+  useEffect(() => {
+    if (!marcarLido || vistas === "") return;
+    const ler = () => {
+      if (document.visibilityState !== "visible") return;
+      for (const chave of vistas.split(",")) {
+        const [servidor, canal] = chave.split("/") as [string, string];
+        marcarLido(servidor === DIRETA ? null : servidor, canal);
+      }
+    };
+    ler();
+    document.addEventListener("visibilitychange", ler);
+    return () => document.removeEventListener("visibilitychange", ler);
+  }, [marcarLido, vistas, naoLidas]);
+  const nomeDoChat = canalDaChamada?.name ?? "voz";
+  const telaDaChamada = verChamada && chamada !== null && faseChamada !== undefined && faseChamada.fase !== "fora" && usuario !== null;
+  const chat = alvoDoChat && conversaDaChamada && usuario && (
+    <aside className="chamada__lateral" aria-label={`Chat de ${nomeDoChat}`}>
+      <header className="chamada__lateral-cabeca">
+        <MessageSquare aria-hidden="true" focusable="false" size={18} />
+        <h2>{nomeDoChat}</h2>
+        <button type="button" className="chamada__lateral-fechar" aria-label="Fechar o chat da chamada" title="Fechar" onClick={() => setChatChamadaAberto(false)}>
+          <X aria-hidden="true" focusable="false" size={18} />
+        </button>
+      </header>
+      <Conversa
+        key={`voz/${alvoDoChat.channelId}`}
+        midia={imagens}
+        canal={{ id: alvoDoChat.channelId, name: nomeDoChat }}
+        estado={conversaDaChamada.estado}
+        bloqueio={bloqueioEnvio}
+        idConta={usuario.id}
+        acoes={conversaDaChamada.acoes}
+        tempoReal={tempoReal}
+        aoReconectar={aoReconectar}
+        aoAbrirPessoa={abrirCartao}
+        barra={() => null}
+      />
+    </aside>
+  );
 
   return (
-    <div className={mostrarMembros ? "servidores servidores--membros" : "servidores"}>
+    <NaoLidas.Provider value={naoLidas}>
+    <div className={chat && !estreita ? "servidores servidores--chat-chamada" : mostrarMembros && !telaDaChamada ? "servidores servidores--membros" : "servidores"}>
       {chamada !== null && <SomDaChamada chamada={chamada} />}
       <nav className="servidores__faixa" aria-label="Servidores">
         <button
@@ -487,6 +644,7 @@ export default function TelaServidores({
           onClick={abrirAmigos}
         >
           <Users aria-hidden="true" focusable="false" size={21} strokeWidth={2} />
+          <Contagem prefixo={`${DIRETA}/`} />
         </button>
         <span className="servidores__separador" aria-hidden="true" />
         <ul className="servidores__lista-faixa">
@@ -500,6 +658,7 @@ export default function TelaServidores({
                 aoEscolher={() => escolherServidor(servidor)}
                 aoMenu={(evento) => abrirMenu(servidor, evento)}
               />
+              <Contagem prefixo={`${servidor.id}/`} />
             </li>
           ))}
         </ul>
@@ -544,6 +703,7 @@ export default function TelaServidores({
         <div className="servidores__painel-canais">
           {!estreita && (mostrarAmigos ? navegacaoAmigos : listaCanais)}
         </div>
+        {!estreita && barraDaChamada}
         {usuario !== null && (
           <div className="servidores__painel-conta">
             <button type="button" className="servidores__conta" title="Minha conta"
@@ -566,9 +726,13 @@ export default function TelaServidores({
         <header className="servidores__topo">
           {/* Em "Minha conta" o título vem da própria tela da conta. */}
           {!mostrarConta && (
-            <h1 id="titulo-area" ref={titulo} className="servidores__titulo" tabIndex={-1} title={tituloDaArea}>
-              {canalAtivo && !criandoCanal && !criando && !mostrarAmigos && <Hash aria-hidden="true" focusable="false" size={20} />}
-              {tituloDaArea}
+            <h1 id="titulo-area" ref={titulo} className="servidores__titulo" tabIndex={-1} title={telaDaChamada ? nomeDoChat : tituloDaArea}>
+              {telaDaChamada ? (
+                <Volume2 aria-hidden="true" focusable="false" size={20} />
+              ) : (
+                canalAtivo && !criandoCanal && !criando && !mostrarAmigos && <Hash aria-hidden="true" focusable="false" size={20} />
+              )}
+              {telaDaChamada ? nomeDoChat : tituloDaArea}
             </h1>
           )}
           <SeletorTema tema={tema} aoMudar={aoMudarTema} />
@@ -578,11 +742,23 @@ export default function TelaServidores({
           {anuncio}
         </p>
 
-        {chamada !== null && (
-          <BarraDaChamada chamada={chamada} onde={ondeDaChamada} acoes={imagens} idConta={usuario?.id ?? ""} />
-        )}
+        {estreita && barraDaChamada}
+        {estreita && chat}
+        {chamada !== null && <CenaDaChamada chamada={chamada} nomes={nomesDaChamada} />}
 
-        {mostrarConta ? (
+        {telaDaChamada ? (
+          <div className="servidores__conteudo servidores__conteudo--chamada">
+            <TelaDaChamada
+              chamada={chamada}
+              nomes={nomesDaChamada}
+              idConta={usuario.id}
+              falando={falando}
+              nomeDoCanal={ondeDaChamada}
+              chatAberto={chatDaChamada}
+              aoAlternarChat={() => setChatChamadaAberto(!chatDaChamada)}
+            />
+          </div>
+        ) : mostrarConta ? (
           <div className="servidores__conteudo">
             <TelaConta
               key={usuario?.id}
@@ -709,18 +885,34 @@ export default function TelaServidores({
           </div>
         )}
       </section>
-      {mostrarMembros && ativo && usuario && (
+      {chat && !estreita ? chat : mostrarMembros && !telaDaChamada && ativo && usuario && (
         <ListaMembros servidor={ativo} acoes={imagens} idConta={usuario.id} falando={falando} atualizar={canais} aoAbrir={abrirCartao} />
       )}
       {cartao && usuario && (
         <CartaoPerfil
           key={cartao.pessoa.id}
           pessoa={cartao.pessoa}
-          voce={cartao.pessoa.id === usuario.id}
-          amigo={amizades.amigos.some((a) => a.user.id === cartao.pessoa.id)}
+          relacao={relacaoCom(cartao.pessoa.id)}
           acoes={imagens}
           aoConversar={() => conversarCom(cartao.pessoa)}
+          aoAdicionar={() => adicionarAmigo(cartao.pessoa)}
           fechar={fecharCartao}
+        />
+      )}
+      {menuPessoa && (
+        <MenuContexto
+          rotulo={`Opções de @${menuPessoa.pessoa.username}`}
+          x={menuPessoa.x}
+          y={menuPessoa.y}
+          fechar={fecharMenuPessoa}
+          itens={[
+            { rotulo: "Ver perfil", icone: <UserRound aria-hidden="true" focusable="false" size={16} />, agir: () => setCartao({ pessoa: menuPessoa.pessoa, gatilho: menuPessoa.origem }) },
+            ...itensDeAmizade(relacaoCom(menuPessoa.pessoa.id), {
+              adicionar: () => void adicionarPeloMenu(menuPessoa.pessoa),
+              conversar: () => conversarCom(menuPessoa.pessoa),
+            }),
+            ...(menuPessoa.extras ?? []),
+          ]}
         />
       )}
       {menu && (
@@ -792,6 +984,7 @@ export default function TelaServidores({
         />
       )}
     </div>
+    </NaoLidas.Provider>
   );
 }
 

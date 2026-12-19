@@ -317,7 +317,13 @@ describe("tempo real: desktop com servidor isolado", () => {
     socketsDe.get(bia)?.at(-1)?.addEventListener("message", (e) => eventos.push(e.data));
     assert.equal((await ana.conversas.enviar("conversa particular")).tipo, "enviada");
     await ate(() => dupla.every((g) => textos(g).length === 1), "DM sincronizada");
-    assert.deepEqual(eventos.map((e) => JSON.parse(e)), [{ type: "direct.changed", channelId: amizade }]);
+    // O conteúdo nunca vai no evento; o chat.new (não lidas e som) só diz quem escreveu.
+    await ate(() => eventos.length === 2, "avisos da DM");
+    assert.deepEqual(eventos.map((e) => JSON.parse(e)), [
+      { type: "direct.changed", channelId: amizade },
+      { type: "chat.new", serverId: null, channelId: amizade, from: JSON.parse(eventos[1] ?? "{}").from },
+    ]);
+    assert.match(JSON.parse(eventos[1] ?? "{}").from, /^[0-9a-f-]{36}$/);
     socketsDe.get(bia)?.at(-1)?.close();
     await ate(() => bia.tempoReal().fase === "reconectando", "queda na DM");
     assert.equal((await ana.conversas.enviar("durante a queda")).tipo, "enviada");

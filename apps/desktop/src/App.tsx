@@ -71,6 +71,8 @@ export default function App() {
   const canais = useSyncExternalStore(gerenciador.assinar, gerenciador.canais);
   const conversa = useSyncExternalStore(gerenciador.assinar, gerenciador.conversas.estado);
   const bloqueioEnvio = useSyncExternalStore(gerenciador.assinar, gerenciador.conversas.bloqueio);
+  const conversaDaChamada = useSyncExternalStore(gerenciador.assinar, gerenciador.conversaDaChamada.estado);
+  const naoLidas = useSyncExternalStore(gerenciador.assinar, gerenciador.naoLidas);
   const tempoReal = useSyncExternalStore(gerenciador.assinar, gerenciador.tempoReal);
   const amizades = useSyncExternalStore(gerenciador.assinar, gerenciador.amizades.estado);
   const bloqueioAmizade = useSyncExternalStore(gerenciador.assinar, gerenciador.amizades.bloqueio);
@@ -137,6 +139,9 @@ export default function App() {
         canais={canais}
         acoesConversa={gerenciador.conversas}
         conversa={conversa}
+        chatDaChamada={{ estado: conversaDaChamada, acoes: gerenciador.conversaDaChamada }}
+        naoLidas={naoLidas}
+        marcarLido={gerenciador.marcarLido}
         bloqueioEnvio={bloqueioEnvio}
         definirPresenca={gerenciador.definirPresenca}
         tempoReal={tempoReal}

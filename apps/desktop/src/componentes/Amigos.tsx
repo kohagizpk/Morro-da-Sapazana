@@ -5,7 +5,8 @@ import { AcoesDaPessoa, ListaBloqueados, type AcoesContatos } from "./Contatos";
 import { type Presenca, presencaValida } from "@sapazana/shared";
 import { useEffect, useRef, useState, type FormEvent, type RefObject } from "react";
 import { Check, CircleAlert, CircleCheck, LoaderCircle, RotateCw, Send, UserPlus, Users, X } from "lucide-react";
-import { urlDaImagem, type AcaoAmizade, type PessoaAmizade } from "../api";
+import { DIRETA, urlDaImagem, type AcaoAmizade, type PessoaAmizade } from "../api";
+import Contagem from "./Contagem";
 import Foto from "./Foto";
 import {
   lerArroba,
@@ -289,6 +290,7 @@ function ListaAmigos({
                   // Como no Discord: clicar em qualquer parte da pessoa abre a conversa.
                   <button type="button" className="amigos__abrir" data-amizade={item.id} title={`Conversar com @${item.user.username} (botão direito: opções)`} onClick={() => aoConversar(item.id)}>
                     <Pessoa pessoa={item.user} estado={<EstadoPessoa estado={item.presence} disponivel={conectado && !estado.falhaLeitura} />} />
+                    <Contagem chave={`${DIRETA}/${item.id}`} />
                   </button>
                 ) : (
                   <Pessoa pessoa={item.user} />

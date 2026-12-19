@@ -480,6 +480,9 @@ export type ComandoWs =
   // do app tratariam o evento como erro de protocolo e cairiam da chamada.
   | { type: "call.chat.enable" }
   | { type: "call.chat"; text: string }
+  // Uma vez, depois do auth.ok: esta janela entende "chat.new" e "call.message"
+  // (versões antigas pausariam o tempo real com um evento desconhecido).
+  | { type: "notices.enable" }
   // 2.7: o que a chamada toca junto (media null: encerra a atividade).
   // position em segundos. Só quem mandou "call.chat.enable" recebe.
   | { type: "call.together"; media: MidiaJuntos | null; playing: boolean; position: number };
@@ -505,6 +508,14 @@ export type EventoWs =
   | { type: "subscription.ended"; serverId: string; channelId: string }
   // Só o identificador: leia o conteúdo pelo GET .../messages.
   | { type: "message.created"; serverId: string; channelId: string; messageId: string }
+  // Mensagem nova no chat do canal de voz em que a conexão está em chamada
+  // (sem inscrição: quem está na chamada lê o chat dela ao lado de outro canal).
+  // Só para quem mandou "notices.enable".
+  | { type: "call.message"; serverId: string; channelId: string }
+  // Mensagem nova em qualquer canal do servidor (serverId) ou conversa privada
+  // (serverId null), para as não lidas e o som. Vai a todos os membros (ou à
+  // dupla) que mandaram "notices.enable"; from é o autor. O conteúdo vem do GET.
+  | { type: "chat.new"; serverId: string | null; channelId: string; from: string }
   // 2.1: quem está em cada chamada do servidor. Vai a todos os membros a cada
   // mudança e em resposta a "calls.get". Só chamadas com alguém dentro.
   | { type: "calls.state"; serverId: string; calls: EstadoChamada[] }
@@ -599,6 +610,8 @@ export function lerComandoWs(texto: string): ComandoWs | null {
         : null;
     case "call.chat.enable":
       return SO_CHAVES(objeto, ["type"]) ? { type: "call.chat.enable" } : null;
+    case "notices.enable":
+      return SO_CHAVES(objeto, ["type"]) ? { type: "notices.enable" } : null;
     case "call.chat":
       // Mesmas regras de texto das mensagens dos canais.
       return SO_CHAVES(objeto, ["type", "text"]) &&

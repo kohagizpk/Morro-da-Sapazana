@@ -2,6 +2,7 @@
 // O estado vem de conversa.ts (memória). Texto sempre como texto React: nada de
 // HTML, Markdown, links automáticos ou prévias. GIFs e anexos só pelo campo
 // media da mensagem, já conferido (domínio do GIF, tipo do anexo).
+import { menuDaPessoa, type AbrirPessoa } from "./CartaoPerfil";
 import {
   useEffect,
   useLayoutEffect,
@@ -22,7 +23,7 @@ import {
   tamanhoDaMensagem,
   type ProblemaTextoMensagem,
 } from "@sapazana/shared";
-import { DIRETA, urlDaImagem, urlDoAnexo, type Canal, type Mensagem, type PessoaAmizade } from "../api";
+import { DIRETA, urlDaImagem, urlDoAnexo, type Canal, type Mensagem } from "../api";
 import PainelGif, { type AcoesMidia } from "./PainelGif";
 import Foto from "./Foto";
 import type {
@@ -101,7 +102,7 @@ export default function Conversa({
   // GIFs e anexos (sem isto, os botões não aparecem).
   midia?: AcoesMidia;
   privada?: boolean;
-  aoAbrirPessoa?: (pessoa: PessoaAmizade, gatilho: HTMLElement) => void;
+  aoAbrirPessoa?: AbrirPessoa;
   canal: Pick<Canal, "id" | "name">;
   estado: EstadoConversa;
   bloqueio: number | null;
@@ -491,7 +492,7 @@ function Historico({
   aoRecarregar,
   aoAbrirPessoa,
 }: {
-  aoAbrirPessoa?: (pessoa: PessoaAmizade, gatilho: HTMLElement) => void;
+  aoAbrirPessoa?: AbrirPessoa;
   deste: EstadoAberto | null;
   idConta: string;
   canal: Pick<Canal, "id" | "name">;
@@ -593,10 +594,11 @@ function Historico({
   );
 }
 
-function ItemMensagem({ mensagem, propria, aoAbrirPessoa }: { mensagem: Mensagem; propria: boolean; aoAbrirPessoa?: (pessoa: PessoaAmizade, gatilho: HTMLElement) => void }) {
+function ItemMensagem({ mensagem, propria, aoAbrirPessoa }: { mensagem: Mensagem; propria: boolean; aoAbrirPessoa?: AbrirPessoa }) {
   const data = new Date(mensagem.createdAt);
   const { displayName, username } = mensagem.author;
   const abrir = aoAbrirPessoa ? (e: MouseEvent<HTMLElement>) => aoAbrirPessoa(mensagem.author, e.currentTarget) : undefined;
+  const menu = aoAbrirPessoa && !propria ? menuDaPessoa(aoAbrirPessoa, mensagem.author) : undefined;
   const foto = (
     <Foto
       url={urlDaImagem({ tipo: "avatar", id: mensagem.author.id })}
@@ -611,12 +613,12 @@ function ItemMensagem({ mensagem, propria, aoAbrirPessoa }: { mensagem: Mensagem
   return (
     <li className={propria ? "mensagem mensagem--propria" : "mensagem"}>
       {abrir ? (
-        <button type="button" className="mensagem__abrir" onClick={abrir} aria-label={`Ver perfil de ${displayName}`}>{foto}</button>
+        <button type="button" className="mensagem__abrir" onClick={abrir} onContextMenu={menu} aria-label={`Ver perfil de ${displayName}`}>{foto}</button>
       ) : foto}
       <div className="mensagem__corpo">
         <p className="mensagem__cabeca">
           {abrir ? (
-            <button type="button" className="mensagem__abrir mensagem__abrir--nome" onClick={abrir}>
+            <button type="button" className="mensagem__abrir mensagem__abrir--nome" onClick={abrir} onContextMenu={menu}>
               <strong className="mensagem__nome">{displayName}</strong>
             </button>
           ) : (

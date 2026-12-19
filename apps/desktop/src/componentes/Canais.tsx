@@ -1,10 +1,12 @@
 // Canais de texto do servidor aberto (1.3.2): lista, criação (só o dono) e a
 // área do canal escolhido, com a conversa (1.3.3b). Tudo vem do gerenciador da
 // sessão (memória); sem consultas periódicas.
+import type { AbrirPessoa } from "./CartaoPerfil";
+import Contagem from "./Contagem";
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { ArrowLeft, CircleAlert, Hash, LoaderCircle, Plus, RotateCw } from "lucide-react";
 import { NOME_CANAL_MAXIMO } from "@sapazana/shared";
-import type { Canal, PessoaAmizade, Servidor, TipoCanal } from "../api";
+import type { Canal, Servidor, TipoCanal } from "../api";
 import type { EstadoConversa } from "../conversa";
 import type { EstadoTempoReal } from "../tempoReal";
 import type { EstadoCanais, ResultadoCriarCanal } from "../sessao";
@@ -88,6 +90,7 @@ export function ListaCanais({
             >
               <Hash aria-hidden="true" focusable="false" size={16} />
               <span className="canais__nome">{canal.name}</span>
+              <Contagem chave={`${servidor.id}/${canal.id}`} />
             </button>
           </li>
         ))}
@@ -133,7 +136,7 @@ export function VisaoCanal({
   aoAbrirPessoa,
   midia,
 }: {
-  aoAbrirPessoa?: (pessoa: PessoaAmizade, gatilho: HTMLElement) => void;
+  aoAbrirPessoa?: AbrirPessoa;
   midia?: AcoesMidia;
   servidor: Servidor;
   canal: Canal;

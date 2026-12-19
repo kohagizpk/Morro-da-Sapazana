@@ -2158,6 +2158,10 @@ body {
   grid-template-columns: 74px 206px minmax(0, 1fr) 232px;
 }
 
+.servidores--chat-chamada {
+  grid-template-columns: 74px 206px minmax(0, 1fr) minmax(300px, 400px);
+}
+
 .membros {
   display: flex;
   flex-direction: column;

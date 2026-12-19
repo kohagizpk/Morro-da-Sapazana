@@ -20,6 +20,15 @@ async function abrirFora(link: LinkJuntos) {
 
 const chaveDa = (m: MidiaJuntos) => (m.tipo === "youtube" ? `yt:${m.id}` : `sc:${m.caminho}`);
 
+// O lucide não tem mais ícones de marcas: o do YouTube vai desenhado aqui.
+function IconeYoutube() {
+  return (
+    <svg aria-hidden="true" focusable="false" width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+      <path d="M23 7.2a3 3 0 0 0-2.1-2.1C19 4.6 12 4.6 12 4.6s-7 0-8.9.5A3 3 0 0 0 1 7.2 31 31 0 0 0 .5 12 31 31 0 0 0 1 16.8a3 3 0 0 0 2.1 2.1c1.9.5 8.9.5 8.9.5s7 0 8.9-.5a3 3 0 0 0 2.1-2.1 31 31 0 0 0 .5-4.8 31 31 0 0 0-.5-4.8ZM9.8 15.1V8.9l5.4 3.1-5.4 3.1Z" />
+    </svg>
+  );
+}
+
 export function BotaoJuntos({ chamada }: { chamada: Chamada }) {
   const [aberto, setAberto] = useState(false);
   const [texto, setTexto] = useState("");
@@ -36,8 +45,8 @@ export function BotaoJuntos({ chamada }: { chamada: Chamada }) {
 
   return (
     <div className="chamada__ajustes">
-      <button type="button" className="botao-conta" aria-expanded={aberto} onClick={() => setAberto(!aberto)}>
-        <Users aria-hidden="true" focusable="false" size={16} />
+      <button type="button" className="botao-conta" aria-expanded={aberto} title="Juntos (YouTube, SoundCloud, Spotify)" onClick={() => setAberto(!aberto)}>
+        <IconeYoutube />
         Juntos
       </button>
       {aberto && (

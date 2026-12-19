@@ -207,20 +207,120 @@ img.mensagem__foto {
   color: var(--erro-campo);
 }
 
-.chamada__barra {
-  /* Os botões da chamada ficam à vista enquanto se rola a cena e a conversa. */
-  position: sticky;
-  top: 0;
-  z-index: 15;
+/* Controles da chamada: só ícones, no pé da coluna de canais (como no Discord). */
+.chamada__controles {
+  position: relative;
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
+  flex: none;
+  flex-direction: column;
   gap: 8px;
+  padding: 10px 8px;
+  border-top: 1px solid var(--linha);
+}
+
+/* Em tela estreita a coluna some e os controles vão para o topo da área principal. */
+.servidores__area > .chamada__controles {
   margin: 0 0 12px;
-  padding: 8px 12px;
   border: 1px solid var(--destaque);
   border-radius: 10px;
   background: var(--campo-fundo);
+}
+
+.chamada__controles .chamada__barra-texto {
+  flex: none;
+  color: var(--texto-suave);
+  font-size: 12px;
+}
+
+.chamada__controles .chamada__barra-texto span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chamada__botoes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+/* O texto continua no botão para o leitor de tela; na tela fica só o ícone. */
+.chamada__botoes > .botao-conta,
+.chamada__botoes > .chamada__ajustes > .botao-conta {
+  position: relative;
+  width: 40px;
+  height: 36px;
+  padding: 0;
+  gap: 0;
+  font-size: 0;
+}
+
+/* Na coluna, os menus abrem para cima, a partir do quadro inteiro. */
+.servidores__secundaria .chamada__botoes .chamada__ajustes {
+  position: static;
+}
+
+.servidores__secundaria .chamada__controles .chamada__menu {
+  top: auto;
+  right: auto;
+  bottom: calc(100% + 6px);
+  left: 8px;
+}
+
+/* Chat do canal de voz na coluna da direita, no lugar dos membros (como no
+   Discord). As colunas estão em index.css, com as dos membros. */
+.chamada__lateral {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  padding: 0 16px 16px;
+  border-left: 1px solid var(--linha);
+  background: var(--fundo);
+}
+
+/* Em tela estreita o chat fica na área principal, com altura limitada. */
+.servidores__area > .chamada__lateral {
+  height: 60vh;
+  margin: 0 0 12px;
+  border: 1px solid var(--linha);
+  border-radius: 10px;
+}
+
+.chamada__lateral-cabeca {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  height: 56px;
+  margin: 0 -16px 8px;
+  padding: 0 12px 0 16px;
+  border-bottom: 1px solid var(--linha);
+}
+
+.chamada__lateral-cabeca h2 {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  font-size: 15px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chamada__lateral-fechar {
+  display: inline-flex;
+  padding: 6px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--texto-suave);
+  cursor: pointer;
+}
+
+.chamada__lateral-fechar:hover {
+  background: var(--campo-fundo);
+  color: var(--texto);
 }
 
 .chamada__barra-texto {
@@ -328,39 +428,6 @@ img.mensagem__foto {
   transition: width 80ms linear;
 }
 
-.chamada__palco {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-  gap: 8px;
-  margin: 0 0 12px;
-}
-
-.chamada__quadro {
-  position: relative;
-  margin: 0;
-  border-radius: 10px;
-  background: #000;
-  overflow: hidden;
-}
-
-.chamada__quadro video {
-  display: block;
-  width: 100%;
-  max-height: 55vh;
-  object-fit: contain;
-}
-
-.chamada__quadro figcaption {
-  position: absolute;
-  left: 8px;
-  bottom: 8px;
-  padding: 2px 8px;
-  border-radius: 6px;
-  background: rgb(0 0 0 / 0.6);
-  color: #fff;
-  font-size: 0.8rem;
-}
-
 .chamada__nota--titulo {
   font-weight: 600;
   opacity: 1;
@@ -374,56 +441,6 @@ img.mensagem__foto {
 .chamada__menu {
   max-height: 60vh;
   overflow-y: auto;
-}
-
-/* 2.3 · chat da chamada */
-.chamada__chat {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin: 0 0 12px;
-  padding: 10px 12px;
-  border: 1px solid var(--destaque);
-  border-radius: 10px;
-  background: var(--campo-fundo);
-}
-
-.chamada__chat-lista {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  max-height: 30vh;
-  margin: 0;
-  padding: 0;
-  overflow-y: auto;
-  list-style: none;
-}
-
-.chamada__chat-lista li p {
-  margin: 2px 0 0;
-  overflow-wrap: anywhere;
-  white-space: pre-wrap;
-}
-
-.chamada__chat-autor {
-  margin-right: 8px;
-  font-weight: 600;
-}
-
-.chamada__chat-envio {
-  display: flex;
-  gap: 8px;
-}
-
-.chamada__chat-envio input {
-  flex: 1;
-  min-width: 0;
-  padding: 8px;
-  border: 1px solid var(--destaque);
-  border-radius: 8px;
-  background: transparent;
-  color: inherit;
-  font: inherit;
 }
 
 /* 2.7 · Juntos */
@@ -483,79 +500,9 @@ img.mensagem__foto {
   display: none;
 }
 
-.chamada__cena .chamada__juntos,
-.chamada__cena .chamada__palco {
+.chamada__cena .chamada__juntos {
   min-width: 0;
   margin: 0;
-}
-
-.chamada__quadro video {
-  max-height: 32vh;
-}
-
-.chamada__quadro-acoes {
-  position: absolute;
-  top: 6px;
-  right: 6px;
-  display: flex;
-  gap: 4px;
-  opacity: 0;
-  transition: opacity 120ms;
-}
-
-.chamada__quadro:hover .chamada__quadro-acoes,
-.chamada__quadro:focus-within .chamada__quadro-acoes {
-  opacity: 1;
-}
-
-.chamada__quadro-botao {
-  display: grid;
-  place-items: center;
-  width: 30px;
-  height: 30px;
-  border: 0;
-  border-radius: 8px;
-  background: rgb(0 0 0 / 0.65);
-  color: #fff;
-  cursor: pointer;
-}
-
-.chamada__quadro-botao:hover {
-  background: rgb(0 0 0 / 0.85);
-}
-
-/* Foco: uma tela grande e as outras viram miniaturas em fila. */
-.chamada__palco--foco {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-}
-
-.chamada__palco--foco .chamada__quadro {
-  flex: 0 0 160px;
-}
-
-.chamada__palco--foco .chamada__quadro video {
-  max-height: 90px;
-}
-
-.chamada__palco--foco .chamada__quadro--foco {
-  flex: 1 1 100%;
-  order: -1;
-}
-
-.chamada__palco--foco .chamada__quadro--foco video {
-  max-height: 46vh;
-}
-
-/* Com uma tela em foco, o palco ocupa a largura toda da cena. */
-.chamada__cena:has(.chamada__palco--foco) .chamada__palco {
-  grid-column: 1 / -1;
-}
-
-.chamada__reabrir {
-  grid-column: 1 / -1;
-  justify-self: start;
 }
 
 .chamada__volume {
@@ -576,4 +523,278 @@ img.mensagem__foto {
   display: flex;
   flex-direction: column;
   gap: 6px;
+}
+
+/* Tela da chamada (como no Discord): grade de quadros, botões embaixo. */
+.servidores__conteudo--chamada {
+  display: flex;
+  flex-direction: column;
+  padding: 12px 16px;
+  overflow: hidden;
+}
+
+.chamada__tela {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+}
+
+.chamada__tela-cabeca {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin: 0;
+  color: var(--texto-suave);
+  font-size: 13px;
+}
+
+.chamada__tela-cabeca > span {
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: var(--campo-fundo);
+}
+
+.chamada__abrir-tela {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chamada__abrir-tela:hover {
+  color: var(--texto);
+  text-decoration: underline;
+}
+
+/* Quadros do mesmo tamanho; com o chat aberto a coluna fica estreita e eles se ajeitam. */
+.chamada__grade {
+  display: grid;
+  flex: 1;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+  align-content: center;
+  gap: 8px;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+/* Um quadro só: grande, mas sem passar da altura da tela. */
+.chamada__grade[data-quadros="1"] {
+  grid-template-columns: minmax(0, min(100%, 112vh));
+  justify-content: center;
+}
+
+.chamada__quadro {
+  position: relative;
+  display: grid;
+  aspect-ratio: 16 / 9;
+  place-items: center;
+  min-width: 0;
+  min-height: 0;
+  margin: 0;
+  overflow: hidden;
+  border-radius: 10px;
+  background: var(--campo-fundo);
+  outline: 2px solid transparent;
+  outline-offset: -2px;
+  transition: outline-color 120ms;
+}
+
+.chamada__quadro--live {
+  background: #000;
+}
+
+.chamada__quadro--falando {
+  outline-color: #3ba55d;
+}
+
+.chamada__quadro video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.chamada__quadro--pessoa video {
+  object-fit: cover;
+}
+
+.chamada__bolha {
+  display: grid;
+  place-items: center;
+  width: clamp(56px, 30%, 112px);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: var(--destaque);
+  color: #fff;
+  font-size: 32px;
+  font-weight: 700;
+  object-fit: cover;
+}
+
+.chamada__quadro figcaption {
+  position: absolute;
+  left: 8px;
+  bottom: 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: calc(100% - 16px);
+  padding: 2px 8px;
+  overflow: hidden;
+  border-radius: 6px;
+  background: rgb(0 0 0 / 0.6);
+  color: #fff;
+  font-size: 0.8rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chamada__quadro-acoes {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  opacity: 0;
+  transition: opacity 120ms;
+}
+
+.chamada__quadro:hover .chamada__quadro-acoes,
+.chamada__quadro:focus-within .chamada__quadro-acoes {
+  opacity: 1;
+}
+
+.chamada__quadro-botao,
+.chamada__quadro-volume {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 30px;
+  height: 30px;
+  border: 0;
+  border-radius: 8px;
+  background: rgb(0 0 0 / 0.65);
+  color: #fff;
+  cursor: pointer;
+}
+
+.chamada__quadro-volume {
+  padding: 0 8px;
+}
+
+.chamada__quadro-volume input {
+  width: 90px;
+}
+
+.chamada__quadro-botao:hover {
+  background: rgb(0 0 0 / 0.85);
+}
+
+/* Foco: um quadro grande e os outros em fila embaixo. */
+.chamada__grade--foco {
+  display: flex;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  justify-content: center;
+}
+
+.chamada__grade--foco .chamada__quadro {
+  flex: 0 0 180px;
+  height: 110px;
+  aspect-ratio: auto;
+}
+
+.chamada__grade--foco .chamada__quadro--foco {
+  flex: 1 1 100%;
+  height: calc(100% - 118px);
+  order: -1;
+}
+
+.chamada__grade--foco .chamada__bolha {
+  width: 56px;
+  font-size: 20px;
+}
+
+.chamada__quadro:fullscreen {
+  aspect-ratio: auto;
+  border-radius: 0;
+}
+
+.chamada__tela-botoes {
+  display: flex;
+  flex: none;
+  justify-content: center;
+}
+
+.chamada__tela-botoes .chamada__ajustes .chamada__menu {
+  top: auto;
+  bottom: calc(100% + 6px);
+}
+
+.chamada__selo-live {
+  flex: none;
+  padding: 0 5px;
+  white-space: nowrap;
+  border-radius: 4px;
+  background: #d83c3e;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 16px;
+}
+
+/* Bolinha vermelha de não lidas (como no Discord). */
+.nao-lidas {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  margin-left: auto;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: #f23f43;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+/* Na faixa de servidores e no botão de amigos: no canto de baixo do ícone. */
+.servidores__lista-faixa li,
+.servidores__amigos {
+  position: relative;
+}
+
+.servidores__lista-faixa li > .nao-lidas,
+.servidores__amigos > .nao-lidas {
+  position: absolute;
+  right: 4px;
+  bottom: -2px;
+  min-width: 20px;
+  height: 20px;
+  border: 3px solid var(--seletor-fundo);
+  border-radius: 10px;
+  box-sizing: content-box;
+  pointer-events: none;
+}
+
+.chamada__botoes .nao-lidas {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  margin: 0;
 }

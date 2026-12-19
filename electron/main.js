@@ -27,8 +27,8 @@ const daPagina = (wc) => {
 app.whenReady().then(() => {
   const sessao = session.defaultSession;
   // Só a nossa página usa microfone, câmera e tela.
-  sessao.setPermissionRequestHandler((wc, permissao, ok) => ok(daPagina(wc) && ["media", "display-capture"].includes(permissao)));
-  sessao.setPermissionCheckHandler((wc, permissao) => daPagina(wc) && ["media", "display-capture"].includes(permissao));
+  sessao.setPermissionRequestHandler((wc, permissao, ok) => ok(daPagina(wc) && ["media", "display-capture", "fullscreen"].includes(permissao)));
+  sessao.setPermissionCheckHandler((wc, permissao) => daPagina(wc) && ["media", "display-capture", "fullscreen"].includes(permissao));
   // O seletor da tela é o do sistema (portal); aqui só entregamos o que foi escolhido.
   // No Windows não há seletor do sistema: vai a tela principal.
   sessao.setDisplayMediaRequestHandler(async (pedido, responder) => {
