@@ -9,6 +9,7 @@ import type { EstadoConversa } from "../conversa";
 import type { EstadoTempoReal } from "../tempoReal";
 import type { EstadoCanais, ResultadoCriarCanal } from "../sessao";
 import Conversa, { type AcoesConversa } from "./Conversa";
+import type { AcoesMidia } from "./PainelGif";
 import { contarCaracteres, problemaDoNomeDoCanal } from "../servidores";
 
 // O estado só vale para o servidor pedido; o de outro servidor é ignorado.
@@ -130,8 +131,10 @@ export function VisaoCanal({
   aoReconectar,
   aoVoltar,
   aoAbrirPessoa,
+  midia,
 }: {
   aoAbrirPessoa?: (pessoa: PessoaAmizade, gatilho: HTMLElement) => void;
+  midia?: AcoesMidia;
   servidor: Servidor;
   canal: Canal;
   conversa: EstadoConversa;
@@ -171,6 +174,7 @@ export function VisaoCanal({
       aoReconectar={aoReconectar}
       barra={barra}
       aoAbrirPessoa={aoAbrirPessoa}
+      midia={midia}
     />
   );
 }

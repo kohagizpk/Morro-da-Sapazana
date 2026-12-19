@@ -48,6 +48,8 @@ try {
     proxiesConfiaveis,
     // Opcional: origens https da versão Web, separadas por vírgula.
     origensExtras: lista("SAPAZANA_ORIGENS"),
+    // Opcionais: sem chave, a fonte de GIFs aparece como indisponível.
+    gifs: { tenor: process.env.SAPAZANA_TENOR || undefined, klipy: process.env.SAPAZANA_KLIPY || undefined },
   });
   const encerrar = criarEncerramento(app, (codigo) => process.exit(codigo));
   for (const sinal of ["SIGINT", "SIGTERM"] as const) {

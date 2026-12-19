@@ -208,8 +208,97 @@ export interface Mensagem {
   channelId: string;
   // UTC em ISO 8601, gerado pelo servidor.
   createdAt: string;
+  // Pode ser "" quando a mensagem traz um GIF ou um anexo.
   text: string;
   author: AutorMensagem;
+  media?: MidiaMensagem;
+}
+
+// ── GIFs e anexos ───────────────────────────────────────────────────────────
+// GIFs: a pesquisa passa pela API (as chaves ficam no servidor), mas a imagem
+// vem direto do Tenor ou do Klipy, só desses domínios (a CSP libera os dois).
+// Anexos: POST /attachments com os bytes; o servidor confere o tipo real.
+
+export interface Gif {
+  // "tenor:<id>" ou "klipy:<id>".
+  id: string;
+  url: string;
+  preview: string;
+  width: number;
+  height: number;
+}
+
+export interface Anexo {
+  id: string;
+  type: string;
+  name: string;
+  size: number;
+}
+
+export type MidiaMensagem =
+  | { kind: "gif"; url: string; width: number; height: number }
+  | ({ kind: "file" } & Anexo);
+// O que o cliente manda: o GIF escolhido ou o id de um anexo já enviado.
+export type NovaMidia = { kind: "gif"; url: string; width: number; height: number } | { kind: "file"; id: string };
+
+export const FORMATO_ID_GIF = /^(tenor|klipy):[A-Za-z0-9_-]{1,100}$/;
+export const PESQUISA_GIF_MAXIMO = 100;
+export const FAVORITOS_GIF_MAXIMO = 100;
+// shortcut: 25 MB passa nos 30 s de prazo do servidor só com ~7 Mbit/s de subida; aumentar o prazo da rota se reclamarem.
+export const ANEXO_MAXIMO_BYTES = 25 * 1024 * 1024;
+export const NOME_ANEXO_MAXIMO = 100;
+
+// Só https nos domínios do Tenor e do Klipy (e subdomínios).
+export function urlDeGifValida(valor: unknown): valor is string {
+  if (typeof valor !== "string" || valor.length > 1000) return false;
+  // Sem porta, usuário ou espaços: o host vai até a primeira barra.
+  const host = /^https:\/\/([a-z0-9-]+(?:\.[a-z0-9-]+)+)\/[\x21-\x7e]*$/.exec(valor)?.[1];
+  return host !== undefined && ["tenor.com", "klipy.com"].some((d) => host === d || host.endsWith(`.${d}`));
+}
+
+const ladoValido = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 1 && (v as number) <= 4096;
+
+export function gifValido(valor: unknown): Gif | null {
+  if (typeof valor !== "object" || valor === null || Array.isArray(valor)) return null;
+  const o = valor as Record<string, unknown>;
+  if (!SO_CHAVES(o, ["id", "url", "preview", "width", "height"])) return null;
+  if (typeof o.id !== "string" || !FORMATO_ID_GIF.test(o.id) || !urlDeGifValida(o.url) || !urlDeGifValida(o.preview)) return null;
+  if (!ladoValido(o.width) || !ladoValido(o.height)) return null;
+  return { id: o.id, url: o.url, preview: o.preview, width: o.width, height: o.height };
+}
+
+// Mídia como o servidor devolve (null: fora do formato).
+export function midiaValida(valor: unknown): MidiaMensagem | null {
+  if (typeof valor !== "object" || valor === null || Array.isArray(valor)) return null;
+  const o = valor as Record<string, unknown>;
+  if (o.kind === "gif") {
+    return SO_CHAVES(o, ["kind", "url", "width", "height"]) && urlDeGifValida(o.url) && ladoValido(o.width) && ladoValido(o.height)
+      ? { kind: "gif", url: o.url, width: o.width, height: o.height }
+      : null;
+  }
+  if (o.kind === "file") {
+    const ok =
+      SO_CHAVES(o, ["kind", "id", "type", "name", "size"]) &&
+      typeof o.id === "string" && FORMATO_UUID.test(o.id) &&
+      typeof o.type === "string" && TIPOS_ANEXO.includes(o.type) &&
+      typeof o.name === "string" && [...o.name].length <= NOME_ANEXO_MAXIMO &&
+      Number.isInteger(o.size) && (o.size as number) > 0 && (o.size as number) <= ANEXO_MAXIMO_BYTES;
+    return ok ? { kind: "file", id: o.id as string, type: o.type as string, name: o.name as string, size: o.size as number } : null;
+  }
+  return null;
+}
+
+// Tipos aceitos nos anexos, como o servidor os reconhece pelos bytes.
+export const TIPOS_ANEXO: readonly string[] = [
+  "image/jpeg", "image/png", "image/gif", "image/webp", "image/avif", "image/heic",
+  "video/mp4", "video/webm", "video/quicktime",
+  "audio/mpeg", "audio/ogg", "audio/wav", "audio/mp4", "audio/flac",
+];
+
+// Nome mostrado na conversa: sem controles, sem barras, até 100 caracteres.
+export function limparNomeDoAnexo(nome: string): string {
+  const limpo = [...nome.normalize("NFC").replace(/[\p{Cc}\p{Cf}/\\]/gu, "").trim()].slice(0, NOME_ANEXO_MAXIMO).join("");
+  return limpo === "" ? "arquivo" : limpo;
 }
 
 // Mensagens em ordem de leitura (da mais antiga para a mais recente).
@@ -224,6 +313,8 @@ export interface PaginaMensagens {
 export interface NovaMensagem {
   text: string;
   clientMessageId: string;
+  // Com mídia, o texto pode ser "".
+  media?: NovaMidia;
 }
 
 export type ProblemaTextoMensagem = "malformado" | "vazio" | "controle" | "tamanho";

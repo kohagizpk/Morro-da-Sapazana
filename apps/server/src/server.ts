@@ -9,7 +9,10 @@ const PORTA = 3000;
 
 let app: FastifyInstance;
 try {
-  app = await construirApp({ caminhoBanco: CAMINHO_BANCO_PADRAO });
+  app = await construirApp({
+    caminhoBanco: CAMINHO_BANCO_PADRAO,
+    gifs: { tenor: process.env.SAPAZANA_TENOR || undefined, klipy: process.env.SAPAZANA_KLIPY || undefined },
+  });
 } catch (erro) {
   console.error(
     `Erro ao preparar o banco de dados em ${CAMINHO_BANCO_PADRAO}: ${(erro as Error).message}`,

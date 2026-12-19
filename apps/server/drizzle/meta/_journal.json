@@ -99,6 +99,13 @@
       "when": 1797615911079,
       "tag": "0013_canais_de_voz",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "6",
+      "when": 1797706184254,
+      "tag": "0014_gifs_e_anexos",
+      "breakpoints": true
     }
   ]
 }

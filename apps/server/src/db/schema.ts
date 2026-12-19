@@ -204,6 +204,8 @@ export const channelMessages = sqliteTable(
       .references(() => users.id, { onDelete: "cascade" }),
     clientMessageId: text("client_message_id").notNull(),
     text: text("text").notNull(),
+    // GIF ou anexo, em JSON montado pelo servidor (mensagens.ts). Nulo: só texto.
+    media: text("media"),
     // UTC em ISO 8601, gerado pelo backend. Base da retenção de 30 dias.
     createdAt: text("created_at").notNull(),
   },
@@ -228,6 +230,8 @@ export const directMessages = sqliteTable(
       .references(() => users.id, { onDelete: "cascade" }),
     clientMessageId: text("client_message_id").notNull(),
     text: text("text").notNull(),
+    // GIF ou anexo, em JSON montado pelo servidor (mensagens.ts). Nulo: só texto.
+    media: text("media"),
     // UTC em ISO 8601, gerado pelo backend. Base da retenção de 30 dias.
     createdAt: text("created_at").notNull(),
   },
@@ -250,4 +254,39 @@ export const userBlocks = sqliteTable(
     index("user_blocks_blocked_idx").on(tabela.blockedId),
     check("user_blocks_not_self", sql`blocker_id <> blocked_id`),
   ],
+);
+
+// Anexos das mensagens (anexos.ts). Os bytes ficam num arquivo com o nome do
+// id na pasta de anexos; aqui só o tipo conferido pelos bytes, o nome e o tamanho.
+// Anexo sem mensagem que o use some depois de um dia (e com a mensagem, aos 30).
+export const attachments = sqliteTable(
+  "attachments",
+  {
+    id: text("id").primaryKey(),
+    ownerId: text("owner_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    type: text("type").notNull(),
+    name: text("name").notNull(),
+    size: integer("size").notNull(),
+    createdAt: text("created_at").notNull(),
+  },
+  (tabela) => [index("attachments_owner_id_idx").on(tabela.ownerId)],
+);
+
+// GIFs favoritos de cada conta (gifs.ts), do mais novo ao mais antigo.
+export const gifFavorites = sqliteTable(
+  "gif_favorites",
+  {
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    gifId: text("gif_id").notNull(),
+    url: text("url").notNull(),
+    preview: text("preview").notNull(),
+    width: integer("width").notNull(),
+    height: integer("height").notNull(),
+    createdAt: text("created_at").notNull(),
+  },
+  (tabela) => [primaryKey({ columns: [tabela.userId, tabela.gifId] })],
 );

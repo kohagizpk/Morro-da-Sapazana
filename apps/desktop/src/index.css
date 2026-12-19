@@ -1903,6 +1903,163 @@ body {
   gap: 10px;
 }
 
+/* GIFs e anexos */
+.conversa__envio:has(.conversa__midia-botao) .conversa__campo {
+  padding-right: 210px;
+}
+
+.conversa__linha-envio .conversa__midia-botao {
+  height: 32px;
+  min-width: 36px;
+  padding: 0 8px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.conversa__midia-botao[aria-pressed="true"] {
+  border-color: var(--texto);
+}
+
+.mensagem__midia {
+  display: block;
+  max-width: min(100%, 400px);
+  height: auto;
+  max-height: 320px;
+  margin-top: 6px;
+  border-radius: 8px;
+}
+
+.mensagem__figura {
+  margin: 6px 0 0;
+}
+
+.mensagem__figura audio {
+  max-width: 100%;
+}
+
+.mensagem__arquivo {
+  display: block;
+  margin-top: 4px;
+  color: var(--campo-dica);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.mensagem__link-midia {
+  display: inline-block;
+}
+
+.painel-gif {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 360px;
+  margin-bottom: 8px;
+  padding: 8px;
+  border: 1px solid var(--linha);
+  border-radius: 8px;
+  background: var(--seletor-fundo);
+}
+
+.painel-gif__abas {
+  display: flex;
+  gap: 6px;
+}
+
+.painel-gif__abas button {
+  padding: 6px 12px;
+  border: 1px solid var(--linha);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--texto);
+  font: inherit;
+  cursor: pointer;
+}
+
+.painel-gif__abas button[aria-selected="true"] {
+  border-color: var(--texto);
+  font-weight: 700;
+}
+
+.painel-gif__conteudo {
+  overflow-y: auto;
+}
+
+.painel-gif__busca {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--linha);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--texto);
+  font: inherit;
+}
+
+.painel-gif__fonte {
+  margin: 10px 0 6px;
+  font-size: 13px;
+}
+
+.painel-gif__vazio {
+  margin: 6px 0;
+  color: var(--campo-dica);
+  font-size: 13px;
+}
+
+.painel-gif__grade {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.painel-gif__item {
+  position: relative;
+}
+
+.painel-gif__escolher {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  overflow: hidden;
+  background: transparent;
+  cursor: pointer;
+}
+
+.painel-gif__escolher img {
+  display: block;
+  width: 100%;
+  height: 90px;
+  object-fit: cover;
+}
+
+.painel-gif__estrela {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.6);
+  color: #fff;
+  cursor: pointer;
+}
+
+.painel-gif__estrela--ativa svg {
+  fill: #f5c518;
+  stroke: #f5c518;
+}
+
 .conversa__erro:empty {
   display: none;
 }

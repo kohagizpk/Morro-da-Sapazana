@@ -1,6 +1,6 @@
 import { aceitarConviteDireto, listarConvitesDiretos, gerarConviteDireto, listarAmigos as buscarAmigos } from "./api.ts";
 import type { Presenca } from "@sapazana/shared";
-import { alterarContato, consultarPerfilDe, DIRETA, enviarImagem, listarBloqueados, listarMembros, removerImagem, type AcaoContato, type AlvoImagem } from "./api.ts";
+import { alterarContato, consultarPerfilDe, desfavoritarGif, DIRETA, enviarAnexo, enviarImagem, favoritarGif, listarBloqueados, listarFavoritosGif, listarMembros, pesquisarGifs, removerImagem, type AcaoContato, type AlvoImagem, type Gif } from "./api.ts";
 // Sessão do aplicativo (1.1c.5), só na memória.
 //
 // - O token do login fica num campo privado deste objeto: nunca vai para o
@@ -587,6 +587,12 @@ export class GerenciadorSessao {
     this.#comToken((token, s) => consultarPerfilDe(token, id, { sinal: s }), sinal);
   readonly listarMembros = (serverId: string, sinal?: AbortSignal) =>
     this.#comToken((token, s) => listarMembros(token, serverId, { sinal: s }), sinal);
+  // GIFs e anexos do chat.
+  readonly pesquisarGifs = (q: string, sinal?: AbortSignal) => this.#comToken((token, s) => pesquisarGifs(token, q, { sinal: s }), sinal);
+  readonly favoritosGif = (sinal?: AbortSignal) => this.#comToken((token, s) => listarFavoritosGif(token, { sinal: s }), sinal);
+  readonly favoritarGif = (gif: Gif) => this.#comToken((token, s) => favoritarGif(token, gif, { sinal: s }));
+  readonly desfavoritarGif = (id: string) => this.#comToken((token, s) => desfavoritarGif(token, id, { sinal: s }));
+  readonly enviarAnexo = (arquivo: File, sinal?: AbortSignal) => this.#comToken((token, s) => enviarAnexo(token, arquivo, { sinal: s }), sinal);
   // Muda a cada novidade da chamada (snapshot do React).
   readonly versaoDaChamada = (): number => this.chamada?.versao() ?? 0;
 

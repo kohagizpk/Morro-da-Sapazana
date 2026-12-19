@@ -1,6 +1,7 @@
 // Monta o servidor Fastify SEM abrir a porta. Assim os testes conseguem
 // usar app.inject() com um banco temporário, e o server.ts só abre a porta.
 import { randomBytes, timingSafeEqual } from "node:crypto";
+import path from "node:path";
 import { isIP } from "node:net";
 import rateLimit from "@fastify/rate-limit";
 import Fastify, { type FastifyError, type FastifyInstance } from "fastify";
@@ -16,7 +17,9 @@ import { registrarRotasPerfil } from "./auth/perfil.ts";
 import { gerarHashFicticio } from "./auth/senha.ts";
 import { registrarJwt, TAMANHO_MINIMO_CHAVE } from "./auth/token.ts";
 import { registrarRotasConvites } from "./convites.ts";
+import { registrarRotasAnexos } from "./anexos.ts";
 import { registrarRotasFotos } from "./fotos.ts";
+import { type OpcoesGifs, registrarRotasGifs } from "./gifs.ts";
 import { registrarRotasMensagens } from "./mensagens.ts";
 import { ORIGENS_DO_APP, registrarCors, validarOrigensExtras } from "./cors.ts";
 import { type OpcoesTempoReal, registrarTempoReal, TEMPO_REAL_PADRAO } from "./tempoReal.ts";
@@ -57,6 +60,12 @@ export interface OpcoesApp {
   agora?: () => number;
   // Prazos e limites do WebSocket (/ws). Só os testes informam.
   tempoReal?: Partial<OpcoesTempoReal>;
+  // Chaves do Tenor e do Klipy (sem chave, a fonte aparece como indisponível).
+  gifs?: OpcoesGifs;
+  // Pasta dos arquivos anexados. Padrão: "anexos", ao lado do banco.
+  pastaAnexos?: string;
+  // Soma máxima de todos os anexos. Padrão: COTA_TOTAL_ANEXOS_BYTES.
+  cotaTotalAnexos?: number;
 }
 
 // 1.5c: com o cadastro livre, 5 contas por hora por IP (antes, 10 a cada 15 min).
@@ -260,6 +269,14 @@ export async function construirApp(opcoes: OpcoesApp): Promise<FastifyInstance> 
       aoGravar: avisar.mensagem,
       aoGravarDireta: avisar.direta,
     });
+    // Depois das mensagens: a limpeza delas roda antes e libera os anexos vencidos.
+    registrarRotasAnexos(app, {
+      db: conexao.db,
+      pasta: opcoes.pastaAnexos ?? path.join(path.dirname(opcoes.caminhoBanco), "anexos"),
+      agora: opcoes.agora ?? Date.now,
+      cotaTotal: opcoes.cotaTotalAnexos,
+    });
+    registrarRotasGifs(app, { db: conexao.db, agora: opcoes.agora ?? Date.now, ...opcoes.gifs });
     registrarRotasAmizades(app, {
       presenca: avisar.presenca,
       aoMudar: avisar.amizades,

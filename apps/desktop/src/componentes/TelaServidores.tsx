@@ -14,6 +14,7 @@ import { EstadoPessoa, NavegacaoAmigos, PainelAmigos, type AbaAmigos, type Acoes
 import type { EstadoTempoReal } from "../tempoReal";
 import { DIRETA } from "../api";
 import Conversa, { type AcoesConversa } from "./Conversa";
+import type { AcoesMidia } from "./PainelGif";
 import type { EstadoCanais, EstadoPerfil, EstadoServidores, EstadoSessao, GerenciadorSessao, ResultadoCriarServidor, ResultadoSalvar } from "../sessao";
 import {
   contarCaracteres,
@@ -76,7 +77,7 @@ interface Props {
   aoCriarServidor: (nome: string) => Promise<ResultadoCriarServidor>;
   aoSair: () => void;
   // Fotos, ícone e pessoas do servidor; a chamada de voz (null sem tempo real).
-  imagens: AcoesImagem & AcoesIcone & AcoesMembros & AcoesPerfil;
+  imagens: AcoesImagem & AcoesIcone & AcoesMembros & AcoesPerfil & AcoesMidia;
   chamada: Chamada | null;
 }
 
@@ -602,6 +603,7 @@ export default function TelaServidores({
           <div className="servidores__conteudo servidores__conteudo--conversa">
             <Conversa
               key={`dm/${amigo.id}`}
+              midia={imagens}
               privada
               canal={{ id: amigo.id, name: `@${amigo.user.username}` }}
               estado={conversa}
@@ -689,6 +691,7 @@ export default function TelaServidores({
               tempoReal={tempoReal}
               aoReconectar={aoReconectar}
               aoVoltar={estreita ? voltarAosCanais : undefined}
+              midia={imagens}
               aoAbrirPessoa={abrirCartao}
             />
           </div>

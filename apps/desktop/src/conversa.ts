@@ -24,11 +24,13 @@
 //   e "Carregar anteriores", sem buracos nem cópias.
 // - Nada vai para o disco ou para o terminal.
 import { problemaNoTextoDaMensagem, type ProblemaTextoMensagem } from "@sapazana/shared";
-import type { Mensagem, NovaMensagem, PaginaMensagens, ResultadoEnvioMensagem, ResultadoMensagens } from "./api";
+import type { Mensagem, NovaMensagem, NovaMidia, PaginaMensagens, ResultadoEnvioMensagem, ResultadoMensagens } from "./api";
 
 export interface EnvioPendente {
   texto: string;
   clientMessageId: string;
+  // GIF ou anexo que vai junto (repetir manda o mesmo).
+  midia?: NovaMidia;
   // "incerto": sem resposta confiável, pode ter sido gravada. "conflito": a
   // repetição recebeu 409; só resta descartar.
   fase: "enviando" | "incerto" | "conflito";
@@ -284,18 +286,18 @@ export class GerenciadorConversa {
     this.#agrupando = null;
   }
 
-  // Envio novo com o texto exatamente como digitado.
-  async enviar(texto: string): Promise<ResultadoEnviarMensagem> {
+  // Envio novo com o texto exatamente como digitado (com mídia, pode ser "").
+  async enviar(texto: string, midia?: NovaMidia): Promise<ResultadoEnviarMensagem> {
     const atual = this.#estado;
     if (atual.fase === "vazio" || atual.fase === "sem-acesso") return { tipo: "indisponivel" };
-    const problema = problemaNoTextoDaMensagem(texto);
+    const problema = midia && texto === "" ? null : problemaNoTextoDaMensagem(texto);
     if (problema !== null) return { tipo: "invalido", problema };
     const pendente = this.#pendentes.get(chave(atual.serverId, atual.channelId));
     if (pendente !== undefined) return { tipo: pendente.fase === "enviando" ? "ocupado" : "pendente" };
     const ate = this.#bloqueadoAte();
     if (ate !== null) return { tipo: "limite", ate };
     const clientMessageId = (this.#porta.novoId ?? (() => crypto.randomUUID()))().toLowerCase();
-    return this.#enviar(atual.serverId, atual.channelId, { texto, clientMessageId, fase: "enviando" }, false);
+    return this.#enviar(atual.serverId, atual.channelId, { texto, clientMessageId, fase: "enviando", ...(midia && { midia }) }, false);
   }
 
   // "Tentar novamente": o mesmo texto com o mesmo clientMessageId.
@@ -331,7 +333,7 @@ export class GerenciadorConversa {
     this.#pendentes.set(id, pendente);
     this.#atualizarEnvio();
     const resultado = await this.#porta
-      .enviar(serverId, channelId, { text: pendente.texto, clientMessageId: pendente.clientMessageId })
+      .enviar(serverId, channelId, { text: pendente.texto, clientMessageId: pendente.clientMessageId, ...(pendente.midia && { media: pendente.midia }) })
       .catch((): ResultadoEnvioMensagem => ({ ok: false, falha: { tipo: "sem-conexao" } }));
     if (geracao !== this.#geracao) return { tipo: "encerrada" };
     const voltar = (fase: EnvioPendente["fase"] | null) => {

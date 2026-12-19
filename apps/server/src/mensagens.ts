@@ -18,8 +18,11 @@ import {
   MENSAGENS_POR_PAGINA,
   MENSAGENS_POR_PAGINA_MAXIMO,
   type Mensagem,
+  type MidiaMensagem,
   type NovaMensagem,
+  type NovaMidia,
   problemaNoTextoDaMensagem,
+  urlDeGifValida,
 } from "@sapazana/shared";
 import { sql } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
@@ -54,6 +57,21 @@ const ESQUEMA_MENSAGEM = {
       required: ["id", "username", "displayName"],
       properties: { id: { type: "string" }, username: { type: "string" }, displayName: { type: "string" } },
     },
+    media: {
+      type: "object",
+      additionalProperties: false,
+      required: ["kind"],
+      properties: {
+        kind: { type: "string" },
+        url: { type: "string" },
+        width: { type: "integer" },
+        height: { type: "integer" },
+        id: { type: "string" },
+        type: { type: "string" },
+        name: { type: "string" },
+        size: { type: "integer" },
+      },
+    },
   },
 } as const;
 
@@ -82,25 +100,39 @@ export interface OpcoesMensagens {
   aoGravar?: (aviso: { serverId: string; channelId: string; messageId: string }) => void;
 }
 
-// Corpo de POST: exatamente { text, clientMessageId }.
+// { kind: "gif", url, width, height } ou { kind: "file", id }. null: fora do formato.
+function lerNovaMidia(valor: unknown): NovaMidia | null {
+  if (typeof valor !== "object" || valor === null || Array.isArray(valor)) return null;
+  const o = valor as Record<string, unknown>;
+  const chaves = Object.keys(o).sort().join(",");
+  const lado = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 1 && (v as number) <= 4096;
+  if (o.kind === "gif" && chaves === "height,kind,url,width" && urlDeGifValida(o.url) && lado(o.width) && lado(o.height))
+    return { kind: "gif", url: o.url, width: o.width, height: o.height };
+  if (o.kind === "file" && chaves === "id,kind" && typeof o.id === "string" && FORMATO_UUID.test(o.id)) return { kind: "file", id: o.id };
+  return null;
+}
+
+// Corpo de POST: { text, clientMessageId } e, opcional, media. Com media o texto pode ser "".
 export function lerNovaMensagem(corpo: unknown): ({ ok: true } & NovaMensagem) | { ok: false; mensagem: string } {
   if (typeof corpo !== "object" || corpo === null || Array.isArray(corpo)) {
     return invalido("Envie um objeto JSON com os campos text e clientMessageId.");
   }
-  const chaves = Object.keys(corpo).sort();
+  const chaves = Object.keys(corpo).filter((c) => c !== "media").sort();
   if (chaves.length !== 2 || chaves[0] !== "clientMessageId" || chaves[1] !== "text") {
-    return invalido("Envie somente os campos text e clientMessageId.");
+    return invalido("Envie somente os campos text, clientMessageId e media.");
   }
-  const { text, clientMessageId } = corpo as { text: unknown; clientMessageId: unknown };
+  const { text, clientMessageId, media } = corpo as { text: unknown; clientMessageId: unknown; media?: unknown };
   if (typeof clientMessageId !== "string" || !FORMATO_UUID.test(clientMessageId)) {
     return invalido("O campo clientMessageId deve ser um UUID em minúsculas.");
   }
-  if (typeof text !== "string" || problemaNoTextoDaMensagem(text) !== null) {
+  const midia = "media" in corpo ? lerNovaMidia(media) : undefined;
+  if (midia === null) return invalido("O campo media deve ser um GIF do Tenor ou do Klipy ou o id de um anexo.");
+  if (typeof text !== "string" || (!(midia && text === "") && problemaNoTextoDaMensagem(text) !== null)) {
     return invalido(
       `A mensagem deve ter de 1 a ${MENSAGEM_MAXIMO} caracteres, sem ser só espaços e sem caracteres invisíveis de controle.`,
     );
   }
-  return { ok: true, text, clientMessageId };
+  return midia ? { ok: true, text, clientMessageId, media: midia } : { ok: true, text, clientMessageId };
 }
 
 // Query de GET: só limit (1 a 50) e before (id de uma mensagem deste canal).
@@ -119,13 +151,15 @@ function lerConsulta(query: unknown): { ok: true; limite: number; antes: string 
 }
 
 // Linha da consulta (em lista, como o driver devolve) para o formato público.
-type Linha = [number, string, string, string, string, string, string, string];
-function paraMensagem([, id, channelId, text, createdAt, autorId, username, displayName]: Linha): Mensagem {
-  return { id, channelId, createdAt, text, author: { id: autorId, username, displayName } };
+type Linha = [number, string, string, string, string, string, string, string, string | null];
+function paraMensagem([, id, channelId, text, createdAt, autorId, username, displayName, media]: Linha): Mensagem {
+  const mensagem: Mensagem = { id, channelId, createdAt, text, author: { id: autorId, username, displayName } };
+  if (media !== null) mensagem.media = JSON.parse(media) as MidiaMensagem;
+  return mensagem;
 }
 
 // Colunas na ordem de Linha: só os campos públicos (nunca a linha inteira do usuário).
-const COLUNAS = sql`m.seq, m.id, m.channel_id, m.text, m.created_at, u.id, u.username, u.display_name`;
+const COLUNAS = sql`m.seq, m.id, m.channel_id, m.text, m.created_at, u.id, u.username, u.display_name, m.media`;
 
 export function registrarRotasMensagens(app: FastifyInstance, opcoes: OpcoesMensagens): void {
   const { db, agora } = opcoes;
@@ -242,12 +276,23 @@ function registrarConversa(app: FastifyInstance, opcoes: OpcoesMensagens, corte:
       const leitura = lerNovaMensagem(requisicao.body);
       if (!leitura.ok) return resposta.code(400).send({ erro: leitura.mensagem });
       const { text, clientMessageId } = leitura;
+      // A mídia gravada é sempre montada aqui: do anexo, só o que o banco diz (e só da própria conta).
+      let midia: MidiaMensagem | null = null;
+      if (leitura.media?.kind === "gif") midia = leitura.media;
+      else if (leitura.media?.kind === "file") {
+        const anexo = (await db.get(sql`SELECT id, type, name, size FROM attachments
+          WHERE id = ${leitura.media.id} AND owner_id = ${idConta}`)) as [string, string, string, number] | undefined;
+        if (anexo === undefined) return resposta.code(400).send({ erro: "Anexo não encontrado. Envie o arquivo de novo." });
+        const [id, type, name, size] = anexo;
+        midia = { kind: "file", id, type, name, size };
+      }
+      const media = midia === null ? null : JSON.stringify(midia);
 
       // Permissão e escrita num único comando. Sem linha devolvida: não
       // autorizado, ou o clientMessageId já existe (o índice único decide).
       const gravada = await db.get(sql`
-        INSERT INTO ${tabela} (id, channel_id, author_id, client_message_id, text, created_at)
-        SELECT ${randomUUID()}, ${channelId}, ${idConta}, ${clientMessageId}, ${text}, ${new Date(agora()).toISOString()}
+        INSERT INTO ${tabela} (id, channel_id, author_id, client_message_id, text, media, created_at)
+        SELECT ${randomUUID()}, ${channelId}, ${idConta}, ${clientMessageId}, ${text}, ${media}, ${new Date(agora()).toISOString()}
         WHERE ${autorizado(serverId, channelId, idConta)}
         ON CONFLICT (author_id, channel_id, client_message_id) DO NOTHING
         RETURNING seq`);
@@ -269,7 +314,8 @@ function registrarConversa(app: FastifyInstance, opcoes: OpcoesMensagens, corte:
         return resposta.code(201).send({ message: mensagem });
       }
       // Repetição: só devolve se for o mesmo texto e ainda estiver dentro da retenção.
-      if (mensagem.text !== text || mensagem.createdAt <= corte()) return resposta.code(409).send(ERRO_REPETIDO);
+      if (mensagem.text !== text || JSON.stringify(mensagem.media ?? null) !== (media ?? "null") || mensagem.createdAt <= corte())
+        return resposta.code(409).send(ERRO_REPETIDO);
       return resposta.code(200).send({ message: mensagem });
     },
   );

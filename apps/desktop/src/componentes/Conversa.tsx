@@ -1,6 +1,7 @@
 // Conversa do canal aberto (1.3.3b): histórico rolável e caixa de envio fixa.
 // O estado vem de conversa.ts (memória). Texto sempre como texto React: nada de
-// HTML, Markdown, links automáticos, imagens ou prévias.
+// HTML, Markdown, links automáticos ou prévias. GIFs e anexos só pelo campo
+// media da mensagem, já conferido (domínio do GIF, tipo do anexo).
 import {
   useEffect,
   useLayoutEffect,
@@ -11,14 +12,18 @@ import {
   type MouseEvent,
   type ReactNode,
 } from "react";
-import { ArrowDown, CircleAlert, LoaderCircle, RotateCw, Send, Trash2, Unplug } from "lucide-react";
+import { ArrowDown, CircleAlert, LoaderCircle, Paperclip, RotateCw, Send, Trash2, Unplug } from "lucide-react";
 import {
+  ANEXO_MAXIMO_BYTES,
   MENSAGEM_MAXIMO,
+  type MidiaMensagem,
+  type NovaMidia,
   problemaNoTextoDaMensagem,
   tamanhoDaMensagem,
   type ProblemaTextoMensagem,
 } from "@sapazana/shared";
-import { DIRETA, urlDaImagem, type Canal, type Mensagem, type PessoaAmizade } from "../api";
+import { DIRETA, urlDaImagem, urlDoAnexo, type Canal, type Mensagem, type PessoaAmizade } from "../api";
+import PainelGif, { type AcoesMidia } from "./PainelGif";
 import Foto from "./Foto";
 import type {
   Conversa as EstadoAberto,
@@ -91,7 +96,10 @@ export default function Conversa({
   barra,
   privada = false,
   aoAbrirPessoa,
+  midia,
 }: {
+  // GIFs e anexos (sem isto, os botões não aparecem).
+  midia?: AcoesMidia;
   privada?: boolean;
   aoAbrirPessoa?: (pessoa: PessoaAmizade, gatilho: HTMLElement) => void;
   canal: Pick<Canal, "id" | "name">;
@@ -109,6 +117,9 @@ export default function Conversa({
   const [erro, setErro] = useState<string | null>(null);
   const [anuncio, setAnuncio] = useState("");
   const [enviando, setEnviando] = useState(false);
+  const [painelGif, setPainelGif] = useState(false);
+  const [anexando, setAnexando] = useState(false);
+  const seletorArquivo = useRef<HTMLInputElement>(null);
   // Guarda síncrona contra clique duplo e Enter repetido.
   const ocupado = useRef(false);
   const historico = useRef<HTMLDivElement>(null);
@@ -235,6 +246,44 @@ export default function Conversa({
     void chamar(() => acoes.enviar(texto), texto);
   }
 
+  // O texto digitado vai junto como legenda (vazio também vale com mídia).
+  function enviarComMidia(nova: NovaMidia): boolean {
+    const texto = rascunho.trim() === "" ? "" : rascunho;
+    const problema = texto === "" ? null : problemaNoTextoDaMensagem(texto);
+    if (problema !== null) {
+      setErro(textoDoProblema(problema));
+      return false;
+    }
+    void chamar(() => acoes.enviar(texto, nova), rascunho);
+    return true;
+  }
+
+  async function anexar(arquivo: File | undefined) {
+    if (seletorArquivo.current) seletorArquivo.current.value = "";
+    if (!arquivo || !midia || ocupado.current) return;
+    if (arquivo.size > ANEXO_MAXIMO_BYTES) {
+      setErro("O arquivo passa de 25 MB.");
+      return;
+    }
+    setErro(null);
+    setAnexando(true);
+    const r = await midia.enviarAnexo(arquivo);
+    setAnexando(false);
+    if (r?.ok) enviarComMidia({ kind: "file", id: r.anexo.id });
+    else if (r !== null) {
+      const tipo = r.falha.tipo;
+      setErro(
+        tipo === "formato-recusado"
+          ? "Formato não aceito. Envie imagem (JPG, PNG, WebP, GIF, AVIF, HEIC), vídeo (MP4, WebM, MOV) ou áudio (MP3, OGG, Opus, WAV, M4A, FLAC)."
+          : tipo === "grande-demais"
+            ? "O arquivo é grande demais ou você chegou ao limite de anexos."
+            : tipo === "limite"
+              ? "Muitos anexos em pouco tempo. Tente mais tarde."
+              : "Não foi possível enviar o anexo. Confira a conexão e tente de novo.",
+      );
+    }
+  }
+
   function aoTecla(evento: KeyboardEvent<HTMLTextAreaElement>) {
     // Enter envia; Shift+Enter quebra a linha; nada durante a composição (IME).
     if (evento.key !== "Enter" || evento.shiftKey || evento.nativeEvent.isComposing || evento.keyCode === 229) return;
@@ -286,7 +335,10 @@ export default function Conversa({
         />
         {pendente && envio !== null && (
           <div className="conversa__pendente">
-            <p className="mensagem__texto">{envio.texto}</p>
+            <p className="mensagem__texto">
+              {envio.texto}
+              {envio.midia && ` [${envio.midia.kind === "gif" ? "GIF" : "anexo"}]`}
+            </p>
             {envio.fase === "enviando" ? (
               <p role="status" className="conversa__estado">
                 <LoaderCircle className="painel-sessao__girando" aria-hidden="true" focusable="false" size={14} />
@@ -329,6 +381,14 @@ export default function Conversa({
         )}
       </div>
 
+      {midia && painelGif && (
+        <PainelGif
+          acoes={midia}
+          aoEscolher={(gif) => {
+            if (enviarComMidia({ kind: "gif", url: gif.url, width: gif.width, height: gif.height })) setPainelGif(false);
+          }}
+        />
+      )}
       <form className="conversa__envio" onSubmit={enviar} noValidate>
         <label className="sr-only" htmlFor="campo-mensagem">
           Mensagem para {canal.name}
@@ -359,6 +419,41 @@ export default function Conversa({
           >
             {contador >= MENSAGEM_MAXIMO * 0.9 && `${contador} de ${MENSAGEM_MAXIMO}`}
           </p>
+          {midia && (
+            <>
+              <button
+                type="button"
+                className="botao-conta conversa__midia-botao"
+                aria-pressed={painelGif}
+                aria-label="GIFs"
+                disabled={semAcesso}
+                onClick={() => setPainelGif((aberto) => !aberto)}
+              >
+                GIF
+              </button>
+              <button
+                type="button"
+                className="botao-conta conversa__midia-botao"
+                aria-label={anexando ? "Enviando anexo…" : "Anexar imagem, vídeo ou áudio"}
+                title="Anexar imagem, vídeo ou áudio (até 25 MB)"
+                disabled={semAcesso || anexando || enviando || espera !== null}
+                onClick={() => seletorArquivo.current?.click()}
+              >
+                {anexando ? (
+                  <LoaderCircle className="painel-sessao__girando" aria-hidden="true" focusable="false" size={15} />
+                ) : (
+                  <Paperclip aria-hidden="true" focusable="false" size={15} />
+                )}
+              </button>
+              <input
+                ref={seletorArquivo}
+                type="file"
+                hidden
+                accept="image/jpeg,image/png,image/webp,image/gif,image/avif,image/heic,.heic,video/mp4,video/webm,video/quicktime,.mov,audio/mpeg,audio/ogg,.opus,audio/wav,audio/mp4,.m4a,audio/flac,.flac"
+                onChange={(e) => void anexar(e.target.files?.[0])}
+              />
+            </>
+          )}
           <button
             type="submit"
             className="botao-conta botao-conta--principal"
@@ -534,8 +629,55 @@ function ItemMensagem({ mensagem, propria, aoAbrirPessoa }: { mensagem: Mensagem
             <span className="sr-only">{DATA_COMPLETA.format(data)}</span>
           </time>
         </p>
-        <p className="mensagem__texto">{mensagem.text}</p>
+        {mensagem.text !== "" && <p className="mensagem__texto">{mensagem.text}</p>}
+        {mensagem.media && <MidiaDaMensagem midia={mensagem.media} />}
       </div>
     </li>
+  );
+}
+
+const TAMANHO = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 1 });
+const tamanhoLegivel = (bytes: number) =>
+  bytes < 1024 * 1024 ? `${TAMANHO.format(bytes / 1024)} KB` : `${TAMANHO.format(bytes / 1024 / 1024)} MB`;
+
+// GIF (direto do Tenor/Klipy) ou anexo (da nossa API). HEIC só como link: quase nenhum navegador mostra.
+function MidiaDaMensagem({ midia }: { midia: MidiaMensagem }) {
+  if (midia.kind === "gif") {
+    return (
+      <img className="mensagem__midia" src={midia.url} width={midia.width} height={midia.height} alt="GIF" loading="lazy" referrerPolicy="no-referrer" />
+    );
+  }
+  const url = urlDoAnexo(midia.id);
+  if (url === null) return null;
+  const legenda = `${midia.name} · ${tamanhoLegivel(midia.size)}`;
+  if (midia.type.startsWith("image/") && midia.type !== "image/heic") {
+    return (
+      <a href={url} target="_blank" rel="noreferrer" className="mensagem__link-midia">
+        <img className="mensagem__midia" src={url} alt={midia.name} loading="lazy" />
+      </a>
+    );
+  }
+  if (midia.type.startsWith("video/")) {
+    return (
+      <figure className="mensagem__figura">
+        {/* biome-ignore lint/a11y/useMediaCaption: vídeo enviado por quem conversa, sem legenda disponível. */}
+        <video className="mensagem__midia" src={url} controls preload="metadata" />
+        <figcaption className="mensagem__arquivo">{legenda}</figcaption>
+      </figure>
+    );
+  }
+  if (midia.type.startsWith("audio/")) {
+    return (
+      <figure className="mensagem__figura">
+        {/* biome-ignore lint/a11y/useMediaCaption: áudio enviado por quem conversa, sem legenda disponível. */}
+        <audio src={url} controls preload="metadata" />
+        <figcaption className="mensagem__arquivo">{legenda}</figcaption>
+      </figure>
+    );
+  }
+  return (
+    <a href={url} target="_blank" rel="noreferrer" className="mensagem__arquivo">
+      Abrir {legenda}
+    </a>
   );
 }

@@ -26,6 +26,11 @@ import {
   problemaNoNomeDoServidor,
   problemaNoTextoDaMensagem,
   WS_CAMINHO,
+  gifValido,
+  midiaValida,
+  type Anexo,
+  type Gif,
+  type NovaMidia,
   presencaValida,
   type Amizade,
   type PessoaAmizade,
@@ -49,7 +54,10 @@ export type {
   Canal,
   TipoCanal,
   Credenciais,
+  Anexo,
+  Gif,
   Mensagem,
+  NovaMidia,
   NovaMensagem,
   PaginaMensagens,
   Perfil,
@@ -471,7 +479,8 @@ export function enviarMensagem(
   if ((serverId !== DIRETA && !FORMATO_UUID.test(serverId)) || !FORMATO_UUID.test(channelId) || !FORMATO_UUID.test(nova.clientMessageId)) {
     return Promise.resolve(ID_INVALIDO);
   }
-  const corpo = { text: nova.text, clientMessageId: nova.clientMessageId };
+  const corpo: NovaMensagem = { text: nova.text, clientMessageId: nova.clientMessageId };
+  if (nova.media) corpo.media = nova.media;
   const caminho = serverId === DIRETA ? `/friends/${channelId}/messages` as const : `/servers/${serverId}/channels/${channelId}/messages` as const;
   return requisitar({ metodo: "POST", caminho, token, corpo }, opcoes, (status, resposta) => {
     if (status === 201 || status === 200) {
@@ -629,6 +638,76 @@ export function removerImagem(token: string, alvo: AlvoImagem, opcoes: Opcoes = 
   });
 }
 
+// ── GIFs e anexos ────────────────────────────────────────────────────────
+// null numa fonte: o servidor não tem a chave dela ou ela não respondeu.
+export type ResultadoPesquisaGif = { ok: true; tenor: Gif[] | null; klipy: Gif[] | null } | { ok: false; falha: Falha };
+export type ResultadoFavoritosGif = { ok: true; favoritos: Gif[] } | { ok: false; falha: Falha };
+export type ResultadoAnexo = { ok: true; anexo: Anexo } | { ok: false; falha: Falha };
+
+const listaDeGifs = (valor: unknown): Gif[] | null => listaValida(valor, gifValido);
+
+export function pesquisarGifs(token: string, q: string, opcoes: Opcoes = {}): Promise<ResultadoPesquisaGif> {
+  return requisitar({ metodo: "GET", caminho: `/gifs/search?q=${encodeURIComponent(q.trim())}`, token }, opcoes, (status, corpo) => {
+    if (status === 200 && ehObjeto(corpo)) {
+      const tenor = corpo.tenor === null ? null : listaDeGifs(corpo.tenor);
+      const klipy = corpo.klipy === null ? null : listaDeGifs(corpo.klipy);
+      if ((corpo.tenor !== null && tenor === null) || (corpo.klipy !== null && klipy === null)) return INESPERADA;
+      return { ok: true, tenor, klipy };
+    }
+    if (status === 401) return SESSAO_INVALIDA;
+    return null;
+  });
+}
+
+export function listarFavoritosGif(token: string, opcoes: Opcoes = {}): Promise<ResultadoFavoritosGif> {
+  return requisitar({ metodo: "GET", caminho: "/gifs/favorites", token }, opcoes, (status, corpo) => {
+    if (status === 200) {
+      const favoritos = ehObjeto(corpo) ? listaDeGifs(corpo.favorites) : null;
+      return favoritos === null ? INESPERADA : { ok: true, favoritos };
+    }
+    if (status === 401) return SESSAO_INVALIDA;
+    return null;
+  });
+}
+
+// 409: já tem o máximo de favoritos.
+export function favoritarGif(token: string, gif: Gif, opcoes: Opcoes = {}): Promise<ResultadoRevogacao> {
+  return requisitar({ metodo: "PUT", caminho: "/gifs/favorites", token, corpo: gif }, opcoes, (status) => {
+    if (status === 204) return { ok: true };
+    if (status === 401) return SESSAO_INVALIDA;
+    if (status === 409) return { ok: false, falha: { tipo: "cota" } };
+    return null;
+  });
+}
+
+export function desfavoritarGif(token: string, id: string, opcoes: Opcoes = {}): Promise<ResultadoRevogacao> {
+  return requisitar({ metodo: "DELETE", caminho: `/gifs/favorites/${encodeURIComponent(id)}`, token }, opcoes, (status) => {
+    if (status === 204) return { ok: true };
+    if (status === 401) return SESSAO_INVALIDA;
+    return null;
+  });
+}
+
+// O arquivo vai como está; o servidor confere o tipo pelos bytes. 413: grande demais ou cota.
+export function enviarAnexo(token: string, arquivo: File, opcoes: Opcoes = {}): Promise<ResultadoAnexo> {
+  const caminho = `/attachments?name=${encodeURIComponent(arquivo.name.slice(0, 200))}` as const;
+  return requisitar({ metodo: "POST", caminho, token, arquivo }, { prazoMs: PRAZO_ANEXO_MS, ...opcoes }, (status, corpo) => {
+    if (status === 201) {
+      const bruto = ehObjeto(corpo) && ehObjeto(corpo.attachment) ? corpo.attachment : null;
+      const midia = bruto === null ? null : midiaValida({ kind: "file", ...bruto });
+      return midia?.kind === "file" ? { ok: true, anexo: { id: midia.id, type: midia.type, name: midia.name, size: midia.size } } : INESPERADA;
+    }
+    if (status === 401) return SESSAO_INVALIDA;
+    return null;
+  });
+}
+// Um pouco mais que os 30 s que o servidor dá para receber o corpo.
+const PRAZO_ANEXO_MS = 35_000;
+
+export function urlDoAnexo(id: string): string | null {
+  return FORMATO_UUID.test(id) ? `${BASE_API}/attachments/${id}` : null;
+}
+
 // GET /servers/:id/members: só membros leem.
 export function listarMembros(token: string, serverId: string, opcoes: Opcoes = {}): Promise<ResultadoMembros> {
   if (!FORMATO_UUID.test(serverId)) return Promise.resolve(ID_INVALIDO);
@@ -721,9 +800,14 @@ type Pedido =
         | `/servers/${string}/members`
         | `/users/${string}/profile`
         | `/friends/${string}/messages${string}`
-        | `/servers/${string}/channels/${string}/messages${string}`;
+        | `/servers/${string}/channels/${string}/messages${string}`
+        | `/gifs/search?q=${string}`
+        | "/gifs/favorites";
       token: string;
     }
+  | { metodo: "PUT"; caminho: "/gifs/favorites"; token: string; corpo: Gif }
+  | { metodo: "DELETE"; caminho: `/gifs/favorites/${string}`; token: string }
+  | { metodo: "POST"; caminho: `/attachments?name=${string}`; token: string; arquivo: Blob }
   | { metodo: "PATCH"; caminho: "/auth/me/profile"; token: string; campos: AlteracaoPerfil }
   | { metodo: "PATCH"; caminho: `/servers/${string}/channels/${string}`; token: string; corpo: { name: string } }
   | { metodo: "PUT"; caminho: CaminhoImagem; token: string; imagem: Blob }
@@ -779,6 +863,9 @@ async function requisitar<R extends { ok: boolean }>(
 function montarCorpo(pedido: Pedido): { headers: Record<string, string>; body?: BodyInit } {
   switch (pedido.metodo) {
     case "POST":
+      if ("arquivo" in pedido) {
+        return { headers: { Authorization: `Bearer ${pedido.token}`, "Content-Type": pedido.arquivo.type || "application/octet-stream" }, body: pedido.arquivo };
+      }
       if ("corpo" in pedido) {
         // Convites: {} para gerar e revogar, { code } para entrar; canais: { name };
         // mensagens: { text, clientMessageId }.
@@ -806,6 +893,13 @@ function montarCorpo(pedido: Pedido): { headers: Record<string, string>; body?: 
     case "DELETE":
       return { headers: { Authorization: `Bearer ${pedido.token}` } };
     case "PUT":
+      if ("corpo" in pedido) {
+        const { id, url, preview, width, height } = pedido.corpo;
+        return {
+          headers: { Authorization: `Bearer ${pedido.token}`, "Content-Type": "application/json" },
+          body: JSON.stringify({ id, url, preview, width, height }),
+        };
+      }
       // Os bytes da imagem como estão; o servidor refaz e confere tudo.
       return { headers: { Authorization: `Bearer ${pedido.token}`, "Content-Type": pedido.imagem.type }, body: pedido.imagem };
     case "PATCH": {
@@ -916,14 +1010,18 @@ function mensagemValida(valor: unknown, channelIdPedido: string): Mensagem | nul
   if (typeof id !== "string" || !FORMATO_UUID.test(id)) return null;
   if (channelId !== channelIdPedido) return null;
   if (!dataValida(createdAt)) return null;
-  if (typeof text !== "string" || problemaNoTextoDaMensagem(text) !== null) return null;
+  const media = valor.media === undefined ? undefined : midiaValida(valor.media);
+  if (media === null) return null;
+  if (typeof text !== "string" || (!(media && text === "") && problemaNoTextoDaMensagem(text) !== null)) return null;
   if (!ehObjeto(author)) return null;
   const { id: autorId, username, displayName } = author;
   if (typeof autorId !== "string" || !FORMATO_UUID.test(autorId)) return null;
   if (typeof username !== "string" || !FORMATO_USERNAME_CANONICO.test(username)) return null;
   if (typeof displayName !== "string" || problemaNoNomeDeExibicao(displayName) !== null) return null;
   if (limparNomeDeExibicao(displayName) !== displayName) return null;
-  return { id, channelId: channelIdPedido, createdAt, text, author: { id: autorId, username, displayName } };
+  const mensagem: Mensagem = { id, channelId: channelIdPedido, createdAt, text, author: { id: autorId, username, displayName } };
+  if (media) mensagem.media = media;
+  return mensagem;
 }
 
 // { messages, nextCursor }: todas válidas, IDs únicos e o cursor igual ao id
