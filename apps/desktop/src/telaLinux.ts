@@ -10,6 +10,10 @@ export async function capturarTela(monitor: boolean): Promise<MediaStream> {
   canvas.height = 2;
   let ocupado = false;
   let ultima: ImageBitmap | null = null;
+  let primeiroQuadro: () => void = () => {};
+  const chegou = new Promise<void>((resolver) => {
+    primeiroQuadro = resolver;
+  });
   const canal = new Channel<ArrayBuffer>((jpeg) => {
     if (ocupado) return; // decodificação atrasada: descarta o quadro
     ocupado = true;
@@ -22,6 +26,7 @@ export async function capturarTela(monitor: boolean): Promise<MediaStream> {
         contexto.drawImage(imagem, 0, 0);
         ultima?.close();
         ultima = imagem;
+        primeiroQuadro();
       })
       .catch(() => {})
       .finally(() => {
@@ -29,6 +34,15 @@ export async function capturarTela(monitor: boolean): Promise<MediaStream> {
       });
   });
   await invoke("tela_iniciar", { monitor, canal });
+  // O WebKit não acompanha o canvas mudar de tamanho depois do captureStream:
+  // só cria a trilha com o primeiro quadro já desenhado.
+  const prazo = new Promise<never>((_, recusar) => setTimeout(() => recusar(new Error("sem-quadro")), 8000));
+  try {
+    await Promise.race([chegou, prazo]);
+  } catch (erro) {
+    void invoke("tela_parar").catch(() => {});
+    throw erro;
+  }
   const fluxo = canvas.captureStream(20);
   const trilha = fluxo.getVideoTracks()[0];
   // Tela parada não gera quadro novo; repintar mantém o vídeo vivo para quem entra depois.
