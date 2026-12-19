@@ -75,7 +75,8 @@ jobs:
         run: |
           pacman -Syu --noconfirm --needed base-devel git curl wget file rust webkit2gtk-4.1 gtk3 \
             libayatana-appindicator librsvg patchelf xdg-utils squashfs-tools libnice \
-            gstreamer gst-plugins-base gst-plugins-good gst-plugins-bad gst-plugin-pipewire
+            gstreamer gst-plugins-base gst-plugins-good gst-plugins-bad gst-plugin-pipewire \
+            pipewire clang
 
       - name: Baixar o código
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
