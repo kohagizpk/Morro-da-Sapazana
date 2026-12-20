@@ -125,11 +125,14 @@ export function aplicarSaida(elemento: HTMLMediaElement | null, id: string | nul
 export function AjustesDeAudio({ chamada }: { chamada: Chamada }) {
   const [aberto, setAberto] = useState(false);
   const [falhou, setFalhou] = useState(false);
+  const escolhaAudio = useRef(0);
   const { entradas, saidas } = useDispositivos(aberto);
 
   async function escolherMicrofone(id: string) {
     const novo = id === "" ? null : id;
+    const pedido = ++escolhaAudio.current;
     const ok = await chamada.trocarMicrofone(novo);
+    if (pedido !== escolhaAudio.current) return;
     setFalhou(!ok);
     if (ok) guardarPreferencias({ microfone: novo });
   }
@@ -141,7 +144,9 @@ export function AjustesDeAudio({ chamada }: { chamada: Chamada }) {
   }
 
   async function escolherRuido(nivel: NivelRuido) {
+    const pedido = ++escolhaAudio.current;
     const ok = await chamada.trocarMicrofone(chamada.microfoneId, nivel);
+    if (pedido !== escolhaAudio.current) return;
     setFalhou(!ok);
     if (ok) guardarPreferencias({ ruido: nivel });
   }
@@ -258,7 +263,7 @@ function ListaDeAplicativos({
             onClick={() => aoEscolher(app.opcao)}
           >
             <Volume2 aria-hidden="true" focusable="false" size={16} />
-            {app.nome}
+            <span data-nao-traduzir={app.opcao === 0 ? undefined : ""}>{app.nome}</span>
             {app.recusa !== null && <span className="chamada__nota"> ({textoDaRecusa(app.recusa)})</span>}
           </button>
         ))}
@@ -350,7 +355,7 @@ export function MenuDaLive({ chamada }: { chamada: Chamada }) {
             setEscolha({ passo: "fechado" });
             // No clique: a captura (e o AudioContext dela) e o seletor de tela começam juntos.
             if (opcao === null) void chamada.iniciarLive({ ...escolha.opcoes, som: false });
-            else void chamada.iniciarLive(escolha.opcoes, capturarAplicativo(opcao));
+            else void chamada.iniciarLive(escolha.opcoes, (sinal) => capturarAplicativo(opcao, sinal));
           }}
         />
       )}

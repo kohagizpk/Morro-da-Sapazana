@@ -3,8 +3,7 @@
 // Content-Type). O corpo vai direto para o disco, em pedaços: nada de arquivo
 // inteiro na memória (o piloto tem 512 MB). O tipo vem dos primeiros bytes,
 // nunca da extensão ou do Content-Type. Responde 201 { attachment }.
-// GET /attachments/:id: público para quem tem o id (como as fotos), para o
-// <img>/<video>/<audio> que não mandam token. Aceita Range (o Safari exige
+// GET /attachments/:id: exige a sessão do autor ou de quem ainda pode ler a mensagem. Aceita Range (o Safari exige
 // para vídeo e todos usam para pular no áudio).
 // Limpeza diária: anexo que nenhuma mensagem usa some depois de um dia; arquivo
 // sem linha no banco (conta apagada, envio interrompido) também.
@@ -19,6 +18,7 @@ import { sql } from "drizzle-orm";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { consultarSessao, limitePorConta, sessaoInvalida } from "./auth/conta.ts";
 import { ESQUEMA_ERRO, semCache } from "./auth/credenciais.ts";
+import { RETENCAO_MENSAGENS_MS } from "./mensagens.ts";
 import type { Banco } from "./db/banco.ts";
 
 // Soma dos anexos guardados de uma conta (os de mais de 30 dias já sumiram com as mensagens).
@@ -103,7 +103,9 @@ export function registrarRotasAnexos(
   // Bytes de envios em andamento, por conta e no total (um processo só).
   const reservas = new Map<string, number>();
   let reservadoTotal = 0;
-  // Uma foto refeita por vez: o piloto tem 512 MB.
+  // Uma foto refeita por vez, com fila limitada: o piloto tem 512 MB.
+  const FILA_FOTOS_MAXIMA = 4;
+  let fotosPendentes = 0;
   let filaFotos: Promise<unknown> = Promise.resolve();
 
   async function receberAnexo(
@@ -136,32 +138,61 @@ export function registrarRotasAnexos(
       return resposta.code(415).send({ erro: "Envie uma imagem, um vídeo ou um áudio num formato comum." });
     }
     let tamanho = estado.total;
-    // Fotos de celular trazem EXIF com GPS: guarda só a versão refeita, sem metadados.
-    if (tipo === "image/jpeg" || tipo === "image/webp") {
+    // Fotos trazem EXIF/textos com GPS ou câmera: guarda só a versão refeita, sem metadados.
+    if (tipo === "image/jpeg" || tipo === "image/webp" || tipo === "image/png" || tipo === "image/avif") {
+      if (fotosPendentes >= FILA_FOTOS_MAXIMA) {
+        await rm(parte, { force: true });
+        return resposta.code(429).send({ erro: "Muitos envios de foto agora. Tente de novo em instantes." });
+      }
+      fotosPendentes++;
       const limpa = arquivo(`${id}.limpa`);
       const vez = filaFotos.then(async () => {
         try {
           const { semMetadados } = await import("./imagens.ts");
           return await semMetadados(parte, limpa, tipo);
         } catch {
-          return null; // sharp indisponível na hospedagem: segue com o original
+          return null; // Sem a biblioteca, nunca publique o arquivo original.
         }
       });
       filaFotos = vez.catch(() => {});
-      const refeita = await vez;
-      if (refeita === false) {
+      const refeita = await vez.finally(() => {
+        fotosPendentes--;
+      });
+      if (!refeita) {
         await rm(parte, { force: true });
         await rm(limpa, { force: true });
+        if (refeita === null) return resposta.code(503).send({ erro: "Processamento de fotos indisponível. Tente mais tarde." });
         return resposta.code(415).send({ erro: "Não deu para abrir essa imagem. Tente outra." });
       }
-      if (refeita) {
-        await rename(limpa, parte);
-        tamanho = (await stat(parte)).size;
-      }
+      await rename(limpa, parte);
+      tamanho = (await stat(parte)).size;
+    }
+    // A conversão pode aumentar a foto. Conte as demais reservas e o tamanho
+    // final no próprio INSERT, sem janela de corrida.
+    if (tamanho > ANEXO_MAXIMO_BYTES) {
+      await rm(parte, { force: true });
+      return resposta.code(413).send({ erro: "A foto convertida ultrapassou o limite de 25 MB." });
     }
     await rename(parte, arquivo(id));
-    await db.run(sql`INSERT INTO attachments (id, owner_id, type, name, size, created_at)
-      VALUES (${id}, ${idConta}, ${tipo}, ${nome}, ${tamanho}, ${new Date(agora()).toISOString()})`);
+    let salvo = false;
+    const outros = reservadoTotal - declarado;
+    const daConta = (reservas.get(idConta) ?? declarado) - declarado;
+    try {
+      const linha = await db.get(sql`INSERT INTO attachments (id, owner_id, type, name, size, created_at)
+        SELECT ${id}, ${idConta}, ${tipo}, ${nome}, ${tamanho}, ${new Date(agora()).toISOString()}
+        WHERE (SELECT COALESCE(SUM(size), 0) FROM attachments WHERE owner_id = ${idConta}) + ${daConta + tamanho} <= ${COTA_ANEXOS_BYTES}
+          AND (SELECT COALESCE(SUM(size), 0) FROM attachments) + ${outros + tamanho} <= ${cotaTotal}
+        RETURNING id`);
+      salvo = linha !== undefined;
+    } finally {
+      if (!salvo) await rm(arquivo(id), { force: true });
+    }
+    if (!salvo) {
+      const [usado] = await db.get(sql`SELECT COALESCE(SUM(size), 0) FROM attachments WHERE owner_id = ${idConta}`) as [number];
+      if (usado + daConta + tamanho > COTA_ANEXOS_BYTES)
+        return resposta.code(413).send({ erro: "Você chegou ao limite de 500 MB em anexos." });
+      return resposta.code(507).send({ erro: "O espaço de anexos do servidor está cheio. Tente de novo mais tarde." });
+    }
     return resposta.code(201).send({ attachment: { id, type: tipo, name: nome, size: tamanho } });
   }
 
@@ -260,9 +291,20 @@ export function registrarRotasAnexos(
     );
 
     anexos.get<{ Params: { id: string } }>("/attachments/:id", async (requisicao, resposta) => {
+      const conta = await contaDaSessao(requisicao.headers.authorization);
+      if (conta === null) return sessaoInvalida(resposta);
+      const corte = new Date(agora() - RETENCAO_MENSAGENS_MS).toISOString();
       const { id } = requisicao.params;
       const linha = FORMATO_UUID.test(id)
-        ? ((await db.get(sql`SELECT type, name, size FROM attachments WHERE id = ${id}`)) as
+        ? ((await db.get(sql`SELECT type, name, size FROM attachments WHERE id = ${id} AND (
+            owner_id = ${conta}
+            OR EXISTS (SELECT 1 FROM channel_messages m
+              JOIN server_channels c ON c.id = m.channel_id
+              JOIN server_members sm ON sm.server_id = c.server_id
+              WHERE json_extract(m.media, '$.id') = ${id} AND m.created_at > ${corte} AND sm.user_id = ${conta})
+            OR EXISTS (SELECT 1 FROM direct_messages m JOIN friendships f ON f.id = m.channel_id
+              WHERE json_extract(m.media, '$.id') = ${id} AND m.created_at > ${corte} AND f.status = 'accepted'
+              AND (f.requester_id = ${conta} OR f.addressee_id = ${conta})))`)) as
             | [string, string, number]
             | undefined)
         : undefined;
@@ -272,7 +314,7 @@ export function registrarRotasAnexos(
       const [tipo, nome, tamanho] = linha;
       resposta
         // private: proxies e CDNs não guardam arquivos de conversas privadas.
-        .header("cache-control", "private, max-age=31536000, immutable")
+        .header("cache-control", "private, no-store")
         .header("cross-origin-resource-policy", "cross-origin")
         .header("content-security-policy", "default-src 'none'; sandbox")
         .header("content-disposition", `inline; filename*=UTF-8''${encodeURIComponent(nome)}`)

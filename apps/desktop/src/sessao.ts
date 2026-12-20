@@ -1,11 +1,11 @@
-import { aceitarConviteDireto, listarConvitesDiretos, gerarConviteDireto, listarAmigos as buscarAmigos } from "./api.ts";
+import { consultarTurn, aceitarConviteDireto, listarConvitesDiretos, gerarConviteDireto, listarAmigos as buscarAmigos } from "./api.ts";
 import type { Presenca } from "@sapazana/shared";
-import { alterarContato, alterarMembro, expulsarMembro, lerModeracao, consultarPerfilDe, desfavoritarGif, DIRETA, enviarAnexo, enviarImagem, favoritarGif, listarBloqueados, listarFavoritosGif, listarMembros, pesquisarGifs, removerImagem, type AcaoContato, type AlvoImagem, type Gif, type MudancaDeMembro } from "./api.ts";
+import { alterarContato, alterarMembro, expulsarMembro, lerModeracao, consultarPerfilDe, desfavoritarGif, DIRETA, baixarAnexo, enviarAnexo, enviarImagem, favoritarGif, listarBloqueados, listarFavoritosGif, listarMembros, pesquisarGifs, removerImagem, type AcaoContato, type AlvoImagem, type Gif, type MudancaDeMembro } from "./api.ts";
 // Sessão do aplicativo (1.1c.5), só na memória.
 //
 // - O token do login fica num campo privado deste objeto: nunca vai para o
 //   estado do React, localStorage, sessionStorage, cookies, arquivos, URL ou log.
-//   Fechar ou recarregar a janela apaga tudo e exige novo login.
+//   Fechar ou recarregar a janela apaga o token. A renovação pode restaurar o login.
 // - Antes de mostrar qualquer dado da conta, o servidor confirma o token em
 //   GET /auth/me (a assinatura só pode ser conferida lá). O app não decodifica
 //   o JWT.
@@ -13,7 +13,7 @@ import { alterarContato, alterarMembro, expulsarMembro, lerModeracao, consultarP
 //   1.8: com código de renovação, um minuto antes do fim o gerenciador troca o
 //   código por um token novo (POST /auth/renovar). Sem código, ou com a
 //   renovação recusada, a sessão acaba e o app volta ao login. O código fica
-//   no "cofre": na memória no app de computador; no navegador na versão Web
+//   no "cofre": no armazenamento local do app e da versão Web
 //   (cofre.ts), única exceção à regra acima.
 // - Cada nova sessão (ou saída) muda a "geração": respostas atrasadas de uma
 //   geração antiga são ignoradas.
@@ -263,13 +263,15 @@ export interface OpcoesSessao {
   exclusivo?: <T>(acao: () => Promise<T>) => Promise<T>;
 }
 
+// Identificador local estável durante a rotação, diferente a cada login.
+export interface LoginGuardado { login: string; codigo: string }
 export interface Cofre {
-  ler(): string | null;
-  gravar(codigo: string | null): void;
+  ler(): LoginGuardado | null;
+  gravar(codigo: LoginGuardado | null): void;
 }
 
 function cofreNaMemoria(): Cofre {
-  let guardado: string | null = null;
+  let guardado: LoginGuardado | null = null;
   return { ler: () => guardado, gravar: (codigo) => { guardado = codigo; } };
 }
 
@@ -336,6 +338,8 @@ export class GerenciadorSessao {
   // 1.8: último código de renovação que esta janela conhece, a renovação em
   // andamento e quando a última deu certo.
   #codigo: string | null = null;
+  #login: string | null = null;
+  #loginPersistido = false;
   #renovacao: { descartar: boolean; controlador: AbortController } | null = null;
   #ultimaRenovacao = -Infinity;
 
@@ -536,6 +540,7 @@ export class GerenciadorSessao {
         ? null
         : new Chamada({
             enviar: (comando) => tempoReal.enviarChamada(comando),
+            turn: async (serverId, channelId) => this.#token ? consultarTurn(this.#token, serverId, channelId) : null,
             criarConexao: (config) => new RTCPeerConnection(config),
             temWebrtc: () => typeof RTCPeerConnection !== "undefined",
             liveEmH264: () => APP_LINUX,
@@ -551,8 +556,13 @@ export class GerenciadorSessao {
                 video: false,
               });
               if (ruido !== "media" && ruido !== "alta") return fluxo;
-              const { filtrarMicrofone } = await import("./filtroDoMicrofone.ts");
-              return filtrarMicrofone(fluxo, ruido);
+              try {
+                const { filtrarMicrofone } = await import("./filtroDoMicrofone.ts");
+                return await filtrarMicrofone(fluxo, ruido);
+              } catch (erro) {
+                for (const trilha of fluxo.getTracks()) trilha.stop();
+                throw erro;
+              }
             },
             camera: () =>
               navigator.mediaDevices.getUserMedia({
@@ -640,6 +650,8 @@ export class GerenciadorSessao {
   readonly favoritosGif = (sinal?: AbortSignal) => this.#comToken((token, s) => listarFavoritosGif(token, { sinal: s }), sinal);
   readonly favoritarGif = (gif: Gif) => this.#comToken((token, s) => favoritarGif(token, gif, { sinal: s }));
   readonly desfavoritarGif = (id: string) => this.#comToken((token, s) => desfavoritarGif(token, id, { sinal: s }));
+  readonly baixarAnexo = (anexo: Parameters<typeof baixarAnexo>[1], sinal: AbortSignal) =>
+    this.#comToken((token, s) => baixarAnexo(token, anexo, { sinal: s }), sinal);
   readonly enviarAnexo = (arquivo: File, sinal?: AbortSignal) => this.#comToken((token, s) => enviarAnexo(token, arquivo, { sinal: s }), sinal);
   // Muda a cada novidade da chamada (snapshot do React).
   readonly versaoDaChamada = (): number => this.chamada?.versao() ?? 0;
@@ -672,13 +684,15 @@ export class GerenciadorSessao {
   }
 
   // Login aceito: guarda o token na memória, marca o prazo e confirma no servidor.
-  iniciar(sessao: SessaoDoLogin): void {
+  iniciar(sessao: SessaoDoLogin, restaurado?: string): void {
     this.#limpar(); // uma sessão anterior (outra conta) deixa de valer aqui
     this.#token = sessao.token;
     this.#idDaConta = sessao.usuario.id;
     this.#expiraEm = sessao.expiraEm;
     this.#codigo = sessao.renovacao ?? null;
-    this.#cofre.gravar(this.#codigo);
+    this.#login = restaurado ?? crypto.randomUUID();
+    if (!restaurado && this.#codigo) this.#cofre.gravar({ codigo: this.#codigo, login: this.#login });
+    this.#loginPersistido = this.#cofre.ler()?.login === this.#login;
     this.#bloqueios = this.#bloqueiosPorConta.get(sessao.usuario.id) ?? SEM_BLOQUEIO;
     this.#agendarFim();
     if (this.#venceu()) {
@@ -1218,9 +1232,15 @@ export class GerenciadorSessao {
   // a sessão também é apagada lá (sem esperar nem repetir).
   sair(): void {
     if (this.#token === null && this.#estado.fase === "fora") return;
-    const codigo = this.#cofre.ler() ?? this.#codigo;
+    const salvo = this.#cofre.ler();
+    const codigo = salvo && salvo.login === this.#login ? salvo.codigo : this.#codigo;
     if (codigo !== null) this.#sairNoServidor?.(codigo).catch(() => {});
     this.#encerrar("saiu");
+  }
+
+  // Uma troca de conta ou saída em outra aba invalida só a sessão local antiga.
+  conferirLoginCompartilhado(): void {
+    if (this.#loginPersistido && this.#cofre.ler()?.login !== this.#login) this.#encerrar("invalida");
   }
 
   #podeRenovar(): boolean {
@@ -1241,29 +1261,40 @@ export class GerenciadorSessao {
     if (renovar === null || this.#renovacao !== null) return;
     const geracao = this.#geracao;
     const conhecido = this.#codigo;
+    const persistido = this.#loginPersistido;
+    const login = this.#login ?? this.#cofre.ler()?.login;
+    if (!login) return;
+    const destino = login === "legado" ? crypto.randomUUID() : login;
     const atual = { descartar: false, controlador: new AbortController() };
     this.#renovacao = atual;
     if (this.#token !== null && this.#venceu() && this.#estado.fase === "ativa") {
       this.#mudar({ fase: "verificando", usuario: this.#estado.usuario });
     }
     void this.#exclusivo(async (): Promise<ResultadoLogin | null> => {
-      const codigo = this.#cofre.ler() ?? conhecido;
+      const salvo = this.#cofre.ler();
+      if (salvo ? salvo.login !== login : persistido) return null;
+      const codigo = salvo?.codigo ?? conhecido;
       if (codigo === null || atual.descartar) return null;
       const resultado = await renovar(codigo, { sinal: atual.controlador.signal }).catch((): ResultadoLogin => SEM_CONEXAO);
       if (atual.descartar) return resultado;
-      if (resultado.ok) this.#cofre.gravar(resultado.sessao.renovacao ?? null);
-      else if (resultado.falha.tipo === "sessao-invalida" && this.#cofre.ler() === codigo) this.#cofre.gravar(null);
+      // Um login ou uma saída em outra aba durante o pedido tem prioridade.
+      const presente = this.#cofre.ler();
+      if (presente?.login !== salvo?.login || presente?.codigo !== salvo?.codigo) return null;
+      if (resultado.ok) {
+        const novo = resultado.sessao.renovacao;
+        this.#cofre.gravar(novo ? { login: destino, codigo: novo } : null);
+      } else if (resultado.falha.tipo === "sessao-invalida") this.#cofre.gravar(null);
       return resultado;
     })
       .catch((): ResultadoLogin => SEM_CONEXAO)
       .then((resultado) => {
         if (this.#renovacao === atual) this.#renovacao = null;
         if (geracao !== this.#geracao || atual.descartar) return;
-        this.#aposRenovar(resultado);
+        this.#aposRenovar(resultado, destino);
       });
   }
 
-  #aposRenovar(resultado: ResultadoLogin | null): void {
+  #aposRenovar(resultado: ResultadoLogin | null, login: string): void {
     if (resultado === null) {
       this.#encerrar("expirou"); // outra aba saiu: o cofre ficou vazio
       return;
@@ -1272,7 +1303,8 @@ export class GerenciadorSessao {
       const { sessao } = resultado;
       // Ao abrir o app (restaurar), entra como num login.
       if (this.#idDaConta === null) {
-        this.iniciar(sessao);
+        if (this.#cofre.ler()?.login !== login) return this.#encerrar("expirou");
+        this.iniciar(sessao, login);
         return;
       }
       if (sessao.usuario.id !== this.#idDaConta) {
@@ -1420,7 +1452,8 @@ export class GerenciadorSessao {
     // Sair e excluir esquecem o login de vez. Nos outros motivos, só o código
     // desta janela: outra aba pode ter acabado de entrar com um novo.
     const guardado = this.#cofre.ler();
-    if (motivo === "saiu" || motivo === "excluida" || guardado === this.#codigo) this.#cofre.gravar(null);
+    if (guardado && guardado.login === this.#login &&
+      (motivo === "saiu" || motivo === "excluida" || guardado.codigo === this.#codigo)) this.#cofre.gravar(null);
     // Solta o microfone e as conexões antes de fechar o /ws.
     this.chamada?.sair();
     if (this.#renovacao !== null) {
@@ -1470,6 +1503,8 @@ export class GerenciadorSessao {
     // cofre (o servidor já trocou), mas a geração nova ignora a resposta.
     this.#renovacao = null;
     this.#codigo = null;
+    this.#login = null;
+    this.#loginPersistido = false;
     this.#ultimaRenovacao = -Infinity;
   }
 

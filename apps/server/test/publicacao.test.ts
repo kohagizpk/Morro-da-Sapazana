@@ -4,9 +4,10 @@ import { readdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { construirApp, type OpcoesApp } from "../src/app.ts";
+import { configurarTurn } from "../src/turn.ts";
 import { emitirToken } from "../src/auth/token.ts";
 import { fazerBackup, MANTER_BACKUPS, restaurarBackup } from "../src/backup.ts";
-import { CHAVE_TESTE, cadastrar, consultarConta, criarPastaTemporaria, entrar, SENHA_FICTICIA } from "./ajudantes.ts";
+import { CHAVE_TESTE, cadastrar, consultarConta, criarServidor, criarPastaTemporaria, entrar, SENHA_FICTICIA } from "./ajudantes.ts";
 
 const PROXY = "10.0.0.1";
 const SEGREDO = Buffer.from("a".repeat(64));
@@ -131,6 +132,9 @@ describe("1.5b · backup e restauração", () => {
       for (let dia = 0; dia < MANTER_BACKUPS + 2; dia++) {
         ultima = await fazerBackup(temporaria.caminhoBanco, pastaBackups, Date.UTC(2026, 11, 1 + dia, 3));
       }
+      for (let minuto = 1; minuto <= 8; minuto++) {
+        ultima = await fazerBackup(temporaria.caminhoBanco, pastaBackups, Date.UTC(2026, 11, 9, 3, minuto));
+      }
       // Gravado depois da cópia: não pode aparecer na restauração.
       assert.equal((await cadastrar(app, { username: "depois_backup", password: SENHA_FICTICIA })).statusCode, 201);
       await app.close();
@@ -138,7 +142,7 @@ describe("1.5b · backup e restauração", () => {
       const copias = (await readdir(pastaBackups)).sort();
       assert.equal(copias.length, MANTER_BACKUPS);
       assert.equal(copias[0], "sapazana-20261203-030000.sqlite");
-      assert.equal(path.basename(ultima), "sapazana-20261209-030000.sqlite");
+      assert.equal(path.basename(ultima), "sapazana-20261209-030800.sqlite");
 
       const restaurado = path.join(temporaria.pasta, "restaurado", "sapazana.sqlite");
       await restaurarBackup(ultima, restaurado);
@@ -166,5 +170,43 @@ describe("1.5b · backup e restauração", () => {
     } finally {
       await temporaria.remover();
     }
+  });
+});
+
+describe("TURN temporário", () => {
+  it("recusa chave ausente, domínio inválido, porta inválida e credenciais na URL", () => {
+    assert.equal(configurarTurn([]), undefined);
+    assert.throws(() => configurarTurn(["turn:exemplo.test"]));
+    for (const url of ["https://exemplo.test", "turn:usuario@exemplo.test", "turn:host:99999", "turns:host?transport=udp"]) {
+      assert.throws(() => configurarTurn([url], "a".repeat(48)));
+    }
+  });
+
+  it("só emite credenciais temporárias para membros do canal de voz, sem cache nem segredo", async () => {
+    const turn = { urls: ["turn:exemplo.test:3478", "turns:exemplo.test:5349?transport=tcp"], segredo: "b".repeat(48) };
+    await comApp({ tempoReal: { turn } }, async (app) => {
+      const cadastrarPessoa = async (username: string) => {
+        const r = await cadastrar(app, { username, password: SENHA_FICTICIA });
+        const id = r.json().user.id;
+        return `Bearer ${emitirToken(app, id)}`;
+      };
+      const authorization = await cadastrarPessoa("dona_turn");
+      const outro = await cadastrarPessoa("outro_turn");
+      const serverId = (await criarServidor(app, authorization, { name: "Teste" })).json().server.id;
+      const canais = `/servers/${serverId}/channels`;
+      const canal = await app.inject({ method: "POST", url: canais, headers: { authorization }, payload: { name: "sala", kind: "voice" } });
+      const url = `${canais}/${canal.json().channel.id}/turn`;
+      assert.equal((await app.inject({ url })).statusCode, 401);
+      assert.equal((await app.inject({ url: "/servers/invalido/channels/invalido/turn", headers: { authorization } })).statusCode, 400);
+      assert.equal((await app.inject({ url, headers: { authorization: outro } })).statusCode, 404);
+      const r = await app.inject({ url, headers: { authorization } });
+      assert.equal(r.statusCode, 200);
+      assert.equal(r.headers["cache-control"], "no-store");
+      assert.ok(!r.body.includes(turn.segredo));
+      const dados = r.json();
+      assert.deepEqual(dados.urls, turn.urls);
+      assert.ok(Math.abs(Number(dados.username.split(":")[0]) - Date.now() / 1000 - 14400) < 5);
+      assert.equal(Buffer.from(dados.credential, "base64").length, 20);
+    });
   });
 });

@@ -366,7 +366,7 @@ function EscolherAmigo({ acoes, servidorId, lista, bloqueado, espera, ocupar, ao
               <li className="convites-linha" key={amigo.id}>
                 <span className="convites-amigo">
                   <span className="servidores__avatar" aria-hidden="true">{inicialDoNome(amigo.user.username)}</span>
-                  <span><strong>{amigo.user.displayName}</strong><span className="convites-arroba">@{amigo.user.username}</span></span>
+                  <span><strong data-nao-traduzir>{amigo.user.displayName}</strong><span className="convites-arroba">@{amigo.user.username}</span></span>
                 </span>
                 <button type="button" className="botao-conta" aria-label={`Convidar @${amigo.user.username}`}
                   disabled={bloqueado || enviando !== null || jaConvidado} onClick={() => convidar(amigo)}>

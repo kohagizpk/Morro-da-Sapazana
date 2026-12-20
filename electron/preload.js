@@ -29,7 +29,13 @@ if (process.platform === "linux") {
       soltar();
       ouvinte = (_e, b) => aoQuadro(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength));
       ipcRenderer.on("audio:quadro", ouvinte);
-      await ipcRenderer.invoke("audio:transmitir", opcao);
+      const atual = ouvinte;
+      try {
+        await ipcRenderer.invoke("audio:transmitir", opcao);
+      } catch (erro) {
+        if (ouvinte === atual) soltar();
+        throw erro;
+      }
     },
     parar() {
       soltar();

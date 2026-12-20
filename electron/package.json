@@ -1,7 +1,7 @@
 {
   "name": "morro-da-sapazana",
   "productName": "Morro da Sapazana",
-  "version": "0.3.2",
+  "version": "0.3.3",
   "description": "App do Morro da Sapazana: abre a versão web com o Chromium (captura de tela e som da Live)",
   "private": true,
   "main": "main.js",
@@ -24,7 +24,8 @@
       "main.js",
       "preload.js",
       "audio.js",
-      "atualizacao.js"
+      "atualizacao.js",
+      "chave-atualizacao.pem"
     ],
     "linux": {
       "target": "zip",
@@ -50,5 +51,14 @@
     },
     "publish": null
   },
-  "desktopName": "morro-da-sapazana.desktop"
+  "desktopName": "morro-da-sapazana.desktop",
+  "overrides": {
+    "tar": "8.1.10",
+    "semver@7": "7.8.6",
+    "minimatch@>=7": "11.0.19",
+    "@electron/asar": "4.3.4",
+    "rimraf@2": {
+      "glob": "14.0.9"
+    }
+  }
 }

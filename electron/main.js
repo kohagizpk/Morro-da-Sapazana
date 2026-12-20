@@ -4,13 +4,13 @@
 //   ou o de um aplicativo, sempre sem o do próprio app (as vozes da chamada).
 // - Windows: tela inteira principal; som do sistema sem o do próprio app pelo
 //   modo "loopbackWithoutChrome" do Chromium (não documentado no Electron).
-const { app, BrowserWindow, desktopCapturer, ipcMain, session, shell } = require("electron");
+const { app, dialog, BrowserWindow, desktopCapturer, ipcMain, session, shell } = require("electron");
 const path = require("node:path");
 const LINUX = process.platform === "linux";
 const audio = LINUX ? require("./audio.js") : null;
 const atualizacao = require("./atualizacao.js");
 
-const SITE = process.env.SAPAZANA_URL || "https://morro-da-sapazana.vercel.app/app/";
+const SITE = (!app.isPackaged && process.env.SAPAZANA_URL) || "https://morro-da-sapazana.vercel.app/app/";
 const ORIGEM = new URL(SITE).origin;
 
 // Wayland nativo + captura de tela pelo portal + som do sistema sem as vozes do próprio app.
@@ -39,10 +39,21 @@ const doSiteUrl = (url) => {
 const daPagina = (wc) => wc != null && doSiteUrl(wc.getURL());
 
 app.whenReady().then(() => {
+  // Atalhos gerados por instaladores antigos podem desativar o isolamento.
+  if (app.commandLine.hasSwitch("no-sandbox")) {
+    dialog.showErrorBox("Morro da Sapazana", "Reinstale o app pelo instalador atualizado ou use a versão web. O isolamento do Chromium está desativado.");
+    app.quit();
+    return;
+  }
   const sessao = session.defaultSession;
-  // Só a nossa página usa microfone, câmera e tela.
-  sessao.setPermissionRequestHandler((wc, permissao, ok) => ok(daPagina(wc) && ["media", "display-capture", "fullscreen"].includes(permissao)));
-  sessao.setPermissionCheckHandler((wc, permissao) => daPagina(wc) && ["media", "display-capture", "fullscreen"].includes(permissao));
+  // Só a nossa página (nunca um quadro externo embutido) usa microfone, câmera e tela.
+  const permissaoAceita = (permissao) => ["media", "display-capture", "fullscreen"].includes(permissao);
+  sessao.setPermissionRequestHandler((wc, permissao, ok, detalhes) =>
+    ok(daPagina(wc) && (!detalhes?.requestingUrl || doSiteUrl(detalhes.requestingUrl)) && permissaoAceita(permissao)),
+  );
+  sessao.setPermissionCheckHandler((wc, permissao, origem) =>
+    daPagina(wc) && (!origem || doSiteUrl(origem)) && permissaoAceita(permissao),
+  );
   // O seletor da tela é o do sistema (portal); aqui só entregamos o que foi escolhido.
   // No Windows não há seletor do sistema: vai a tela principal.
   sessao.setDisplayMediaRequestHandler(async (pedido, responder) => {
@@ -70,9 +81,11 @@ app.whenReady().then(() => {
     ipcMain.handle("audio:listar", (e) => (doSite(e) ? audio.listar() : []));
     ipcMain.handle("audio:transmitir", (e, opcao) => {
       if (!doSite(e) || !Number.isInteger(opcao)) throw new Error("recusado");
-      audio.transmitir(opcao, (quadro) => !e.sender.isDestroyed() && e.sender.send("audio:quadro", quadro));
+      return audio.transmitir(opcao, (quadro) => !e.sender.isDestroyed() && e.sender.send("audio:quadro", quadro));
     });
-    ipcMain.handle("audio:parar", () => audio.parar());
+    ipcMain.handle("audio:parar", (e) => {
+      if (doSite(e)) audio.parar();
+    });
   }
 
   const janela = new BrowserWindow({

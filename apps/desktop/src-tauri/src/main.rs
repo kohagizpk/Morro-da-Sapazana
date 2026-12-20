@@ -17,6 +17,7 @@ mod diagnostico_audio_windows;
 use diagnostico_audio_windows as diagnostico_audio;
 // Live no Linux: captura de tela própria (o WebKit não entrega quadros).
 #[cfg(target_os = "linux")]
+#[cfg_attr(dev, allow(dead_code))]
 mod tela_linux;
 // As regras do Windows não chamam o Windows: os testes rodam em qualquer sistema.
 #[cfg(test)]
@@ -66,7 +67,7 @@ fn main() {
                 tela_linux::tela_parar
             ])
     };
-    #[cfg(target_os = "linux")]
+    #[cfg(all(target_os = "linux", not(dev)))]
     let builder = builder.manage(tela_linux::Estado::default());
     // No Linux o WebKitGTK recusa microfone, câmera e tela quando ninguém
     // responde ao pedido (e não mostra pergunta nenhuma). Libera os três só

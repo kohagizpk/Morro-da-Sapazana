@@ -116,12 +116,11 @@ export function registrarRotasSessao(
         .returning({ userId: userSessions.userId });
 
       if (sessao === undefined) {
-        // Resposta perdida (rede ruim): o código anterior volta logo depois da
-        // troca. Dentro da janela curta devolve um código novo, sem derrubar a
-        // sessão; a janela não renova, então não vira porta aberta.
+        // Resposta perdida (rede ruim): o código anterior volta uma única vez logo
+        // depois da troca. Zera previousHash para impedir reuso repetido na janela.
         [sessao] = await db
           .update(userSessions)
-          .set({ tokenHash: hashDoCodigo(novo) })
+          .set({ tokenHash: hashDoCodigo(novo), previousHash: null })
           .where(and(
             eq(userSessions.previousHash, hash),
             gte(userSessions.lastUsedAt, new Date(momento - JANELA_REPETICAO_MS).toISOString()),

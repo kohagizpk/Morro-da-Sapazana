@@ -69,7 +69,7 @@ function Espectadores({ nomes }: { nomes: string[] }) {
       </summary>
       <ul aria-label="Quem está assistindo">
         {nomes.map((nome) => (
-          <li key={nome}>{nome}</li>
+          <li data-nao-traduzir key={nome}>{nome}</li>
         ))}
       </ul>
     </details>
@@ -129,7 +129,7 @@ function QuadroDaChamada({ quadro, chamada, emFoco, falando, mudo, surdo, mudoSe
         ))}
       <figcaption>
         <IconesDeEstado mudo={mudo} surdo={surdo} mudoServidor={mudoServidor} surdoServidor={surdoServidor} />
-        {legenda}
+        {tipo === "pessoa" ? <span data-nao-traduzir>{legenda}</span> : legenda}
       </figcaption>
       {espectadores && <Espectadores nomes={espectadores} />}
       <div className="chamada__quadro-acoes">
@@ -206,7 +206,7 @@ export default function TelaDaChamada({ chamada, nomes, membros, idConta, faland
     lives.push({ chave: "eu-live", id: idConta, tipo: "live", legenda: "Sua Live", fluxo: chamada.liveLocal, local: true });
   pessoas.push({ chave: idConta, id: idConta, tipo: "pessoa", legenda: nome(idConta), fluxo: chamada.cameraLocal, local: true });
   for (const [id, pessoa] of outras) {
-    if (pessoa.live)
+    if (chamada.liveDisponivel(id))
       lives.push({ chave: `${id}-live`, id, tipo: "live", legenda: `Live de ${nome(id)}`, fluxo: pessoa.live, local: false });
     pessoas.push({ chave: id, id, tipo: "pessoa", legenda: nome(id), fluxo: pessoa.camera, local: false });
   }
@@ -232,7 +232,7 @@ export default function TelaDaChamada({ chamada, nomes, membros, idConta, faland
   return (
     <section className="chamada__tela" aria-label={`Chamada de ${nomeDoCanal}`}>
       <p className="chamada__tela-cabeca">
-        <span>{nomeDoCanal}</span>
+        <span data-nao-traduzir>{nomeDoCanal}</span>
         <span>
           {pessoas.length} {pessoas.length === 1 ? "pessoa" : "pessoas"}
         </span>

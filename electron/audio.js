@@ -29,34 +29,52 @@ const NOME_TUDO = `sapazana-live-${process.pid}`;
 let opcoes = new Map(); // opcao -> object.serial
 let captura = null;
 let religar = null;
+let inicio = null;
 
 const lerDump = async () => JSON.parse(await executar("pw-dump", []));
 const propsDe = (o) => o?.info?.props ?? {};
 
+// Fluxos via Pulse trazem application.process.id no nó; fluxos PipeWire nativos
+// guardam o PID autenticado em pipewire.sec.pid do PipeWire:Interface:Client.
+function pidDoNo(no, clientes) {
+  const p = propsDe(no);
+  const direto = Number(p["application.process.id"]);
+  if (Number.isSafeInteger(direto) && direto > 0) return direto;
+  const cliente = clientes.get(Number(p["client.id"]));
+  const seguro = Number(cliente?.["pipewire.sec.pid"]);
+  return Number.isSafeInteger(seguro) && seguro > 0 ? seguro : NaN;
+}
+
 function saidasDeOutros(dump, meus) {
-  return dump.filter((o) => {
-    const p = propsDe(o);
-    return p["media.class"] === "Stream/Output/Audio" && !meus.has(Number(p["application.process.id"]));
-  });
+  const clientes = new Map(
+    dump.filter((o) => o?.type === "PipeWire:Interface:Client" && Number.isSafeInteger(o.id)).map((o) => [o.id, propsDe(o)]),
+  );
+  return dump
+    .filter((o) => propsDe(o)["media.class"] === "Stream/Output/Audio")
+    .flatMap((o) => {
+      const pid = pidDoNo(o, clientes);
+      return Number.isSafeInteger(pid) && pid > 0 && !meus.has(pid) ? [{ objeto: o, pid }] : [];
+    });
 }
 
 async function listar() {
   const [dump, meus] = await Promise.all([lerDump(), nossosPids()]);
   opcoes = new Map();
   const lista = [{ opcao: TUDO, nome: "Todo o som do computador (menos o Sapazana)", recusa: null }];
-  for (const objeto of saidasDeOutros(dump, meus)) {
+  for (const { objeto, pid } of saidasDeOutros(dump, meus)) {
     const p = propsDe(objeto);
     if (typeof p["object.serial"] !== "number") continue;
-    const pid = Number(p["application.process.id"]);
     const nome = p["application.name"] || p["application.process.binary"] || p["node.name"] || "";
     const opcao = lista.length;
-    opcoes.set(opcao, p["object.serial"]);
+    if (nome) opcoes.set(opcao, p["object.serial"]);
     lista.push({ opcao, nome, recusa: Number.isFinite(pid) && nome ? null : "processo-desconhecido" });
   }
   return lista;
 }
 
 function parar() {
+  clearTimeout(inicio);
+  inicio = null;
   clearInterval(religar);
   religar = null;
   captura?.kill();
@@ -64,29 +82,34 @@ function parar() {
 }
 
 // Liga as portas de saída dos outros aplicativos nas de entrada da nossa captura.
-async function ligarTudo(feitas) {
+async function ligarTudo(feitas, filho) {
   const [dump, meus] = await Promise.all([lerDump(), nossosPids()]);
   const nosso = dump.find((o) => propsDe(o)["node.name"] === NOME_TUDO);
-  if (!nosso) return;
+  if (!nosso || captura !== filho) return;
   const portas = dump.filter((o) => o.type === "PipeWire:Interface:Port");
   const entradas = new Map(
     portas.filter((o) => propsDe(o)["node.id"] === nosso.id && propsDe(o)["port.direction"] === "in").map((o) => [propsDe(o)["audio.channel"], o.id]),
   );
-  for (const app of saidasDeOutros(dump, meus)) {
+  for (const { objeto: app } of saidasDeOutros(dump, meus)) {
     for (const porta of portas.filter((o) => propsDe(o)["node.id"] === app.id && propsDe(o)["port.direction"] === "out")) {
       const canal = propsDe(porta)["audio.channel"];
       const destinos = canal === "MONO" ? [entradas.get("FL"), entradas.get("FR")] : [entradas.get(canal)];
       for (const destino of destinos) {
         const chave = `${porta.id}-${destino}`;
         if (destino === undefined || feitas.has(chave)) continue;
-        feitas.add(chave);
-        await executar("pw-link", [String(porta.id), String(destino)]).catch(() => {}); // já ligada: tudo bem
+        if (captura !== filho) return;
+        try {
+          await executar("pw-link", [String(porta.id), String(destino)]);
+          feitas.add(chave);
+        } catch {
+          // Tenta de novo na próxima leitura do PipeWire.
+        }
       }
     }
   }
 }
 
-function transmitir(opcao, enviar) {
+async function transmitir(opcao, enviar) {
   const tudo = opcao === TUDO;
   const serie = opcoes.get(opcao);
   if (!tudo && serie === undefined) throw new Error("aplicativo-sumiu");
@@ -98,12 +121,23 @@ function transmitir(opcao, enviar) {
   captura = filho;
   if (tudo) {
     const feitas = new Set();
-    religar = setInterval(() => void ligarTudo(feitas).catch(() => {}), 1000);
-    setTimeout(() => void ligarTudo(feitas).catch(() => {}), 150);
+    let ligando = false;
+    const tentarLigar = () => {
+      if (ligando || captura !== filho) return;
+      ligando = true;
+      void ligarTudo(feitas, filho)
+        .catch(() => {})
+        .finally(() => {
+          ligando = false;
+        });
+    };
+    religar = setInterval(tentarLigar, 1000);
+    inicio = setTimeout(tentarLigar, 150);
   }
   let resto = Buffer.alloc(0);
   let seq = 0;
   filho.stdout.on("data", (dados) => {
+    if (captura !== filho) return;
     resto = resto.length ? Buffer.concat([resto, dados]) : dados;
     while (resto.length >= QUADRO_BYTES) {
       const quadro = Buffer.allocUnsafe(16 + QUADRO_BYTES);
@@ -114,12 +148,22 @@ function transmitir(opcao, enviar) {
       enviar(quadro);
     }
   });
-  filho.on("exit", () => {
+  const limpar = () => {
     if (captura !== filho) return;
     captura = null;
+    clearTimeout(inicio);
+    inicio = null;
     clearInterval(religar);
     religar = null;
+  };
+  filho.once("exit", limpar);
+  await new Promise((ok, falha) => {
+    filho.once("spawn", ok);
+    filho.on("error", (erro) => {
+      limpar();
+      falha(erro);
+    });
   });
 }
 
-module.exports = { listar, transmitir, parar };
+module.exports = { listar, transmitir, parar, saidasDeOutros };

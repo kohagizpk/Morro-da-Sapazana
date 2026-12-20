@@ -7,13 +7,13 @@ import { traduzirTexto } from "./traducaoDeTexto";
 
 const ATRIBUTOS = ["aria-label", "title", "placeholder", "alt"] as const;
 // Texto de outras pessoas (mensagens, nomes) nunca é traduzido.
-const NAO_TRADUZIR = ".mensagem__texto, .mensagem__nome, .amigos__nome, [data-nao-traduzir]";
+const NAO_TRADUZIR = ".mensagem__texto, .mensagem__nome, .amigos__nome, .canais__nome, .cartao-perfil__nome, .membros__nome, .convites-servidor, [data-nao-traduzir]";
 const PULAR = new Set(["SCRIPT", "STYLE", "TEXTAREA", "INPUT", "NOSCRIPT"]);
 
-const originaisTexto = new Map<Text, string>();
-const ultimoTexto = new WeakMap<Text, string>();
-const originaisAtributo = new Map<Element, Map<string, string>>();
-const ultimoAtributo = new WeakMap<Element, Map<string, string>>();
+let originaisTexto = new WeakMap<Text, string>();
+let ultimoTexto = new WeakMap<Text, string>();
+let originaisAtributo = new WeakMap<Element, Map<string, string>>();
+let ultimoAtributo = new WeakMap<Element, Map<string, string>>();
 
 function ignorado(el: Element | null, texto = true): boolean {
   return el === null || (texto && PULAR.has(el.tagName)) || el.closest(NAO_TRADUZIR) !== null;
@@ -23,7 +23,11 @@ function traduzirNo(no: Text) {
   const valor = no.nodeValue ?? "";
   if (ultimoTexto.get(no) === valor || ignorado(no.parentElement)) return;
   const nova = traduzirTexto(valor);
-  if (nova === null) return;
+  if (nova === null) {
+    originaisTexto.delete(no);
+    ultimoTexto.delete(no);
+    return;
+  }
   // Conserva os espaços de fora (o JSX às vezes deixa um espaço antes ou depois).
   const final = (valor.match(/^\s*/)?.[0] ?? "") + nova + (valor.match(/\s*$/)?.[0] ?? "");
   originaisTexto.set(no, valor);
@@ -37,7 +41,11 @@ function traduzirAtributos(el: Element) {
     const valor = el.getAttribute(nome);
     if (valor === null || ultimoAtributo.get(el)?.get(nome) === valor) continue;
     const nova = traduzirTexto(valor);
-    if (nova === null) continue;
+    if (nova === null) {
+      originaisAtributo.get(el)?.delete(nome);
+      ultimoAtributo.get(el)?.delete(nome);
+      continue;
+    }
     if (!originaisAtributo.has(el)) originaisAtributo.set(el, new Map());
     if (!ultimoAtributo.has(el)) ultimoAtributo.set(el, new Map());
     originaisAtributo.get(el)?.set(nome, valor);
@@ -57,17 +65,24 @@ function traduzirArvore(raiz: Node) {
 }
 
 function restaurar() {
-  for (const [no, original] of originaisTexto) {
-    if (no.isConnected && no.nodeValue === ultimoTexto.get(no)) no.nodeValue = original;
+  // Só a árvore ainda visível precisa ser restaurada. Os WeakMaps permitem
+  // que o navegador descarte elementos removidos durante a sessão.
+  const textos = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  for (let no = textos.nextNode() as Text | null; no; no = textos.nextNode() as Text | null) {
+    const original = originaisTexto.get(no);
+    if (original !== undefined && no.nodeValue === ultimoTexto.get(no)) no.nodeValue = original;
   }
-  originaisTexto.clear();
-  for (const [el, atributos] of originaisAtributo) {
-    if (!el.isConnected) continue;
+  originaisTexto = new WeakMap();
+  ultimoTexto = new WeakMap();
+  for (const el of document.querySelectorAll(ATRIBUTOS.map((a) => `[${a}]`).join(","))) {
+    const atributos = originaisAtributo.get(el);
+    if (!atributos) continue;
     for (const [nome, original] of atributos) {
       if (el.getAttribute(nome) === ultimoAtributo.get(el)?.get(nome)) el.setAttribute(nome, original);
     }
   }
-  originaisAtributo.clear();
+  originaisAtributo = new WeakMap();
+  ultimoAtributo = new WeakMap();
 }
 
 const observador = new MutationObserver((mudancas) => {
@@ -76,6 +91,7 @@ const observador = new MutationObserver((mudancas) => {
     else if (m.type === "attributes") traduzirAtributos(m.target as Element);
     else for (const novo of m.addedNodes) traduzirArvore(novo);
   }
+  observador.takeRecords();
 });
 
 function aplicar(idioma: string) {

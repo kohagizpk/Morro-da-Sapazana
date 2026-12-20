@@ -5,6 +5,8 @@
 import { formatoDeData, localeAtual } from "../idioma";
 import { menuDaPessoa, type AbrirPessoa } from "./CartaoPerfil";
 import {
+  createContext,
+  useContext,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -25,7 +27,7 @@ import {
   tamanhoDaMensagem,
   type ProblemaTextoMensagem,
 } from "@sapazana/shared";
-import { DIRETA, urlDaImagem, urlDoAnexo, type Canal, type Mensagem } from "../api";
+import { DIRETA, urlDaImagem, type Canal, type Mensagem } from "../api";
 import PainelGif, { type AcoesMidia } from "./PainelGif";
 import Foto from "./Foto";
 import VisualizadorImagem from "./VisualizadorImagem";
@@ -131,6 +133,8 @@ export default function Conversa({
   const seletorArquivo = useRef<HTMLInputElement>(null);
   // Guarda síncrona contra clique duplo e Enter repetido.
   const ocupado = useRef(false);
+  const upload = useRef<AbortController | null>(null);
+  useEffect(() => () => upload.current?.abort(), []);
   const historico = useRef<HTMLDivElement>(null);
   const campo = useRef<HTMLTextAreaElement>(null);
   // Onde a rolagem deve ficar depois da próxima mudança da lista.
@@ -223,7 +227,7 @@ export default function Conversa({
   }
 
   async function chamar(envio: () => Promise<ResultadoEnviarMensagem>, texto: string | null, anexoId?: string) {
-    if (ocupado.current) return;
+    if (ocupado.current || upload.current) return;
     ocupado.current = true;
     setEnviando(texto !== null);
     setErro(null);
@@ -247,7 +251,7 @@ export default function Conversa({
 
   function enviar(evento: FormEvent<HTMLFormElement>) {
     evento.preventDefault();
-    if (ocupado.current) return;
+    if (ocupado.current || upload.current) return;
     if (anexo !== null) {
       enviarComMidia({ kind: "file", id: anexo.id }, anexo.id);
       return;
@@ -264,6 +268,7 @@ export default function Conversa({
 
   // O texto digitado vai junto como legenda (vazio também vale com mídia).
   function enviarComMidia(nova: NovaMidia, anexoId?: string): boolean {
+    if (ocupado.current || upload.current) return false;
     const texto = rascunho.trim() === "" ? "" : rascunho;
     const problema = texto === "" ? null : problemaNoTextoDaMensagem(texto);
     if (problema !== null) {
@@ -276,15 +281,27 @@ export default function Conversa({
 
   async function anexar(arquivo: File | undefined) {
     if (seletorArquivo.current) seletorArquivo.current.value = "";
-    if (!arquivo || !midia || ocupado.current) return;
+    if (!arquivo || !midia || ocupado.current || upload.current || semAcesso || espera !== null) return;
     if (arquivo.size > ANEXO_MAXIMO_BYTES) {
       setErro("O arquivo passa de 25 MB.");
       return;
     }
     setErro(null);
+    const pedido = new AbortController();
+    upload.current = pedido;
+    setPainelGif(false);
     setAnexando(true);
-    const r = await midia.enviarAnexo(arquivo);
-    setAnexando(false);
+    let r: Awaited<ReturnType<AcoesMidia["enviarAnexo"]>>;
+    try {
+      r = await midia.enviarAnexo(arquivo, pedido.signal);
+    } catch {
+      if (!pedido.signal.aborted) setErro("Não foi possível enviar o anexo. Confira a conexão e tente de novo.");
+      return;
+    } finally {
+      upload.current = null;
+      if (!pedido.signal.aborted) setAnexando(false);
+    }
+    if (pedido.signal.aborted) return;
     // Fica esperando: a pessoa pode escrever um texto e só então enviar.
     if (r?.ok) {
       setAnexo({ id: r.anexo.id, nome: arquivo.name, previa: arquivo.type.startsWith("image/") && arquivo.type !== "image/heic" ? URL.createObjectURL(arquivo) : null });
@@ -362,15 +379,17 @@ export default function Conversa({
         </div>
       )}
       <div className="conversa__historico" ref={historico} onScroll={aoRolar}>
-        <Historico
-          deste={deste}
-          idConta={idConta}
-          canal={canal}
-          aoAnteriores={carregarAnteriores}
-          aoAtualizar={atualizar}
-          aoRecarregar={recarregar}
-          aoAbrirPessoa={aoAbrirPessoa}
-        />
+        <LeitorAnexo.Provider value={midia?.baixarAnexo}>
+          <Historico
+            deste={deste}
+            idConta={idConta}
+            canal={canal}
+            aoAnteriores={carregarAnteriores}
+            aoAtualizar={atualizar}
+            aoRecarregar={recarregar}
+            aoAbrirPessoa={aoAbrirPessoa}
+          />
+        </LeitorAnexo.Provider>
         {pendente && envio !== null && (
           <div className="conversa__pendente">
             <p className="mensagem__texto">
@@ -429,7 +448,7 @@ export default function Conversa({
       )}
       <form className="conversa__envio" onSubmit={enviar} noValidate>
         <label className="sr-only" htmlFor="campo-mensagem">
-          Mensagem para {canal.name}
+          Mensagem para <span data-nao-traduzir>{canal.name}</span>
         </label>
         <div className="conversa__caixa">
         {anexo !== null && (
@@ -480,7 +499,7 @@ export default function Conversa({
                 className="botao-conta conversa__midia-botao"
                 aria-pressed={painelGif}
                 aria-label="GIFs"
-                disabled={semAcesso}
+                disabled={semAcesso || anexando || enviando}
                 onClick={() => setPainelGif((aberto) => !aberto)}
               >
                 GIF
@@ -511,7 +530,7 @@ export default function Conversa({
           <button
             type="submit"
             className="botao-conta botao-conta--principal"
-            disabled={enviando || espera !== null || semAcesso}
+            disabled={anexando || enviando || espera !== null || semAcesso}
           >
             <Send aria-hidden="true" focusable="false" size={15} />
             {espera ?? (enviando ? "Enviando…" : "Enviar")}
@@ -715,8 +734,47 @@ function MidiaDaMensagem({ midia }: { midia: MidiaMensagem }) {
       </ImagemAmpliavel>
     );
   }
-  const url = urlDoAnexo(midia.id);
-  if (url === null) return null;
+  return <ArquivoPrivado key={midia.id} midia={midia} />;
+}
+
+const LeitorAnexo = createContext<AcoesMidia["baixarAnexo"] | undefined>(undefined);
+
+function ArquivoPrivado({ midia }: { midia: Extract<MidiaMensagem, { kind: "file" }> }) {
+  const baixar = useContext(LeitorAnexo);
+  const [url, setUrl] = useState<string | null>(null);
+  const [tentativa, tentar] = useState(0);
+  const [falha, setFalha] = useState(false);
+  const marcador = useRef<HTMLDivElement>(null);
+  const { id, name, size, type } = midia;
+  useEffect(() => {
+    const el = marcador.current;
+    if (!el || !baixar) return;
+    const controle = new AbortController();
+    let local: string | undefined;
+    const carregar = async () => {
+      setFalha(false);
+      const resultado = await baixar({ id, name, size, type }, controle.signal);
+      if (controle.signal.aborted) return;
+      if (!resultado?.ok) return setFalha(true);
+      local = URL.createObjectURL(resultado.arquivo);
+      setUrl(local);
+    };
+    // Não baixar todo o histórico ao abrir a conversa.
+    const observar = new IntersectionObserver((entradas) => {
+      if (!entradas.some((e) => e.isIntersecting)) return;
+      observar.disconnect();
+      void carregar();
+    }, { rootMargin: "200px" });
+    observar.observe(el);
+    return () => {
+      observar.disconnect();
+      controle.abort();
+      if (local) URL.revokeObjectURL(local);
+    };
+  }, [baixar, id, name, size, type, tentativa]);
+  if (!url) return <div ref={marcador}>
+    {falha ? <button type="button" onClick={() => tentar(tentativa + 1)}>Tentar novamente</button> : "Carregando…"}
+  </div>;
   const legenda = `${midia.name} · ${tamanhoLegivel(midia.size)}`;
   if (midia.type.startsWith("image/") && midia.type !== "image/heic") {
     return (
@@ -744,7 +802,7 @@ function MidiaDaMensagem({ midia }: { midia: MidiaMensagem }) {
     );
   }
   return (
-    <a href={url} target="_blank" rel="noreferrer" className="mensagem__arquivo">
+    <a href={url} download={midia.name} className="mensagem__arquivo">
       Abrir {legenda}
     </a>
   );

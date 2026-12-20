@@ -44,7 +44,9 @@ interface Pedido<R> {
 }
 
 function cofreDeTeste(): Cofre & { valor: string | null } {
-  const c = { valor: null as string | null, ler: () => c.valor, gravar: (v: string | null) => { c.valor = v; } };
+  let login = "legado";
+  const c = { valor: null as string | null, ler: () => c.valor ? { login, codigo: c.valor } : null,
+    gravar: (v: ReturnType<Cofre["ler"]>) => { c.valor = v?.codigo ?? null; login = v?.login ?? "legado"; } };
   return c;
 }
 
@@ -237,6 +239,40 @@ describe("1.8 · renovação do login", () => {
     relogio.avancar(PRAZO_MS - ANTECEDENCIA_RENOVACAO_MS);
     await tick();
     assert.equal(a.renovacoes[0]?.valor, codigo(1));
+  });
+
+  it("sair na aba antiga não encerra nem apaga outro login", async () => {
+    const cofre = cofreDeTeste();
+    const a = montar({ cofre });
+    const b = montar({ cofre });
+    await a.entrar();
+    b.g.iniciar(b.sessao("t.b.1", codigo(9), OUTRA));
+    a.g.sair();
+    assert.deepEqual(a.saidas, [codigo(0)]);
+    assert.equal(cofre.valor, codigo(9));
+  });
+
+  it("a outra aba recebe a saída e não reutiliza um código antigo", async () => {
+    const a = montar();
+    await a.entrar();
+    a.cofre.gravar(null);
+    a.g.conferirLoginCompartilhado();
+    assert.equal(a.g.estado().fase, "fora");
+    a.relogio.avancar(PRAZO_MS);
+    assert.equal(a.renovacoes.length, 0);
+  });
+
+  it("uma renovação atrasada não sobrescreve o novo login", async () => {
+    const cofre = cofreDeTeste();
+    const a = montar({ cofre });
+    const b = montar({ cofre });
+    await a.entrar();
+    a.relogio.avancar(PRAZO_MS - ANTECEDENCIA_RENOVACAO_MS);
+    b.g.iniciar(b.sessao("t.b.1", codigo(9), OUTRA));
+    a.renovacoes.shift()?.responder(a.renovou("t.a.1", codigo(1)));
+    await tick();
+    assert.equal(cofre.valor, codigo(9));
+    assert.equal(a.g.estado().fase, "fora");
   });
 
   it("outra aba entrou com outra conta: esta janela encerra sem apagar o login da outra", async () => {

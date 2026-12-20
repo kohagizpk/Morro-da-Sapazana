@@ -3,10 +3,14 @@
 #   curl -fsSL https://github.com/kohagizpk/Morro-da-Sapazana/releases/latest/download/instalar-linux.sh | sh
 # O app fica em ~/.local/share/morro-da-sapazana/app e se atualiza sozinho pelo
 # botão "Atualizar" dentro dele. Rodar de novo reinstala a versão mais nova.
-# Com um arquivo já baixado: sh instalar-linux.sh Morro-da-Sapazana-linux-x64.zip
+# Com um arquivo já baixado: sh instalar-linux.sh Morro-da-Sapazana-linux-x64.zip (com .sig ao lado)
 set -eu
 
-URL="https://github.com/kohagizpk/Morro-da-Sapazana/releases/latest/download/Morro-da-Sapazana-linux-x64.zip"
+VERSAO="@VERSAO@"
+ARQUIVO="Morro-da-Sapazana-linux-x64.zip"
+URL="https://github.com/kohagizpk/Morro-da-Sapazana/releases/download/$VERSAO/$ARQUIVO"
+case "$VERSAO" in v[0-9]*) ;; *) echo "Use o instalador distribuído com a versão assinada." >&2; exit 1 ;; esac
+command -v openssl >/dev/null || { echo "Instale o OpenSSL para verificar o pacote." >&2; exit 1; }
 BASE="${XDG_DATA_HOME:-$HOME/.local/share}/morro-da-sapazana"
 BIN="$HOME/.local/bin"
 ATALHOS="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
@@ -14,27 +18,46 @@ ATALHOS="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
 [ "$(uname -m)" = "x86_64" ] || { echo "Este app só existe para computadores x86_64 (64 bits)."; exit 1; }
 
 mkdir -p "$BASE" "$BIN" "$ATALHOS"
-pacote="$BASE/baixando.zip"
+trabalho=$(mktemp -d "$BASE/.instalacao-XXXXXXXX")
+limpar_instalacao() {
+  if [ -d "$trabalho/anterior" ] && [ ! -e "$BASE/app" ]; then
+    mv "$trabalho/anterior" "$BASE/app" || return 1
+  fi
+  rm -rf "$trabalho"
+}
+trap limpar_instalacao EXIT
+pacote="$trabalho/pacote.zip"
+cat > "$trabalho/publica.pem" <<'CHAVE'
+@CHAVE_PUBLICA@
+CHAVE
 if [ "${1:-}" ]; then
   cp "$1" "$pacote"
+  cp "$1.sig" "$pacote.sig"
 else
   echo "Baixando o Morro da Sapazana…"
+  curl -fsSL -o "$pacote.sig" "$URL.sig"
   curl -fL --progress-bar -o "$pacote" "$URL"
 fi
+resumo=$(sha256sum "$pacote")
+printf '%s %s %s\n' "$VERSAO" "$ARQUIVO" "${resumo%% *}" > "$trabalho/manifesto"
+openssl dgst -sha256 -verify "$trabalho/publica.pem" -signature "$pacote.sig" "$trabalho/manifesto" ||
+  { echo "Assinatura inválida. Instalação cancelada." >&2; exit 1; }
 
-rm -rf "$BASE/app.nova"
-mkdir "$BASE/app.nova"
-if command -v unzip >/dev/null 2>&1; then unzip -q "$pacote" -d "$BASE/app.nova"; else bsdtar -xf "$pacote" -C "$BASE/app.nova"; fi
-rm -f "$pacote"
-[ -x "$BASE/app.nova/morro-da-sapazana" ] || { echo "O arquivo baixado não é o app. Tente de novo."; exit 1; }
-rm -rf "$BASE/app.velha"
-[ -d "$BASE/app" ] && mv "$BASE/app" "$BASE/app.velha"
-mv "$BASE/app.nova" "$BASE/app"
-rm -rf "$BASE/app.velha"
+nova="$trabalho/app"
+mkdir "$nova"
+if command -v unzip >/dev/null 2>&1; then unzip -q "$pacote" -d "$nova"; else bsdtar -xf "$pacote" -C "$nova"; fi
+[ -x "$nova/morro-da-sapazana" ] || { echo "O arquivo baixado não é o app. Tente de novo."; exit 1; }
+printf '%s' sapazana-v1 > "$nova/.sapazana-gerenciado"
+if [ -e "$BASE/app" ] || [ -L "$BASE/app" ]; then
+  [ ! -L "$BASE/app" ] && [ -x "$BASE/app/morro-da-sapazana" ] || { echo "Pasta de instalação desconhecida." >&2; exit 1; }
+  mv "$BASE/app" "$trabalho/anterior"
+fi
+mv "$nova" "$BASE/app"
 
-# Ubuntu 24.04 e derivados bloqueiam a proteção (sandbox) do Chromium para apps fora do sistema.
-extra=""
-[ "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null || echo 0)" = "1" ] && extra=" --no-sandbox"
+# Ubuntu 24.04 e derivados podem restringir a sandbox de apps fora do sistema.
+if [ "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null || echo 0)" = "1" ]; then
+  echo "Se o sistema bloquear o app, use https://morro-da-sapazana.vercel.app/app/ ou um pacote compatível com o AppArmor."
+fi
 
 # Tira o AppImage antigo do mesmo lugar, se houver.
 rm -f "$BIN/morro-da-sapazana"
@@ -45,7 +68,7 @@ cat > "$ATALHOS/morro-da-sapazana.desktop" <<EOF
 Type=Application
 Name=Morro da Sapazana
 Comment=Conversas, chamadas e Live com os amigos
-Exec="$BASE/app/morro-da-sapazana"$extra %U
+Exec="$BASE/app/morro-da-sapazana" %U
 Icon=$BASE/app/icon.png
 Categories=Network;InstantMessaging;
 StartupWMClass=morro-da-sapazana

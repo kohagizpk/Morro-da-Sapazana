@@ -8,6 +8,8 @@ test("texto exato, com espaços e quebras de linha soltos", () => {
 });
 
 test("modelo com pedaços que mudam, inclusive fora de ordem e traduzidos por dentro", () => {
+  assert.equal(traduzirTexto("Mensagem para Amigos"), "Message to Amigos");
+  assert.equal(traduzirTexto("Ver perfil de Ausente"), "View Ausente's profile");
   assert.equal(traduzirTexto("Mensagem para geral"), "Message to geral");
   assert.equal(traduzirTexto("Ver perfil de ana"), "View ana's profile");
   assert.equal(traduzirTexto("Muitas tentativas de entrar. Aguarde 1 minuto e tente de novo."), "Too many attempts to entrar. Wait 1 minute and try again.");

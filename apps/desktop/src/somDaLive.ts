@@ -49,21 +49,29 @@ export async function listarAplicativos(): Promise<AplicativoComSom[]> {
 }
 
 // Chamar direto no clique: o AudioContext da ponte nasce antes do primeiro await.
-export async function capturarAplicativo(opcao: number): Promise<SomExterno> {
+export async function capturarAplicativo(opcao: number, sinal: AbortSignal): Promise<SomExterno> {
   const ponte = await abrirPonte();
+  let encerrada = false;
+  function parar() {
+    if (encerrada) return;
+    encerrada = true;
+    void (nativo ? nativo.parar() : invoke("audio_live_parar")).catch(() => {});
+    ponte.trilha.stop();
+    ponte.fechar();
+  }
   try {
+    sinal.throwIfAborted();
+    sinal.addEventListener("abort", parar, { once: true });
     if (nativo && ponte.entregar) await nativo.transmitir(opcao, ponte.entregar);
     else await invoke("audio_live_transmitir", { opcao, canal: ponte.canal });
   } catch (erro) {
-    ponte.fechar();
-    throw erro;
-  }
-  return {
-    trilha: ponte.trilha,
-    parar() {
-      void (nativo ? nativo.parar() : invoke("audio_live_parar")).catch(() => {});
+    if (!encerrada) {
       ponte.trilha.stop();
       ponte.fechar();
-    },
-  };
+    }
+    throw erro;
+  } finally {
+    sinal.removeEventListener("abort", parar);
+  }
+  return { trilha: ponte.trilha, parar };
 }

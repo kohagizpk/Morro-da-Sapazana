@@ -12,8 +12,15 @@ name: App Electron (Windows e Linux)
 on:
   workflow_dispatch:
 
+concurrency:
+  group: release-electron
+  cancel-in-progress: false
+
 permissions:
   contents: write
+
+env:
+  SAPAZANA_UPDATE_PUBLIC_KEY: ${{ vars.SAPAZANA_UPDATE_PUBLIC_KEY }}
 
 jobs:
   linux:
@@ -29,22 +36,28 @@ jobs:
         with:
           node-version-file: .nvmrc
 
-      - name: Gerar o pacote do Linux
+      - name: Gerar e conferir o pacote do Linux
         working-directory: electron
         run: |
-          npm ci
+          npm ci --ignore-scripts
+          node ../scripts/assinar-app.mjs preparar
+          npm test
           npm run dist:linux
+          node ../scripts/testar-pacote.mjs antes
 
-      - name: Criar o Release e enviar o pacote e o instalador
+      - name: Criar o rascunho do Release e enviar o pacote do Linux
         working-directory: electron
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           versao="v$(node -p "require('./package.json').version")"
-          gh release view "$versao" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
-            gh release create "$versao" --repo "$GITHUB_REPOSITORY" --title "Morro da Sapazana $versao" \
-              --notes "Linux: curl -fsSL https://github.com/$GITHUB_REPOSITORY/releases/latest/download/instalar-linux.sh | sh — Windows: baixe o .exe. Quem já tem o app 0.3.0 ou mais novo atualiza pelo botão dentro dele."
-          gh release upload "$versao" dist/Morro-da-Sapazana-linux-x64.zip ../scripts/instalar-linux.sh --clobber --repo "$GITHUB_REPOSITORY"
+          if gh release view "$versao" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            test "$(gh release view "$versao" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)" = true
+          else
+            gh release create "$versao" --draft --target "$GITHUB_SHA" --repo "$GITHUB_REPOSITORY" --title "Morro da Sapazana $versao" \
+              --notes "Linux: use instalar-linux.sh. Windows: baixe o .exe. Pacotes com assinaturas de atualização."
+          fi
+          gh release upload "$versao" dist/Morro-da-Sapazana-linux-x64.zip --clobber --repo "$GITHUB_REPOSITORY"
 
   windows:
     needs: linux
@@ -60,17 +73,75 @@ jobs:
         with:
           node-version-file: .nvmrc
 
-      - name: Gerar o instalador
+      - name: Gerar e conferir o instalador
         working-directory: electron
         run: |
-          npm ci
+          npm ci --ignore-scripts
+          node ../scripts/assinar-app.mjs preparar
           npm run dist:win
+          node ../scripts/testar-pacote.mjs antes
 
-      - name: Enviar o instalador ao Release
+      - name: Enviar o instalador ao rascunho do Release
         working-directory: electron
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           versao="v$(node -p "require('./package.json').version")"
+          test "$(gh release view "$versao" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)" = true
           gh release upload "$versao" dist/Morro-da-Sapazana-windows-x64.exe --clobber --repo "$GITHUB_REPOSITORY"
+
+  assinar:
+    # Máquina limpa, sem npm nem pacotes de terceiros: só este trabalho recebe a chave privada.
+    needs: [linux, windows]
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Baixar o código
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Node da versão do .nvmrc
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+
+      - name: Baixar os pacotes do rascunho
+        working-directory: electron
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          versao="v$(node -p "require('./package.json').version")"
+          test "$(gh release view "$versao" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)" = true
+          mkdir -p dist
+          gh release download "$versao" \
+            --pattern Morro-da-Sapazana-linux-x64.zip \
+            --pattern Morro-da-Sapazana-windows-x64.exe \
+            --dir dist --clobber --repo "$GITHUB_REPOSITORY"
+
+      - name: Assinar os pacotes
+        working-directory: electron
+        env:
+          SAPAZANA_UPDATE_PRIVATE_KEY: ${{ secrets.SAPAZANA_UPDATE_PRIVATE_KEY }}
+        run: |
+          node ../scripts/assinar-app.mjs preparar
+          node ../scripts/assinar-app.mjs linux
+          node ../scripts/assinar-app.mjs windows
+
+      - name: Conferir assinatura e publicar o Release
+        working-directory: electron
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          pasta="$(mktemp -d)"
+          trap 'rm -rf "$pasta"' EXIT
+          HOME="$pasta" XDG_DATA_HOME="$pasta" sh dist/instalar-linux.sh dist/Morro-da-Sapazana-linux-x64.zip
+          test -x "$pasta/morro-da-sapazana/app/morro-da-sapazana"
+          versao="v$(node -p "require('./package.json').version")"
+          test "$(gh release view "$versao" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)" = true
+          gh release upload "$versao" \
+            dist/Morro-da-Sapazana-linux-x64.zip.sig \
+            dist/instalar-linux.sh \
+            dist/Morro-da-Sapazana-windows-x64.exe.sig \
+            --clobber --repo "$GITHUB_REPOSITORY"
+          gh release edit "$versao" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft=false --latest

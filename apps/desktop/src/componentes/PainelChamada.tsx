@@ -168,12 +168,12 @@ function Participante({ id, idConta, membros, chamada, falando, aoAbrir, moderac
             </span>
           }
         />
-        <span className="chamada__nome">
+        <span className="chamada__nome" data-nao-traduzir={pessoa ? "" : undefined}>
           {nome}
         </span>
         {falando && <span className="sr-only">falando agora</span>}
       </button>
-      {(voce ? chamada.liveLocal : chamada.pessoas().get(id)?.live) && <span className="chamada__selo-live">AO VIVO</span>}
+      {(voce ? chamada.liveLocal : chamada.liveDisponivel(id)) && <span className="chamada__selo-live">AO VIVO</span>}
       {(mudoNoServidor || surdoNoServidor || proprio.muted || proprio.deafened) && (
         <span className="chamada__estado">
           <IconesDeEstado

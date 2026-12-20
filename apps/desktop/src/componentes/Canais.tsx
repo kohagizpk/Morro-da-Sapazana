@@ -154,7 +154,7 @@ export function VisaoCanal({
       <p className="canais__origem">
         <Hash aria-hidden="true" focusable="false" size={16} />
         <span>
-          Canal de texto de <strong>{servidor.name}</strong>
+          Canal de texto de <strong data-nao-traduzir>{servidor.name}</strong>
         </span>
       </p>
       {aoVoltar && (

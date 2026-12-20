@@ -1,5 +1,7 @@
 # Dependências instaladas pelo npm (o package-lock.json da raiz deve ser salvo)
 node_modules/
+# Gerada pelo fluxo de empacotamento. A chave privada nunca entra no projeto.
+electron/chave-atualizacao.pem
 
 # Resultados de compilação
 dist/

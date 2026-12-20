@@ -22,6 +22,7 @@ import {
   type DescricaoSessao,
   type EstadoChamada,
   type EventoWs,
+  FORMATO_UUID,
   type Presenca,
   lerComandoWs,
   type MidiaJuntos,
@@ -35,12 +36,16 @@ import {
 import { type SQL, sql } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import type { WebSocket } from "ws";
-import { sessaoDoToken } from "./auth/token.ts";
+import { limitePorConta, sessaoInvalida } from "./auth/conta.ts";
+import { ESQUEMA_ERRO, semCache } from "./auth/credenciais.ts";
+import { credencialTurn, type Turn } from "./turn.ts";
+import { idDaSessao, sessaoDoToken } from "./auth/token.ts";
 import { ORIGENS_DO_APP } from "./cors.ts";
 import type { Banco } from "./db/banco.ts";
 import { papelDe } from "./moderacao.ts";
 
 export interface OpcoesTempoReal {
+  turn?: Turn;
   prazoAutenticacaoMs: number;
   intervaloPingMs: number;
   // Bytes ainda não enviados ao cliente. Acima disso, a conexão é encerrada.
@@ -194,6 +199,40 @@ export async function registrarTempoReal(
       WHERE c.id = ${channelId} AND c.server_id = ${serverId} AND c.kind = ${tipo} AND sm.user_id = ${conta})`)) as [number];
     return ok === 1;
   }
+
+  app.get<{ Params: { serverId: string; channelId: string } }>(
+    "/servers/:serverId/channels/:channelId/turn",
+    {
+      onRequest: semCache,
+      config: limitePorConta(app, "chamadas", 30),
+      schema: {
+        response: {
+          200: {
+            type: "object",
+            additionalProperties: false,
+            required: ["urls", "username", "credential"],
+            properties: {
+              urls: { type: "array", items: { type: "string" } },
+              username: { type: "string" },
+              credential: { type: "string" },
+            },
+          },
+          "4xx": ESQUEMA_ERRO,
+        },
+      },
+    },
+    async (req, resposta) => {
+      const id = idDaSessao(app, req.headers.authorization);
+      if (!id) return sessaoInvalida(resposta);
+      const { serverId, channelId } = req.params;
+      if (!FORMATO_UUID.test(serverId) || !FORMATO_UUID.test(channelId)) {
+        return resposta.code(400).send({ erro: "Identificador inválido." });
+      }
+      if (!opcoes.turn) return resposta.code(204).send();
+      if (!(await participa(id, serverId, channelId, "voice"))) return resposta.code(404).send({ erro: "Canal indisponível." });
+      return credencialTurn(opcoes.turn);
+    },
+  );
 
   // Origem exata, caminho sem consulta e nenhum subprotocolo, antes do upgrade.
   app.get(
@@ -401,7 +440,7 @@ export async function registrarTempoReal(
     const sessao = sessaoDoToken(app, token);
     enfileirar(conexao, async () => {
       if (conexao.fechada) return;
-      if (sessao === null || sessao.id !== conexao.conta) {
+      if (sessao === null || sessao.id !== conexao.conta || !(await contaExiste(sessao.id))) {
         fechar(conexao, WS_FECHAMENTO.AUTENTICACAO_RECUSADA, "Sessão inválida ou expirada.");
         return;
       }

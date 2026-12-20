@@ -218,6 +218,8 @@ export const channelMessages = sqliteTable(
     uniqueIndex("channel_messages_author_channel_client_unique").on(tabela.authorId, tabela.channelId, tabela.clientMessageId),
     index("channel_messages_channel_id_seq_idx").on(tabela.channelId, tabela.seq),
     index("channel_messages_created_at_idx").on(tabela.createdAt),
+    // Migração 0016 revisada à mão. O gerador separa os argumentos de json_extract na vírgula.
+    index("channel_attachment_idx").on(sql`json_extract(${tabela.media}, '$.id')`, tabela.createdAt),
   ],
 );
 
@@ -244,6 +246,7 @@ export const directMessages = sqliteTable(
     uniqueIndex("direct_messages_author_channel_client_unique").on(tabela.authorId, tabela.channelId, tabela.clientMessageId),
     index("direct_messages_channel_id_seq_idx").on(tabela.channelId, tabela.seq),
     index("direct_messages_created_at_idx").on(tabela.createdAt),
+    index("direct_attachment_idx").on(sql`json_extract(${tabela.media}, '$.id')`, tabela.createdAt),
   ],
 );
 

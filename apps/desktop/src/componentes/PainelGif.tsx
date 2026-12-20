@@ -7,7 +7,7 @@ import type { GerenciadorSessao } from "../sessao";
 
 export type AcoesMidia = Pick<
   GerenciadorSessao,
-  "pesquisarGifs" | "favoritosGif" | "favoritarGif" | "desfavoritarGif" | "enviarAnexo"
+  "pesquisarGifs" | "favoritosGif" | "favoritarGif" | "desfavoritarGif" | "enviarAnexo" | "baixarAnexo"
 >;
 
 const ESPERA_DIGITACAO_MS = 400;

@@ -650,7 +650,7 @@ export default function TelaServidores({
     <aside className="chamada__lateral" aria-label={`Chat de ${nomeDoChat}`}>
       <header className="chamada__lateral-cabeca">
         <MessageSquare aria-hidden="true" focusable="false" size={18} />
-        <h2>{nomeDoChat}</h2>
+        <h2 data-nao-traduzir>{nomeDoChat}</h2>
         <button type="button" className="chamada__lateral-fechar" aria-label="Fechar o chat da chamada" title="Fechar" onClick={() => setChatChamadaAberto(false)}>
           <X aria-hidden="true" focusable="false" size={18} />
         </button>
@@ -742,7 +742,7 @@ export default function TelaServidores({
       </nav>
 
       <aside className="servidores__secundaria" aria-label={mostrarAmigos ? "Navegação de amigos" : "Canais do servidor"}>
-        <p className="servidores__cabeca" title={mostrarAmigos ? "Amigos" : ativo?.name}>
+        <p className="servidores__cabeca" data-nao-traduzir={!mostrarAmigos ? "" : undefined} title={mostrarAmigos ? "Amigos" : ativo?.name}>
           <span className="servidores__cabeca-nome">{mostrarAmigos ? "Amigos" : (ativo?.name ?? "Morro da Sapazana")}</span>
         </p>
         <div className="servidores__painel-canais">
@@ -756,7 +756,7 @@ export default function TelaServidores({
               onClick={abrirConta} aria-current={mostrarConta ? "page" : undefined}>
               <AvatarDaConta id={usuario.id} username={usuario.username} versao={versoesConta.avatar} />
               <span className="servidores__conta-texto">
-                <span className="servidores__conta-titulo">{perfil.fase === "pronto" ? perfil.perfil.displayName : "Minha conta"}</span>
+                <span className="servidores__conta-titulo" data-nao-traduzir={perfil.fase === "pronto" ? "" : undefined}>{perfil.fase === "pronto" ? perfil.perfil.displayName : "Minha conta"}</span>
                 <span className="servidores__conta-arroba">@{usuario.username}</span>
               </span>
             </button>
@@ -774,7 +774,7 @@ export default function TelaServidores({
         <header className="servidores__topo">
           {/* Em "Minha conta" o título vem da própria tela da conta. */}
           {!mostrarConta && (
-            <h1 id="titulo-area" ref={titulo} className="servidores__titulo" tabIndex={-1} title={telaDaChamada ? nomeDoChat : tituloDaArea}>
+            <h1 id="titulo-area" data-nao-traduzir={telaDaChamada || (mostrarAmigos ? amigo : !criando && ativo) ? "" : undefined} ref={titulo} className="servidores__titulo" tabIndex={-1} title={telaDaChamada ? nomeDoChat : tituloDaArea}>
               {telaDaChamada ? (
                 <Volume2 aria-hidden="true" focusable="false" size={20} />
               ) : (

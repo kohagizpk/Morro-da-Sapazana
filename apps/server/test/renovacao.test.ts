@@ -71,11 +71,13 @@ describe("sessões renováveis (1.8)", () => {
     assert.equal((await renovar({ refreshToken: nova.refreshToken })).statusCode, 401);
   });
 
-  it("resposta perdida: o código anterior, logo depois, devolve um código novo sem derrubar a sessão", async () => {
+  it("resposta perdida: o código anterior, logo depois, devolve um código novo uma única vez sem derrubar a sessão", async () => {
     const login = await logar();
     assert.equal((await renovar({ refreshToken: login.refreshToken })).statusCode, 200); // resposta que se perdeu
     const outra = await renovar({ refreshToken: login.refreshToken });
     assert.equal(outra.statusCode, 200, outra.body);
+    // Tentar reutilizar o código anterior uma segunda vez na mesma janela é recusado.
+    assert.equal((await renovar({ refreshToken: login.refreshToken })).statusCode, 401);
     assert.equal((await renovar({ refreshToken: (outra.json() as Sessao).refreshToken })).statusCode, 200);
   });
 

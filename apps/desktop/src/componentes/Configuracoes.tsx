@@ -24,8 +24,11 @@ export default function Configuracoes({ tema, aoMudarTema, chamada, aoFechar }: 
   const { entradas, saidas } = useDispositivos(true);
   const [preferencias, setPreferencias] = useState(lerPreferencias);
   const [falhou, setFalhou] = useState(false);
+  const escolhaAudio = useRef(0);
   const janela = useRef<HTMLDivElement>(null);
   const [teste, setTeste] = useState<MediaStream | null>(null);
+  const pedidoTeste = useRef<AbortController | null>(null);
+  const [abrindo, setAbrindo] = useState(false);
   const [testeFalhou, setTesteFalhou] = useState(false);
   const retorno = useRef<HTMLAudioElement>(null);
 
@@ -48,10 +51,16 @@ export default function Configuracoes({ tema, aoMudarTema, chamada, aoFechar }: 
   // Teste do microfone: a voz volta pela saída escolhida e o medidor mostra o nível,
   // já com a redução de ruído escolhida.
   async function alternarTeste() {
-    if (teste) return pararTeste();
+    if (pedidoTeste.current) return pararTeste();
+    const pedido = new AbortController();
+    pedidoTeste.current = pedido;
+    setAbrindo(true);
+    let fluxo: MediaStream | undefined;
+    const soltar = () => fluxo?.getTracks().forEach((faixa) => faixa.stop());
+    pedido.signal.addEventListener("abort", soltar, { once: true });
     setTesteFalhou(false);
     try {
-      const bruto = await navigator.mediaDevices.getUserMedia({
+      fluxo = await navigator.mediaDevices.getUserMedia({
         audio: {
           ...(preferencias.microfone === null ? {} : { deviceId: { exact: preferencias.microfone } }),
           echoCancellation: true,
@@ -59,22 +68,27 @@ export default function Configuracoes({ tema, aoMudarTema, chamada, aoFechar }: 
           autoGainControl: false,
         },
       });
+      if (pedido.signal.aborted) return soltar();
       if (preferencias.ruido === "media" || preferencias.ruido === "alta") {
         const { filtrarMicrofone } = await import("../filtroDoMicrofone");
-        setTeste(await filtrarMicrofone(bruto, preferencias.ruido));
-      } else setTeste(bruto);
+        if (pedido.signal.aborted) return;
+        fluxo = await filtrarMicrofone(fluxo, preferencias.ruido);
+        if (pedido.signal.aborted) return soltar();
+      }
+      setTeste(fluxo);
+      setAbrindo(false);
     } catch {
+      if (pedido.signal.aborted) return;
+      pararTeste();
       setTesteFalhou(true);
     }
   }
 
   function pararTeste() {
-    setTeste((atual) => {
-      atual?.getTracks().forEach((faixa) => {
-        faixa.stop();
-      });
-      return null;
-    });
+    pedidoTeste.current?.abort();
+    pedidoTeste.current = null;
+    setAbrindo(false);
+    setTeste(null);
   }
 
   // O som do teste sai pelo elemento de áudio; sem teste, ele fica mudo.
@@ -93,14 +107,18 @@ export default function Configuracoes({ tema, aoMudarTema, chamada, aoFechar }: 
   useEffect(() => pararTeste, [preferencias.microfone, preferencias.ruido]);
 
   async function escolherRuido(nivel: NivelRuido) {
+    const pedido = ++escolhaAudio.current;
     const ok = chamada ? await chamada.trocarMicrofone(chamada.microfoneId, nivel) : true;
+    if (pedido !== escolhaAudio.current) return;
     setFalhou(!ok);
     if (ok) setPreferencias(guardarPreferencias({ ruido: nivel }));
   }
 
   async function escolherMicrofone(id: string) {
     const novo = id === "" ? null : id;
+    const pedido = ++escolhaAudio.current;
     const ok = chamada ? await chamada.trocarMicrofone(novo) : true;
+    if (pedido !== escolhaAudio.current) return;
     setFalhou(!ok);
     if (ok) setPreferencias(guardarPreferencias({ microfone: novo }));
   }
@@ -146,9 +164,9 @@ export default function Configuracoes({ tema, aoMudarTema, chamada, aoFechar }: 
           <span id="cfg-ruido">{t("ruido")}</span>
           <Selecao rotuloDe="cfg-ruido" valor={preferencias.ruido} aoMudar={(v) => void escolherRuido(v as NivelRuido)} opcoes={NIVEIS_RUIDO.map((nivel) => ({ valor: nivel, rotulo: t(RUIDO[nivel]) }))} />
         </div>
-        <button type="button" className="botao-conta" aria-pressed={teste !== null} onClick={() => void alternarTeste()}>
-          {teste ? <Square aria-hidden="true" focusable="false" size={16} /> : <Mic aria-hidden="true" focusable="false" size={16} />}
-          {teste ? t("pararTeste") : t("testarMicrofone")}
+        <button type="button" className="botao-conta" aria-pressed={abrindo || teste !== null} onClick={() => void alternarTeste()}>
+          {abrindo || teste ? <Square aria-hidden="true" focusable="false" size={16} /> : <Mic aria-hidden="true" focusable="false" size={16} />}
+          {abrindo || teste ? t("pararTeste") : t("testarMicrofone")}
         </button>
         {teste && (
           <>

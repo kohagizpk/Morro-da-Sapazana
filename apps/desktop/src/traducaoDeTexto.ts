@@ -4,7 +4,7 @@ import { EN } from "./traducoes.ts";
 export const normalizar = (t: string) => t.replace(/\s+/g, " ").trim();
 
 const exatas = new Map<string, string>();
-const modelos: { re: RegExp; saida: string; tamanho: number }[] = [];
+const modelos: { re: RegExp; saida: string; tamanho: number; traduzirPartes: boolean }[] = [];
 for (const [pt, en] of Object.entries(EN)) {
   const chave = normalizar(pt);
   if (!/\{\*?\}/.test(chave)) {
@@ -19,7 +19,8 @@ for (const [pt, en] of Object.entries(EN)) {
     .split(/(\{\*?\})/)
     .map((parte) => (parte === "{*}" ? "(.+?)" : parte === "{}" ? (soNumero ? "(\\d+)" : "(.+?)") : parte.replace(/[.*+?^$()|[\]\\{}]/g, "\\$&")))
     .join("");
-  modelos.push({ re: new RegExp(`^${re}$`, "s"), saida: en, tamanho });
+  modelos.push({ re: new RegExp(`^${re}$`, "s"), saida: en, tamanho,
+    traduzirPartes: /Aguarde|Tente novamente ou saia|^O servidor |^Não foi possível falar|^\{\*\} (salvo|removido)/.test(chave) });
 }
 // Os mais específicos primeiro ("{} segundos" antes de "Aguarde {}").
 modelos.sort((a, b) => b.tamanho - a.tamanho);
@@ -34,11 +35,11 @@ export function traduzirTexto(texto: string): string | null {
   if (guardado !== undefined) return guardado;
   let resultado: string | null = exatas.get(chave) ?? null;
   if (resultado === null) {
-    for (const { re, saida } of modelos) {
+    for (const { re, saida, traduzirPartes } of modelos) {
       const m = re.exec(chave);
       if (!m) continue;
-      // Pedaços que mudam (nomes, "1 minuto") são traduzidos também, se existirem.
-      const partes = m.slice(1).map((p) => traduzirTexto(p) ?? p);
+      // Só traduza partes de avisos da interface. Preserve nomes de pessoas e canais.
+      const partes = m.slice(1).map((p) => traduzirPartes ? traduzirTexto(p) ?? p : p);
       let sequencia = 0;
       resultado = saida.replace(/\{(\d*)\}/g, (_, n: string) => partes[n === "" ? sequencia++ : Number(n) - 1] ?? "");
       break;

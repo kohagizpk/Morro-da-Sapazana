@@ -1,5 +1,6 @@
 import path from "node:path";
 import { construirApp } from "./app.ts";
+import { configurarTurn } from "./turn.ts";
 import { fazerBackup } from "./backup.ts";
 import { criarEncerramento } from "./encerramento.ts";
 
@@ -46,6 +47,7 @@ try {
     acessoPiloto: aberto || !segredo ? undefined : Buffer.from(segredo),
     chaveJwt: Buffer.from(chaveJwt, "hex"),
     proxiesConfiaveis,
+    tempoReal: { turn: configurarTurn(lista("SAPAZANA_TURN_URLS"), process.env.SAPAZANA_TURN_SECRET) },
     // Opcional: origens https da versão Web, separadas por vírgula.
     origensExtras: lista("SAPAZANA_ORIGENS"),
     // Opcionais: sem chave, a fonte de GIFs aparece como indisponível.
@@ -58,7 +60,7 @@ try {
   try {
     await app.listen({ host: "0.0.0.0", port: porta });
     console.log(`Piloto ${aberto ? "ABERTO ao público" : "fechado"}. Node ${process.version}, SQLite com migrações aplicadas, porta ${porta}, proxies confiáveis: ${proxiesConfiaveis.length ? proxiesConfiaveis.join(", ") : "nenhum"}.`);
-    // Uma cópia ao iniciar e outra a cada 24 h, guardando as 7 mais recentes.
+    // Uma cópia ao iniciar e outra a cada 24 h, guardando a última de cada dia por 7 dias.
     await copiar();
     setInterval(() => { void copiar(); }, UM_DIA_MS).unref();
   } catch (erro) {
@@ -68,6 +70,6 @@ try {
 } catch (erro) {
   // As mensagens de configuração (proxy ou origem inválida) não têm segredos.
   const mensagem = (erro as Error).message;
-  console.error(`Falha ao preparar o piloto (${(erro as Error).name}${/^(Proxy confiável|Origem extra) inválid/.test(mensagem) ? `: ${mensagem}` : ""}).`);
+  console.error(`Falha ao preparar o piloto (${(erro as Error).name}${/^(Configuração TURN|Proxy confiável|Origem extra) inválid/.test(mensagem) ? `: ${mensagem}` : ""}).`);
   process.exit(1);
 }

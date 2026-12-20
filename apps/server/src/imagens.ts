@@ -33,12 +33,22 @@ function formatoPelosBytes(dados: Buffer): "jpeg" | "png" | "webp" | null {
   return null;
 }
 
-// Anexos: refaz a foto no mesmo formato, sem EXIF/GPS. false: não abriu.
-export async function semMetadados(entrada: string, saida: string, tipo: "image/jpeg" | "image/webp"): Promise<boolean> {
+export type FotoSemMetadados = "image/jpeg" | "image/webp" | "image/png" | "image/avif";
+
+// Anexos: refaz a foto no mesmo formato, sem EXIF/GPS/textos. false: não abriu.
+export async function semMetadados(entrada: string, saida: string, tipo: FotoSemMetadados): Promise<boolean> {
   try {
     const opcoes = { limitInputPixels: LIMITE_PIXELS_IMAGEM, sequentialRead: true, animated: tipo === "image/webp" };
     // rotate() aplica a orientação do EXIF antes de ele sumir (WebP animado não aceita girar).
-    const imagem = tipo === "image/jpeg" ? sharp(entrada, opcoes).rotate().jpeg({ quality: 90 }) : sharp(entrada, opcoes).webp({ quality: 90 });
+    const base = sharp(entrada, opcoes);
+    const imagem =
+      tipo === "image/jpeg"
+        ? base.rotate().jpeg({ quality: 90 })
+        : tipo === "image/png"
+          ? base.rotate().png()
+          : tipo === "image/avif"
+            ? base.rotate().avif({ quality: 75 })
+            : base.webp({ quality: 90 });
     await imagem.toFile(saida);
     return true;
   } catch {

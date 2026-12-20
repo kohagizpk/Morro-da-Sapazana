@@ -16,6 +16,7 @@
 // testado sozinho pelo Node.
 import {
   FORMATO_USERNAME_CANONICO,
+  urlsTurnValidas,
   FORMATO_UUID,
   limparNomeDeExibicao,
   limparNomeDoCanal,
@@ -220,6 +221,21 @@ export function sairDaSessao(renovacao: string, opcoes: Opcoes = {}): Promise<Re
   return requisitar({ metodo: "POST", caminho: "/auth/sair", renovacao }, opcoes, (status) =>
     status === 204 ? { ok: true } : null,
   );
+}
+
+export async function consultarTurn(token: string, serverId: string, channelId: string, opcoes: Opcoes = {}): Promise<RTCIceServer | null> {
+  if (!FORMATO_UUID.test(serverId) || !FORMATO_UUID.test(channelId)) return null;
+  const r = await requisitar<{ ok: true; servidor: RTCIceServer }>(
+    { metodo: "GET", caminho: `/servers/${serverId}/channels/${channelId}/turn`, token },
+    { prazoMs: 2500, ...opcoes },
+    (status, corpo) => {
+      if (status !== 200 || !ehObjeto(corpo) || !urlsTurnValidas(corpo.urls)) return INESPERADA;
+      const { urls, username, credential } = corpo;
+      if (typeof username !== "string" || !username || typeof credential !== "string" || !credential) return INESPERADA;
+      return { ok: true, servidor: { urls, username, credential } };
+    },
+  );
+  return r.ok ? r.servidor : null;
 }
 
 // GET /auth/me: o servidor confere a assinatura e o prazo do token e devolve
@@ -701,8 +717,26 @@ export function enviarAnexo(token: string, arquivo: File, opcoes: Opcoes = {}): 
     return null;
   });
 }
-// Um pouco mais que os 30 s que o servidor dá para receber o corpo.
-const PRAZO_ANEXO_MS = 35_000;
+// O servidor aceita até cinco minutos para receber o arquivo.
+const PRAZO_ANEXO_MS = 310_000;
+
+export async function baixarAnexo(token: string, anexo: Anexo, opcoes: Opcoes = {}): Promise<{ ok: true; arquivo: Blob } | { ok: false; falha: Falha }> {
+  const url = urlDoAnexo(anexo.id);
+  if (!url) return ID_INVALIDO;
+  const prazo = AbortSignal.timeout(opcoes.prazoMs ?? PRAZO_ANEXO_MS);
+  try {
+    const resposta = await (opcoes.buscar ?? fetch)(url, {
+      headers: { Authorization: `Bearer ${token}` }, credentials: "omit", cache: "no-store",
+      redirect: "error", referrerPolicy: "no-referrer", signal: opcoes.sinal ? AbortSignal.any([prazo, opcoes.sinal]) : prazo,
+    });
+    if (resposta.status === 401) return SESSAO_INVALIDA;
+    if (resposta.status !== 200 || resposta.headers.get("content-type") !== anexo.type) return INESPERADA;
+    const arquivo = await resposta.blob();
+    return arquivo.size === anexo.size ? { ok: true, arquivo } : INESPERADA;
+  } catch {
+    return { ok: false, falha: { tipo: opcoes.sinal?.aborted ? "cancelado" : prazo.aborted ? "tempo-esgotado" : "sem-conexao" } };
+  }
+}
 
 export function urlDoAnexo(id: string): string | null {
   return FORMATO_UUID.test(id) ? `${BASE_API}/attachments/${id}` : null;
@@ -838,6 +872,7 @@ type Pedido =
         | `/friends/${string}/invites`
         | "/friends/requests"
         | "/auth/me"
+        | `/servers/${string}/channels/${string}/turn`
         | "/auth/me/profile"
         | "/servers"
         | `/servers/${string}/invites`

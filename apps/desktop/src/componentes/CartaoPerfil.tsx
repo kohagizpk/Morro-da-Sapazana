@@ -109,7 +109,7 @@ export default function CartaoPerfil({ pessoa, relacao, acoes, aoConversar, aoAd
           ) : bio === "" ? (
             <p className="cartao-perfil__vazio">Esta pessoa ainda não escreveu uma bio.</p>
           ) : (
-            <p>{bio}</p>
+            <p data-nao-traduzir>{bio}</p>
           )}
         </div>
         {relacao === "amigo" && (

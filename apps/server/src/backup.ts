@@ -1,12 +1,12 @@
 // Backup do SQLite (1.5b). Cópia consistente com a API de backup do SQLite,
 // que funciona com o banco aberto e em WAL: nunca copiar só o arquivo
 // principal de um banco ativo. Cada cópia é conferida (integrity_check) antes
-// de ganhar o nome final; as mais antigas além de MANTER são apagadas.
+// de ganhar o nome final. Mantém a última cópia de cada dia UTC por sete dias.
 //
 // Limitação: a cópia fica no mesmo disco. Protege contra erro de migração,
 // exclusão indevida e arquivo corrompido, não contra perda do disco. Baixe
-// cópias pelo snapshot do painel até haver armazenamento externo (R2).
-import { mkdir, readdir, rename, rm, stat } from "node:fs/promises";
+// cópias com scripts/baixar-backups-square.mjs para outro computador.
+import { chmod, mkdir, readdir, rename, rm, stat } from "node:fs/promises";
 import path from "node:path";
 import { backup, DatabaseSync } from "node:sqlite";
 
@@ -47,13 +47,14 @@ export function conferirBanco(arquivo: string): void {
 }
 
 export async function fazerBackup(caminhoBanco: string, pasta: string, agora = Date.now()): Promise<string> {
-  await mkdir(pasta, { recursive: true });
+  await mkdir(pasta, { recursive: true, mode: 0o700 });
   const final = path.join(pasta, `sapazana-${carimbo(agora)}.sqlite`);
   const parcial = `${final}.parcial`;
   const restos = [parcial, `${parcial}-wal`, `${parcial}-shm`, `${parcial}-journal`];
   for (const arquivo of restos) await rm(arquivo, { force: true });
   try {
     await copiarParaArquivoUnico(caminhoBanco, parcial);
+    await chmod(parcial, 0o600);
     conferirBanco(parcial);
   } catch (erro) {
     for (const arquivo of restos) await rm(arquivo, { force: true });
@@ -61,8 +62,13 @@ export async function fazerBackup(caminhoBanco: string, pasta: string, agora = D
   }
   await rename(parcial, final);
   const copias = (await readdir(pasta)).filter((nome) => PADRAO.test(nome)).sort();
-  for (const antiga of copias.slice(0, Math.max(0, copias.length - MANTER_BACKUPS))) {
-    await rm(path.join(pasta, antiga), { force: true });
+  // Reinícios no mesmo dia substituem apenas a cópia daquele dia.
+  const primeiroDia = carimbo(agora - (MANTER_BACKUPS - 1) * 86_400_000).slice(0, 8);
+  const dias = new Set<string>();
+  for (const nome of copias.reverse()) {
+    const dia = nome.slice(9, 17);
+    if (dia < primeiroDia || dias.has(dia)) await rm(path.join(pasta, nome), { force: true });
+    dias.add(dia);
   }
   return final;
 }

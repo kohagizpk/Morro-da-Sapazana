@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useState, useSyncExternalStore } from "react";
-import { cofreDoNavegador, exclusivoEntreAbas } from "./cofre";
+import { CHAVE_RENOVACAO, cofreDoNavegador, exclusivoEntreAbas } from "./cofre";
 import { renovarSessao, sairDaSessao, URL_TEMPO_REAL, listarAmigos, listarSolicitacoesAmizade, enviarSolicitacaoAmizade, responderSolicitacaoAmizade, enviarMensagem, listarMensagens, excluirConta, aceitarConvite, gerarConvite, listarConvites, revogarConvite, alterarPerfil, criarCanal, renomearCanal, listarCanais, consultarConta, consultarPerfil, criarServidor, listarServidores } from "./api";
 import FormularioCredenciais, { TELAS, type Aviso, type Modo } from "./componentes/FormularioCredenciais";
 import TelaServidores from "./componentes/TelaServidores";
@@ -90,10 +90,15 @@ export default function App() {
     };
     // Web: entra sozinho com o login guardado (no StrictMode, de novo depois do destruir).
     gerenciador.restaurar();
+    const aoMudarLogin = (evento: StorageEvent) => {
+      if (evento.key === CHAVE_RENOVACAO || evento.key === null) gerenciador.conferirLoginCompartilhado();
+    };
+    window.addEventListener("storage", aoMudarLogin);
     window.addEventListener("focus", aoFocar);
     document.addEventListener("visibilitychange", aoMudarVisibilidade);
     return () => {
       gerenciador.destruir();
+      window.removeEventListener("storage", aoMudarLogin);
       window.removeEventListener("focus", aoFocar);
       document.removeEventListener("visibilitychange", aoMudarVisibilidade);
     };

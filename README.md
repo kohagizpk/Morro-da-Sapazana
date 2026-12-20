@@ -20,14 +20,14 @@
 
 Morro da Sapazana is a small, open-source place to talk with friends. Make a server, add text and voice channels, invite people and hang out. Its main trick is the **Live**: share your screen with the sound of one application, **without sending the voices of the call back** to the people watching.
 
-The interface is in Brazilian Portuguese.
+The interface supports Brazilian Portuguese and English.
 
 ## Download
 
 - **In your browser:** [morro-da-sapazana.vercel.app](https://morro-da-sapazana.vercel.app). Nothing to install.
 - **Linux and Windows app:** on Linux run `curl -fsSL https://github.com/kohagizpk/Morro-da-Sapazana/releases/latest/download/instalar-linux.sh | sh` (no sudo; Arch users can also build `packaging/aur/PKGBUILD`); on Windows grab the `.exe` from the [latest release](https://github.com/kohagizpk/Morro-da-Sapazana/releases/latest). Both update themselves from a button inside the app. Use the app when you want to share your screen with sound: it carries its own Chromium for that.
 
-The app has no auto-update yet. To update it, download the new release.
+For older Linux installations, rerun the installer from the first signed release to replace the old shortcut and enable verified updates. If AppArmor prevents startup, use the web version or a compatible system package.
 
 ## What it does
 
@@ -106,10 +106,10 @@ Every push to `main` and every pull request runs [Verificações](.github/workfl
 | What | How |
 | --- | --- |
 | **Server** (always first) | `bash scripts/empacotar-piloto-square.sh <zip> <name>`, then `squarecloud commit <appID> --file <zip> --snapshot --restart` |
-| **Website and interface** | `npm run build:web -w @sapazana/desktop`, then deploy `apps/web` to Vercel |
-| **Electron app** | Raise `version` in `electron/package.json` and run `gh workflow run app-electron.yml` |
+| **Website and interface** | `VITE_API_URL=https://sapazana-piloto-9c27ad6b.squareweb.app npm run build:web -w @sapazana/desktop`, then deploy `apps/web` to Vercel |
+| **Electron app** | Configure [update signing](docs/ATUALIZACOES.md), raise `version` in `electron/package.json` and run `gh workflow run app-electron.yml` |
 
-The server reads these variables, all prefixed with `SAPAZANA_`: `JWT` (fixed token key), `PROXIES`, `ABERTO`, `ORIGENS` (origins allowed on the web), `PILOTO`, and `KLIPY` and `TENOR` (GIF keys). The [`scripts`](scripts) folder has helpers for backups, GIF keys, the JWT secret and watching the server on Square Cloud.
+The server reads these variables, all prefixed with `SAPAZANA_`: `JWT` (fixed token key), `PROXIES`, `ABERTO`, `ORIGENS` (origins allowed on the web), `PILOTO`, `KLIPY` and `TENOR` (GIF keys), and optionally `TURN_URLS` and `TURN_SECRET` (temporary relay credentials). The [`scripts`](scripts) folder has helpers for backups, GIF keys, the JWT secret and watching the server on Square Cloud. See [TURN and daily off-site backups](docs/OPERACAO-0.3.3.md) for setup and checks.
 
 ## Documentation
 

@@ -446,6 +446,17 @@ export const SDP_MAXIMO_CARACTERES = 48_000;
 // Chamada em malha: cada pessoa manda o áudio para todas as outras.
 export const CHAMADA_MAXIMO_PARTICIPANTES = 8;
 
+// Nomes DNS ou IPv4, sem usuário ou senha embutidos na URL.
+export function urlsTurnValidas(urls: unknown): urls is string[] {
+  return Array.isArray(urls) && urls.length > 0 && urls.length <= 6 && urls.every((url) => {
+    if (typeof url !== "string" || url.length > 300) return false;
+    const partes = /^(turns?):([a-zA-Z0-9.-]+)(?::(\d{1,5}))?(?:\?transport=(udp|tcp))?$/.exec(url);
+    if (!partes || partes[2].split(".").some((p) => !p || p.length > 63 || p.startsWith("-") || p.endsWith("-"))) return false;
+    if (partes[1] === "turns" && partes[4] === "udp") return false;
+    return !partes[3] || (Number(partes[3]) > 0 && Number(partes[3]) <= 65535);
+  });
+}
+
 // 2.1 · Chamadas de voz. O áudio vai direto entre as pessoas (WebRTC); o
 // servidor só diz quem está em cada chamada e repassa a descrição de conexão.
 // Fluxo: "call.join" → "call.joined" com quem já estava → quem entrou manda
@@ -489,8 +500,8 @@ export type ComandoWs =
   // 2.7: o que a chamada toca junto (media null: encerra a atividade).
   // position em segundos. Só quem mandou "call.chat.enable" recebe.
   | { type: "call.together"; media: MidiaJuntos | null; playing: boolean; position: number }
-  // De quem esta janela assiste a Live agora (ids das contas). Mandar uma vez
-  // (mesmo vazio) logo depois do "call.joined" diz que a janela entende
+  // O próprio id anuncia uma Live. Os demais indicam quais Lives assistir.
+  // Mandar uma vez (mesmo vazio) após "call.joined" diz que a janela entende
   // "call.watching" e o "owner" do "call.together"; versões antigas não mandam e não recebem.
   | { type: "call.watching"; ids: string[] }
   // Admin ou dono: leva "userId" (que está numa chamada do servidor) para outro canal de voz.

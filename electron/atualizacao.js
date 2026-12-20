@@ -6,6 +6,8 @@
 // - Linux por pacote (pasta sem permissão de escrita) ou AppImage antigo: só avisa.
 const { app, net } = require("electron");
 const fs = require("node:fs");
+const { createHash, verify } = require("node:crypto");
+const { pipeline } = require("node:stream/promises");
 const path = require("node:path");
 const os = require("node:os");
 const { execFile, spawn } = require("node:child_process");
@@ -23,13 +25,25 @@ function comparar(a, b) {
 }
 
 // Como este app foi instalado decide como ele se atualiza. null: sem atualização (rodando do código).
+const MARCA = ".sapazana-gerenciado";
+function gerenciada(pasta) {
+  try {
+    return !fs.lstatSync(pasta).isSymbolicLink() &&
+      fs.readFileSync(path.join(pasta, MARCA), "utf8") === "sapazana-v1";
+  } catch {
+    return false;
+  }
+}
+
 function modo() {
   if (!app.isPackaged) return null;
   if (process.platform === "win32") return "instalador";
   if (process.platform !== "linux") return null;
   if (process.env.APPIMAGE) return "manual";
   try {
-    fs.accessSync(path.dirname(path.dirname(process.execPath)), fs.constants.W_OK);
+    const pasta = path.dirname(process.execPath);
+    fs.accessSync(path.dirname(pasta), fs.constants.W_OK);
+    if (path.basename(pasta) !== "app" || !gerenciada(pasta)) return "manual";
     return "pasta";
   } catch {
     return "pacote";
@@ -48,73 +62,144 @@ async function verificar() {
   const release = await resposta.json();
   const versao = String(release.tag_name ?? "").replace(/^v/, "");
   if (!/^\d+\.\d+\.\d+$/.test(versao) || comparar(versao, app.getVersion()) <= 0) return null;
-  const arquivo = (release.assets ?? []).find((a) => a.name === ARQUIVO);
-  const url = arquivo?.browser_download_url;
-  if (typeof url !== "string" || !url.startsWith(DOWNLOAD)) return null;
-  encontrada = { versao, url, tamanho: Number(arquivo.size) || 0 };
+  const url = `${DOWNLOAD}v${versao}/${ARQUIVO}`;
+  const arquivo = release.assets?.find((a) => a.name === ARQUIVO && a.browser_download_url === url);
+  if (!arquivo || !Number.isSafeInteger(arquivo.size) || arquivo.size <= 0) return null;
+  if (!release.assets.some((a) => a.name === ARQUIVO + ".sig" && a.browser_download_url === url + ".sig" && a.size <= 1024)) return null;
+  encontrada = { versao, url, tamanho: arquivo.size };
   return { atual: app.getVersion(), nova: versao, modo: jeito };
 }
 
-async function baixar(url, destino, tamanho, aoProgresso) {
+const ASSINATURA_MAXIMA_BYTES = 1024;
+
+async function lerAssinatura(resposta) {
+  if (!resposta.ok || !resposta.body) throw new Error("assinatura indisponível");
+  const partes = [];
+  let total = 0;
+  for await (const pedaco of resposta.body) {
+    total += pedaco.length;
+    if (total > ASSINATURA_MAXIMA_BYTES) throw new Error("assinatura inválida");
+    partes.push(Buffer.from(pedaco));
+  }
+  return Buffer.concat(partes);
+}
+
+async function baixar({ url, versao, tamanho }, destino, aoProgresso) {
+  const chave = fs.readFileSync(path.join(__dirname, "chave-atualizacao.pem"));
+  const bytes = await lerAssinatura(await net.fetch(url + ".sig"));
   const resposta = await net.fetch(url);
   if (!resposta.ok || !resposta.body) throw new Error(`download ${resposta.status}`);
-  const saida = fs.createWriteStream(destino);
+  const hash = createHash("sha256");
   let feito = 0;
-  try {
-    for await (const pedaco of resposta.body) {
+  await pipeline(resposta.body, async function* (origem) {
+    for await (const pedaco of origem) {
       feito += pedaco.length;
-      if (!saida.write(pedaco)) await new Promise((ok) => saida.once("drain", ok));
-      aoProgresso(tamanho > 0 ? Math.min(99, Math.floor((feito * 100) / tamanho)) : null);
+      if (feito > tamanho) throw new Error("download maior que o esperado");
+      hash.update(pedaco);
+      aoProgresso(Math.min(99, Math.floor((feito * 100) / tamanho)));
+      yield pedaco;
     }
-  } finally {
-    await new Promise((ok) => saida.end(ok));
-  }
-  if (tamanho > 0 && feito !== tamanho) throw new Error("download incompleto");
+  }, fs.createWriteStream(destino, { flags: "wx", mode: 0o600 }));
+  if (feito !== tamanho) throw new Error("download incompleto");
+  const manifesto = Buffer.from(`v${versao} ${ARQUIVO} ${hash.digest("hex")}\n`);
+  if (!verify("sha256", manifesto, chave, bytes)) throw new Error("assinatura inválida");
 }
 
 const executar = (cmd, args) => new Promise((ok, falha) => execFile(cmd, args, (e) => (e ? falha(e) : ok())));
 
 // Pasta do app: <base>/app/morro-da-sapazana. A nova entra no lugar e a velha some na próxima abertura.
-async function instalarNaPasta(aoProgresso) {
+async function instalarNaPasta(versao, aoProgresso) {
   const pasta = path.dirname(process.execPath);
   const base = path.dirname(pasta);
-  const pacote = path.join(base, "atualizacao.zip");
-  const nova = path.join(base, "app.nova");
   const velha = path.join(base, "app.velha");
-  await baixar(encontrada.url, pacote, encontrada.tamanho, aoProgresso);
-  fs.rmSync(nova, { recursive: true, force: true });
-  fs.mkdirSync(nova);
-  // unzip na maioria das distribuições; bsdtar (libarchive) lê zip também.
-  await executar("unzip", ["-q", pacote, "-d", nova]).catch(() => executar("bsdtar", ["-xf", pacote, "-C", nova]));
-  fs.rmSync(pacote, { force: true });
-  if (!fs.existsSync(path.join(nova, path.basename(process.execPath)))) throw new Error("pacote sem o app");
-  fs.rmSync(velha, { recursive: true, force: true });
-  fs.renameSync(pasta, velha);
-  fs.renameSync(nova, pasta);
+  const trabalho = fs.mkdtempSync(path.join(base, ".atualizacao-"));
+  const pacote = path.join(trabalho, "atualizacao.zip");
+  const nova = path.join(trabalho, "app");
+  try {
+    await baixar(versao, pacote, aoProgresso);
+    fs.mkdirSync(nova);
+    // unzip na maioria das distribuições; bsdtar (libarchive) lê zip também.
+    await executar("unzip", ["-q", pacote, "-d", nova]).catch(() => executar("bsdtar", ["-xf", pacote, "-C", nova]));
+    fs.accessSync(path.join(nova, path.basename(process.execPath)), fs.constants.X_OK);
+    fs.writeFileSync(path.join(nova, MARCA), "sapazana-v1", { flag: "wx" });
+    if (fs.existsSync(velha)) throw new Error("pasta de backup já existe");
+    fs.renameSync(pasta, velha);
+    try {
+      fs.renameSync(nova, pasta);
+    } catch (erro) {
+      fs.renameSync(velha, pasta);
+      throw erro;
+    }
+  } finally {
+    fs.rmSync(trabalho, { recursive: true, force: true });
+  }
   app.relaunch();
   app.exit(0);
 }
 
-async function instalarNoWindows(aoProgresso) {
-  const instalador = path.join(os.tmpdir(), `Morro-da-Sapazana-${encontrada.versao}.exe`);
-  await baixar(encontrada.url, instalador, encontrada.tamanho, aoProgresso);
-  // O instalador do electron-builder: /S em silêncio, --force-run reabre o app no fim.
-  spawn(instalador, ["/S", "--updated", "--force-run"], { detached: true, stdio: "ignore" }).unref();
+async function instalarNoWindows(versao, aoProgresso) {
+  const pasta = fs.mkdtempSync(path.join(os.tmpdir(), "sapazana-"));
+  const instalador = path.join(pasta, ARQUIVO);
+  try {
+    await baixar(versao, instalador, aoProgresso);
+    // O instalador do electron-builder: /S em silêncio, --force-run reabre o app no fim.
+    await new Promise((ok, falha) => {
+      const filho = spawn(instalador, ["/S", "--updated", "--force-run"], { detached: true, stdio: "ignore" });
+      filho.once("error", falha);
+      filho.once("spawn", () => { filho.unref(); ok(); });
+    });
+  } catch (erro) {
+    fs.rmSync(pasta, { recursive: true, force: true });
+    throw erro;
+  }
   app.quit();
 }
 
+let instalando = false;
 async function instalar(aoProgresso) {
-  if (encontrada === null) throw new Error("nada para instalar");
+  if (encontrada === null || instalando) throw new Error("nada para instalar");
   const jeito = modo();
-  if (jeito === "pasta") return instalarNaPasta(aoProgresso);
-  if (jeito === "instalador") return instalarNoWindows(aoProgresso);
-  throw new Error("instale pelo gerenciador de pacotes");
+  instalando = true;
+  try {
+    if (jeito === "pasta") return await instalarNaPasta(encontrada, aoProgresso);
+    if (jeito === "instalador") return await instalarNoWindows(encontrada, aoProgresso);
+    throw new Error("instale pelo gerenciador de pacotes");
+  } finally {
+    instalando = false;
+  }
 }
 
-// Sobra da troca anterior (Linux).
+// Sobra da troca anterior (Linux e Windows).
 function limpar() {
-  if (modo() !== "pasta") return;
-  fs.rm(path.join(path.dirname(path.dirname(process.execPath)), "app.velha"), { recursive: true, force: true }, () => {});
+  const jeito = modo();
+  if (jeito === "instalador") {
+    const temp = os.tmpdir();
+    let nomes = [];
+    try {
+      nomes = fs.readdirSync(temp);
+    } catch {
+      return;
+    }
+    for (const nome of nomes) {
+      if (!nome.startsWith("sapazana-")) continue;
+      const pasta = path.join(temp, nome);
+      try {
+        if (!fs.lstatSync(pasta).isDirectory() || !fs.existsSync(path.join(pasta, ARQUIVO))) continue;
+        fs.rmSync(pasta, { recursive: true, force: true });
+      } catch {
+        // Instalador ainda em uso. Tenta na próxima abertura.
+      }
+    }
+    return;
+  }
+  if (jeito !== "pasta") return;
+  const velha = path.join(path.dirname(path.dirname(process.execPath)), "app.velha");
+  if (!gerenciada(velha)) return;
+  try {
+    fs.rmSync(velha, { recursive: true, force: true, maxRetries: 2 });
+  } catch {
+    // Arquivo ainda em uso. Tente de novo na próxima abertura, sem impedir o login.
+  }
 }
 
 module.exports = { verificar, instalar, limpar, comparar };

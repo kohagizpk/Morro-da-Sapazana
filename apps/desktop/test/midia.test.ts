@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   BASE_API,
+  consultarTurn,
+  baixarAnexo,
   enviarAnexo,
   enviarMensagem,
   favoritarGif,
@@ -130,6 +132,20 @@ describe("GIFs e anexos no cliente", () => {
     });
   });
 
+  it("leitura de anexo usa apenas o cabeçalho de sessão e confere o tamanho", async () => {
+    const dados = { id: ANEXO, name: "foto.png", type: "image/png", size: 3 };
+    const buscar: typeof fetch = async (url, opcoes) => {
+      assert.equal(url, `${BASE_API}/attachments/${ANEXO}`);
+      assert.equal(new Headers(opcoes?.headers).get("authorization"), `Bearer ${TOKEN}`);
+      assert.equal(opcoes?.cache, "no-store");
+      assert.equal(opcoes?.redirect, "error");
+      return new Response("abc", { headers: { "content-type": dados.type } });
+    };
+    assert.ok((await baixarAnexo(TOKEN, dados, { buscar })).ok);
+    assert.equal((await baixarAnexo(TOKEN, { ...dados, size: 4 }, { buscar })).ok, false);
+    assert.deepEqual(await baixarAnexo(TOKEN, dados, falso(401, {}).opcoes), { ok: false, falha: { tipo: "sessao-invalida" } });
+  });
+
   it("anexo vai em bytes, com o nome na URL, e volta conferido", async () => {
     const arquivo = new File([new Uint8Array([1, 2, 3])], "férias.mp3", { type: "audio/mpeg" });
     const f = falso(201, { attachment: { id: ANEXO, type: "audio/mpeg", name: "férias.mp3", size: 3 } });
@@ -147,4 +163,14 @@ describe("GIFs e anexos no cliente", () => {
     });
     assert.equal(urlDoAnexo("../x"), null);
   });
+});
+
+it("TURN aceita apenas endereços de retransmissão e usa o token no cabeçalho", async () => {
+  const turn = { urls: ["turn:exemplo.test:3478"], username: "temporario", credential: "teste" };
+  const { opcoes, chamadas } = falso(200, turn);
+  assert.deepEqual(await consultarTurn(TOKEN, SERVIDOR, CANAL, opcoes), turn);
+  assert.equal(chamadas[0].url, `${BASE_API}/servers/${SERVIDOR}/channels/${CANAL}/turn`);
+  assert.equal(new Headers(chamadas[0].init.headers).get("authorization"), `Bearer ${TOKEN}`);
+  assert.equal(await consultarTurn(TOKEN, SERVIDOR, CANAL, falso(200, { ...turn, urls: ["https://ruim.test"] }).opcoes), null);
+  assert.equal(await consultarTurn(TOKEN, SERVIDOR, CANAL, falso(204, null).opcoes), null);
 });

@@ -85,17 +85,24 @@ jobs:
         if: ${{ !cancelled() && steps.instalar.outcome == 'success' }}
         run: npm run test:desktop
 
+      - name: Testar o atualizador Linux e conferir dependências do Electron
+        if: runner.os == 'Linux'
+        working-directory: electron
+        run: |
+          npm ci --ignore-scripts
+          npm test
+          npm audit --audit-level=moderate
+
       - name: Compilação (npm run build)
         if: ${{ !cancelled() && steps.instalar.outcome == 'success' }}
         run: npm run build
 
+      - name: Auditoria de dependências
+        if: ${{ !cancelled() && steps.instalar.outcome == 'success' && runner.os == 'Linux' }}
+        run: npm audit --audit-level=moderate
+
       # Relatório da dívida antiga de estilo: mostra os problemas sem bloquear.
       # Roda só no Linux para não contar finais de linha do Windows como diferença.
-      - name: Auditoria de produção
-        if: ${{ !cancelled() && steps.instalar.outcome == 'success' && runner.os == 'Linux' }}
-        continue-on-error: true
-        run: npm audit --omit=dev
-
       - name: Relatório · Biome lint (não bloqueia)
         if: ${{ !cancelled() && steps.instalar.outcome == 'success' && runner.os == 'Linux' }}
         continue-on-error: true

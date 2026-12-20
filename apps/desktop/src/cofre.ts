@@ -3,24 +3,30 @@
 // Julia). O token de acesso continua só na memória.
 // Proteção: a CSP do site só roda scripts do próprio site, e um código
 // copiado e usado é detectado pelo servidor, que derruba a sessão.
-import { FORMATO_RENOVACAO } from "./api";
+import { FORMATO_UUID } from "@sapazana/shared";
+import { FORMATO_RENOVACAO } from "./api.ts";
 import type { Cofre } from "./sessao";
 
-const CHAVE = "sapazana.renovacao";
+export const CHAVE_RENOVACAO = "sapazana.renovacao";
 
 export const cofreDoNavegador: Cofre = {
   ler() {
     try {
-      const valor = window.localStorage.getItem(CHAVE);
-      return valor !== null && FORMATO_RENOVACAO.test(valor) ? valor : null;
+      const valor = window.localStorage.getItem(CHAVE_RENOVACAO);
+      if (!valor) return null;
+      // Uma instalação antiga ainda pode ter só o código, sem identificador local.
+      if (FORMATO_RENOVACAO.test(valor)) return { codigo: valor, login: "legado" };
+      const { codigo, login } = JSON.parse(valor);
+      return typeof codigo === "string" && FORMATO_RENOVACAO.test(codigo) &&
+        typeof login === "string" && FORMATO_UUID.test(login) ? { codigo, login } : null;
     } catch {
       return null;
     }
   },
-  gravar(codigo) {
+  gravar(registro) {
     try {
-      if (codigo === null) window.localStorage.removeItem(CHAVE);
-      else window.localStorage.setItem(CHAVE, codigo);
+      if (registro === null) window.localStorage.removeItem(CHAVE_RENOVACAO);
+      else window.localStorage.setItem(CHAVE_RENOVACAO, JSON.stringify(registro));
     } catch {
       // Armazenamento bloqueado: o login vale só enquanto a aba estiver aberta.
     }
