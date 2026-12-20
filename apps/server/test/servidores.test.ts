@@ -164,10 +164,10 @@ describe("servidores: migração e persistência", () => {
           ),
         /FOREIGN KEY constraint failed/,
       );
-      // A propriedade fica só em servers.owner_id; server_members não tem papel.
+      // A propriedade fica só em servers.owner_id; server_members guarda só admin, silêncio e ensurdecimento.
       assert.deepEqual(
         consultar(temporaria.caminhoBanco, "SELECT name FROM pragma_table_info('server_members') ORDER BY cid").map((l) => l.name),
-        ["server_id", "user_id"],
+        ["server_id", "user_id", "admin", "muted", "deafened"],
       );
     } finally {
       await app.close();

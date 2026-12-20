@@ -1,9 +1,9 @@
 import ConvitesNaDm, { type AcoesConvitesDaDm } from "./ConvitesNaDm";
 import type { AcoesContatos } from "./Contatos";
 import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent, type KeyboardEvent, type MouseEvent as EventoMouse, type ReactNode } from "react";
-import { CircleAlert, Hash, ImagePlus, Pencil, Ticket, Trash2, UserPlus, LoaderCircle, LogOut, MessageCircle, MessageSquare, Plus, RotateCw, UserRound, Users, Volume2, X } from "lucide-react";
+import { CircleAlert, HeadphoneOff, MicOff, ShieldCheck, ShieldOff, UserX, Hash, ImagePlus, Pencil, Ticket, Trash2, UserPlus, LoaderCircle, LogOut, MessageCircle, MessageSquare, Plus, RotateCw, UserRound, Users, Volume2, X } from "lucide-react";
 import { NOME_SERVIDOR_MAXIMO } from "@sapazana/shared";
-import type { AlteracaoPerfil, Canal, PessoaAmizade, Servidor, TipoCanal } from "../api";
+import type { AlteracaoPerfil, Canal, MudancaDeMembro, PessoaAmizade, Servidor, TipoCanal } from "../api";
 import { inicialDoNome } from "../mensagens";
 import type { EstadoConversa } from "../conversa";
 import type { EstadoAmizades } from "../amizades";
@@ -37,6 +37,7 @@ import Contagem, { NaoLidas } from "./Contagem";
 import { tocarSom } from "../sons";
 import TelaDaChamada from "./TelaDaChamada";
 import { useFalando } from "./useFalando";
+import { papelNo, useModeracao, type AcoesModeracao } from "../moderacao";
 import MenuContexto, { posicaoDoMenu, type ItemMenu, type PosicaoMenu } from "./MenuContexto";
 import { urlDaImagem } from "../api";
 
@@ -85,7 +86,7 @@ interface Props {
   aoCriarServidor: (nome: string) => Promise<ResultadoCriarServidor>;
   aoSair: () => void;
   // Fotos, ícone e pessoas do servidor; a chamada de voz (null sem tempo real).
-  imagens: AcoesImagem & AcoesIcone & AcoesMembros & AcoesPerfil & AcoesMidia;
+  imagens: AcoesImagem & AcoesIcone & AcoesMembros & AcoesPerfil & AcoesMidia & AcoesModeracao & Pick<GerenciadorSessao, "alterarMembro" | "expulsarMembro">;
   chamada: Chamada | null;
 }
 
@@ -211,6 +212,12 @@ export default function TelaServidores({
   // Cartão de perfil de quem foi clicado (membros, chamada). "Conversar" leva à DM.
   const [cartao, setCartao] = useState<{ pessoa: PessoaAmizade; gatilho: HTMLElement } | null>(null);
   const falando = useFalando(chamada, usuario?.id ?? "");
+  // Administração: do servidor aberto (menus e selos) e do da chamada (silêncio e ensurdecimento valem nela).
+  const moderacao = useModeracao(usuario !== null && ativo !== null ? ativo.id : "", imagens);
+  const idServidorDaChamada = chamada?.fase.fase !== undefined && chamada.fase.fase !== "fora" ? chamada.fase.serverId : "";
+  const moderacaoDaChamada = useModeracao(usuario !== null ? idServidorDaChamada : "", imagens);
+  const idDaConta = usuario?.id ?? "";
+  useEffect(() => chamada?.definirModeracao(idServidorDaChamada === "" ? null : moderacaoDaChamada, idDaConta), [chamada, moderacaoDaChamada, idServidorDaChamada, idDaConta]);
   // Botão direito numa pessoa (menu): Ver perfil e Adicionar amigo, mais o que
   // quem chamou acrescentar (o volume, na chamada).
   const [menuPessoa, setMenuPessoa] = useState<(MenuDaPessoa & { pessoa: PessoaAmizade; origem: HTMLElement }) | null>(null);
@@ -222,6 +229,37 @@ export default function TelaServidores({
     const origem = menuPessoa?.origem;
     setMenuPessoa(null);
     if (devolverFoco) requestAnimationFrame(() => (origem?.isConnected ? origem : null)?.focus());
+  }
+  // Itens de admin no menu da pessoa: só para admin e dono, só sobre quem está abaixo.
+  function itensDeAdmin(pessoa: PessoaAmizade, servidorId: string | undefined): ItemMenu[] {
+    const id = servidorId ?? ativo?.id ?? "";
+    const m = id === ativo?.id ? moderacao : id === idServidorDaChamada ? moderacaoDaChamada : null;
+    if (m === null || usuario === null || pessoa.id === usuario.id) return [];
+    const [meu, dele] = [papelNo(m, usuario.id), papelNo(m, pessoa.id)];
+    if (meu < 1) return [];
+    const icone = (Icone: typeof MicOff) => <Icone aria-hidden="true" focusable="false" size={16} />;
+    const mudar = (mudanca: MudancaDeMembro) => void imagens.alterarMembro(id, pessoa.id, mudanca);
+    const itens: ItemMenu[] = [];
+    if (meu > dele) {
+      const [silenciado, ensurdecido] = [m.muted.has(pessoa.id), m.deafened.has(pessoa.id)];
+      itens.push(
+        { rotulo: silenciado ? "Tirar silêncio no servidor" : "Silenciar no servidor", icone: icone(MicOff), agir: () => mudar({ muted: !silenciado }) },
+        { rotulo: ensurdecido ? "Tirar ensurdecimento no servidor" : "Ensurdecer no servidor", icone: icone(HeadphoneOff), agir: () => mudar({ deafened: !ensurdecido }) },
+      );
+    }
+    if (dele === 0) itens.push({ rotulo: "Tornar admin", icone: icone(ShieldCheck), agir: () => mudar({ admin: true }) });
+    if (dele === 1 && meu === 2) itens.push({ rotulo: "Remover cargo de admin", icone: icone(ShieldOff), agir: () => mudar({ admin: false }) });
+    if (meu > dele) {
+      itens.push({
+        rotulo: "Expulsar do servidor",
+        icone: icone(UserX),
+        perigo: true,
+        agir: () => {
+          if (window.confirm(`Expulsar ${pessoa.displayName} do servidor? A pessoa só volta com um convite novo.`)) void imagens.expulsarMembro(id, pessoa.id);
+        },
+      });
+    }
+    return itens;
   }
   function relacaoCom(id: string): RelacaoAmizade {
     if (id === usuario?.id) return "voce";
@@ -525,6 +563,7 @@ export default function TelaServidores({
             chamada={chamada}
             idConta={usuario.id}
             acoes={imagens}
+            moderacao={moderacao}
             conectado={tempoRealLigado}
           />
         ) : null
@@ -888,7 +927,7 @@ export default function TelaServidores({
         )}
       </section>
       {chat && !estreita ? chat : mostrarMembros && !telaDaChamada && ativo && usuario && (
-        <ListaMembros servidor={ativo} acoes={imagens} idConta={usuario.id} falando={falando} atualizar={canais} aoAbrir={abrirCartao} />
+        <ListaMembros servidor={ativo} acoes={imagens} falando={falando} atualizar={canais} aoAbrir={abrirCartao} moderacao={moderacao} />
       )}
       {cartao && usuario && (
         <CartaoPerfil
@@ -914,6 +953,7 @@ export default function TelaServidores({
               conversar: () => conversarCom(menuPessoa.pessoa),
             }),
             ...(menuPessoa.extras ?? []),
+            ...itensDeAdmin(menuPessoa.pessoa, menuPessoa.servidorId),
           ]}
         />
       )}

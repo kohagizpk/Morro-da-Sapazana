@@ -1,6 +1,6 @@
 // Sons do app, gerados na hora pelo navegador (sem arquivos): mensagem nova,
 // alguém entrou na chamada e alguém saiu. Um AudioContext só, criado no primeiro som.
-export type Som = "mensagem" | "entrou" | "saiu";
+export type Som = "mensagem" | "entrou" | "saiu" | "mutou" | "desmutou" | "ensurdeceu" | "desensurdeceu";
 
 // [frequência em Hz, início em segundos] de cada nota.
 const NOTAS: Record<Som, [number, number][]> = {
@@ -17,6 +17,25 @@ const NOTAS: Record<Som, [number, number][]> = {
     [784, 0],
     [659, 0.08],
     [523, 0.16],
+  ],
+  // Mudo e ensurdecer: descem ao ligar e sobem ao desligar; ensurdecer é mais grave.
+  mutou: [
+    [660, 0],
+    [440, 0.08],
+  ],
+  desmutou: [
+    [440, 0],
+    [660, 0.08],
+  ],
+  ensurdeceu: [
+    [440, 0],
+    [330, 0.08],
+    [220, 0.16],
+  ],
+  desensurdeceu: [
+    [220, 0],
+    [330, 0.08],
+    [440, 0.16],
   ],
 };
 

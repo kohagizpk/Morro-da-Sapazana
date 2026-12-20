@@ -81,13 +81,13 @@ export function registrarRotasServidores(app: FastifyInstance, opcoes: { db: Ban
       const servidor: Servidor = { id: randomUUID(), name: leitura.name, createdAt: new Date().toISOString(), isOwner: true };
       // Comunidade e vínculo do dono numa única transação: ou os dois, ou nenhum.
       // Se a conta sumir entre a conferência e aqui, a chave estrangeira recusa (500).
-      const [, inseridos] = await db.batch([
+      const [, inseridos] = (await db.batch([
         db.run(sql`INSERT INTO servers (id, name, owner_id, created_at)
           SELECT ${servidor.id}, ${servidor.name}, ${idConta}, ${servidor.createdAt}
           WHERE (SELECT count(*) FROM servers WHERE owner_id = ${idConta}) < 50`),
-        db.insert(serverMembers).select(sql`SELECT id, owner_id FROM servers WHERE id = ${servidor.id}`)
-          .returning({ id: serverMembers.serverId }),
-      ]);
+        db.all(sql`INSERT INTO server_members (server_id, user_id)
+          SELECT id, owner_id FROM servers WHERE id = ${servidor.id} RETURNING server_id`),
+      ])) as [unknown, unknown[]];
       if (!inseridos.length) return resposta.code(403).send({ erro: "Limite de 50 servidores por dono." });
       opcoes.aoMudar([idConta]);
       return resposta.code(201).send({ server: servidor });

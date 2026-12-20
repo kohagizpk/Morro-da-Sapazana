@@ -38,6 +38,7 @@ import type { WebSocket } from "ws";
 import { sessaoDoToken } from "./auth/token.ts";
 import { ORIGENS_DO_APP } from "./cors.ts";
 import type { Banco } from "./db/banco.ts";
+import { papelDe } from "./moderacao.ts";
 
 export interface OpcoesTempoReal {
   prazoAutenticacaoMs: number;
@@ -328,6 +329,10 @@ export async function registrarTempoReal(
           enfileirar(conexao, async () => repassarChat(conexao, comando.text));
           return;
         }
+        if (comando.type === "call.move") {
+          enfileirar(conexao, () => moverParaOutraChamada(conexao, comando.userId, comando.channelId));
+          return;
+        }
         // Cancela já a entrega antiga. A fila também remove inscrições ainda pendentes.
         desinscrever(conexao);
         enfileirar(conexao, async () => {
@@ -465,6 +470,42 @@ export async function registrarTempoReal(
     const juntos = juntosPorChamada.get(id);
     if (juntos && conexao.chatDaChamada) enviar(conexao, eventoJuntos(juntos, conexao));
     avisarChamadas(serverId);
+  }
+
+  // Admin ou dono leva alguém que está numa chamada do servidor para outro canal de
+  // voz dele. Só quem está abaixo; quem não pode ou erra o destino não recebe resposta.
+  async function moverParaOutraChamada(quem: Conexao, userId: string, channelId: string): Promise<void> {
+    const conta = quem.conta as string;
+    for (const alvo of [...conexoes]) {
+      const atual = alvo.chamada;
+      if (alvo.conta !== userId || atual === null || atual.channelId === channelId) continue;
+      const { serverId } = atual;
+      const [eu, ele] = await Promise.all([papelDe(db, serverId, conta), papelDe(db, serverId, userId)]);
+      if (eu === null || ele === null || eu < 1 || eu <= ele) continue;
+      if (!(await participa(userId, serverId, channelId, "voice")) || alvo.fechada || alvo.chamada !== atual) continue;
+      if ((porChamada.get(chave(serverId, channelId))?.size ?? 0) >= CHAMADA_MAXIMO_PARTICIPANTES) continue;
+      sairDaChamada(alvo);
+      enfileirar(alvo, async () =>
+        enviar(alvo, alvo.chatDaChamada ? { type: "call.moved", serverId, channelId } : { type: "call.left", reason: "removed" }),
+      );
+    }
+  }
+
+  // Expulso do servidor: sai da chamada e da conversa agora, e a lista de servidores dele se atualiza.
+  function expulsar(serverId: string, userId: string): void {
+    servidores([userId]);
+    for (const c of conexoes) {
+      if (c.conta !== userId) continue;
+      const inscricao = c.inscricao;
+      if (c.chamada?.serverId === serverId) {
+        sairDaChamada(c);
+        enfileirar(c, async () => enviar(c, { type: "call.left", reason: "removed" }));
+      }
+      if (inscricao?.serverId === serverId) {
+        desinscrever(c);
+        enfileirar(c, async () => enviar(c, { type: "subscription.ended", ...inscricao }));
+      }
+    }
   }
 
   function sairDaChamada(conexao: Conexao): void {
@@ -748,5 +789,5 @@ export async function registrarTempoReal(
       .catch(() => console.error("Falha ao sincronizar presença."));
   }
 
-  return { mensagem, amizades, direta, presenca, servidores, canais, convites };
+  return { mensagem, amizades, direta, presenca, servidores, canais, convites, expulsar };
 }

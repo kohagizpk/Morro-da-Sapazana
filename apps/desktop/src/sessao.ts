@@ -1,6 +1,6 @@
 import { aceitarConviteDireto, listarConvitesDiretos, gerarConviteDireto, listarAmigos as buscarAmigos } from "./api.ts";
 import type { Presenca } from "@sapazana/shared";
-import { alterarContato, consultarPerfilDe, desfavoritarGif, DIRETA, enviarAnexo, enviarImagem, favoritarGif, listarBloqueados, listarFavoritosGif, listarMembros, pesquisarGifs, removerImagem, type AcaoContato, type AlvoImagem, type Gif } from "./api.ts";
+import { alterarContato, alterarMembro, expulsarMembro, lerModeracao, consultarPerfilDe, desfavoritarGif, DIRETA, enviarAnexo, enviarImagem, favoritarGif, listarBloqueados, listarFavoritosGif, listarMembros, pesquisarGifs, removerImagem, type AcaoContato, type AlvoImagem, type Gif, type MudancaDeMembro } from "./api.ts";
 // Sessão do aplicativo (1.1c.5), só na memória.
 //
 // - O token do login fica num campo privado deste objeto: nunca vai para o
@@ -364,6 +364,8 @@ export class GerenciadorSessao {
   #revisaoConvitesDiretos = 0;
   // Muda a cada aviso invites.changed e a cada reconexão (1.4.8c).
   #revisaoConvites = 0;
+  // Muda a cada "channels.changed" de qualquer servidor: admins, silêncios e cargos podem ter mudado.
+  #revisaoModeracao = 0;
   // Pedidos de convite em andamento (cancelados ao sair) e envios em curso.
   readonly #pedidosConvite = new Set<AbortController>();
   readonly #enviando = new Set<Envio>();
@@ -494,6 +496,8 @@ export class GerenciadorSessao {
               if (this.#servidores.fase !== "vazio") this.carregarServidores();
             },
             sincronizarCanais: (serverId) => {
+              this.#revisaoModeracao++;
+              this.#avisar();
               const atual = this.#canais;
               if (atual.fase !== "vazio" && (serverId === undefined || atual.serverId === serverId)) {
                 this.carregarCanais(atual.serverId);
@@ -623,6 +627,13 @@ export class GerenciadorSessao {
     this.#comToken((token, s) => consultarPerfilDe(token, id, { sinal: s }), sinal);
   readonly listarMembros = (serverId: string, sinal?: AbortSignal) =>
     this.#comToken((token, s) => listarMembros(token, serverId, { sinal: s }), sinal);
+  // Administração do servidor (admin e dono).
+  readonly lerModeracao = (serverId: string, sinal?: AbortSignal) =>
+    this.#comToken((token, s) => lerModeracao(token, serverId, { sinal: s }), sinal);
+  readonly alterarMembro = (serverId: string, userId: string, mudanca: MudancaDeMembro) =>
+    this.#comToken((token, sinal) => alterarMembro(token, serverId, userId, mudanca, { sinal }));
+  readonly expulsarMembro = (serverId: string, userId: string) =>
+    this.#comToken((token, sinal) => expulsarMembro(token, serverId, userId, { sinal }));
   // GIFs e anexos do chat.
   readonly pesquisarGifs = (q: string, sinal?: AbortSignal) => this.#comToken((token, s) => pesquisarGifs(token, q, { sinal: s }), sinal);
   readonly favoritosGif = (sinal?: AbortSignal) => this.#comToken((token, s) => listarFavoritosGif(token, { sinal: s }), sinal);
@@ -910,6 +921,7 @@ export class GerenciadorSessao {
 
   readonly revisaoConvitesDiretos = () => this.#revisaoConvitesDiretos;
   readonly revisaoConvites = () => this.#revisaoConvites;
+  readonly revisaoModeracao = () => this.#revisaoModeracao;
 
   readonly listarConvitesDaDm = (amizade: string, sinal: AbortSignal) =>
     this.#comToken((token, s) => listarConvitesDiretos(token, amizade, { sinal: s }), sinal);

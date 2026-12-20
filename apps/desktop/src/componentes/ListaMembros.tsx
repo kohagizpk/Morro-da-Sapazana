@@ -1,18 +1,20 @@
 // Lista de membros na lateral direita do servidor aberto. Clicar na pessoa abre
 // o cartão de perfil dela. Quem está falando na chamada ganha a borda roxa.
 import { menuDaPessoa, type AbrirPessoa } from "./CartaoPerfil";
+import { Crown, HeadphoneOff, MicOff, ShieldCheck } from "lucide-react";
 import { useEffect, useState } from "react";
-import { urlDaImagem, type PessoaAmizade, type Servidor } from "../api";
+import { urlDaImagem, type Moderacao, type PessoaAmizade, type Servidor } from "../api";
+import { papelNo } from "../moderacao";
 import { inicialDoNome } from "../mensagens";
 import type { GerenciadorSessao } from "../sessao";
 import Foto from "./Foto";
 
 export type AcoesMembrosServidor = Pick<GerenciadorSessao, "listarMembros">;
 
-export default function ListaMembros({ servidor, acoes, idConta, falando, atualizar, aoAbrir }: {
+export default function ListaMembros({ servidor, acoes, falando, atualizar, aoAbrir, moderacao }: {
+  moderacao: Moderacao | null;
   servidor: Servidor;
   acoes: AcoesMembrosServidor;
-  idConta: string;
   falando: ReadonlySet<string>;
   // Muda quando o servidor avisa que algo mudou (entrada de gente, canais).
   atualizar: unknown;
@@ -58,8 +60,14 @@ export default function ListaMembros({ servidor, acoes, idConta, falando, atuali
                 />
                 <span className="membros__nome">
                   {pessoa.displayName}
-                  {pessoa.id === idConta && " (você)"}
                 </span>
+                {papelNo(moderacao, pessoa.id) === 2 && <Crown className="membros__selo" aria-label="Dono do servidor" size={14} />}
+                {papelNo(moderacao, pessoa.id) === 1 && <ShieldCheck className="membros__selo" aria-label="Admin" size={14} />}
+                {moderacao?.deafened.has(pessoa.id) ? (
+                  <HeadphoneOff className="membros__selo" aria-label="Ensurdecido no servidor" size={14} />
+                ) : (
+                  moderacao?.muted.has(pessoa.id) && <MicOff className="membros__selo" aria-label="Silenciado no servidor" size={14} />
+                )}
                 {falando.has(pessoa.id) && <span className="sr-only">falando agora</span>}
               </button>
             </li>

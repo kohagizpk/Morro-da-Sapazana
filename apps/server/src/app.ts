@@ -8,6 +8,7 @@ import Fastify, { type FastifyError, type FastifyInstance } from "fastify";
 import { registrarRotasAmizades } from "./amizades.ts";
 import { registrarRotaCadastro } from "./auth/cadastro.ts";
 import { registrarRotasCanais } from "./canais.ts";
+import { registrarRotasModeracao } from "./moderacao.ts";
 import { registrarRotaConta } from "./auth/conta.ts";
 import { erroDeLimite, type LimiteTentativas } from "./auth/credenciais.ts";
 import { registrarExclusao } from "./auth/exclusao.ts";
@@ -255,6 +256,7 @@ export async function construirApp(opcoes: OpcoesApp): Promise<FastifyInstance> 
     registrarRotasFotos(app, { db: conexao.db });
     registrarRotasServidores(app, { db: conexao.db, aoMudar: avisar.servidores });
     registrarRotasCanais(app, { db: conexao.db, aoMudar: avisar.canais });
+    registrarRotasModeracao(app, { db: conexao.db, aoMudar: avisar.canais, aoExpulsar: avisar.expulsar });
     registrarRotasConvites(app, {
       avisarConviteDireto: (id) => avisar.direta(id, "direct.invites.changed"),
       avisarConvites: avisar.convites,

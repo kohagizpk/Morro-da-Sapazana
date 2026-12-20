@@ -208,7 +208,7 @@ describe("canais: migração e persistência", () => {
     const antes = {
       contas: consultar("SELECT id, username, created_at FROM users ORDER BY id"),
       servidores: consultar("SELECT * FROM servers"),
-      vinculos: consultar("SELECT * FROM server_members ORDER BY user_id"),
+      vinculos: consultar("SELECT server_id, user_id FROM server_members ORDER BY user_id"),
       convites: consultar("SELECT id, server_id, code_hash, created_at, expires_at, revoked_at FROM server_invites"),
     };
 
@@ -219,7 +219,7 @@ describe("canais: migração e persistência", () => {
         {
           contas: consultar("SELECT id, username, created_at FROM users ORDER BY id"),
           servidores: consultar("SELECT * FROM servers"),
-          vinculos: consultar("SELECT * FROM server_members ORDER BY user_id"),
+          vinculos: consultar("SELECT server_id, user_id FROM server_members ORDER BY user_id"),
           convites: consultar("SELECT id, server_id, code_hash, created_at, expires_at, revoked_at FROM server_invites"),
         },
         antes,

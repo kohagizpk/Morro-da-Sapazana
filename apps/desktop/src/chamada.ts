@@ -12,6 +12,7 @@
 // - Sem servidor de retransmissão (TURN): algumas redes não conectam direto.
 //   O par fica "falhou" e a tela avisa.
 import { type DescricaoSessao, type EstadoChamada, type MidiaJuntos, POSICAO_JUNTOS_MAXIMA, SDP_MAXIMO_CARACTERES } from "@sapazana/shared";
+import type { Moderacao } from "./api";
 import type { EventoChamada } from "./tempoReal";
 
 // STUN só descobre o endereço público de quem chama; não passa áudio.
@@ -48,7 +49,8 @@ export interface PortaChamada {
       | { type: "call.chat"; text: string }
       | { type: "call.chat.enable" }
       | { type: "call.together"; media: MidiaJuntos | null; playing: boolean; position: number }
-      | { type: "call.watching"; ids: string[] },
+      | { type: "call.watching"; ids: string[] }
+      | { type: "call.move"; userId: string; channelId: string },
   ): boolean;
   criarConexao(config: RTCConfiguration): Conexao;
   // false: este navegador ou WebView não tem WebRTC (ex.: WebKitGTK do Ubuntu no AppImage).
@@ -174,6 +176,10 @@ export class Chamada {
   #microfone: MediaStream | null = null;
   #mudo = false;
   #surdo = false;
+  // Administração: silêncio e ensurdecimento no servidor inteiro (vêm do servidor).
+  // Quem é afetado não consegue desfazer; os outros deixam de ouvir a voz de quem está silenciado.
+  #moderacao: Moderacao | null = null;
+  #idConta = "";
   #microfoneId: string | null = null;
   #ruido: NivelRuido = "baixa";
   #saidaId: string | null = null;
@@ -219,11 +225,36 @@ export class Chamada {
     return this.#fase;
   }
   get mudo(): boolean {
-    return this.#mudo;
+    return this.#mudo || this.mudoPeloServidor;
   }
   // Ensurdecer: não ouve ninguém e o microfone também fica fechado.
   get surdo(): boolean {
-    return this.#surdo;
+    return this.#surdo || this.surdoPeloServidor;
+  }
+  // Um admin silenciou (ou ensurdeceu) esta pessoa no servidor inteiro.
+  get mudoPeloServidor(): boolean {
+    return this.silenciadoNoServidor(this.#idConta);
+  }
+  get surdoPeloServidor(): boolean {
+    return this.#moderacao?.deafened.has(this.#idConta) ?? false;
+  }
+  // Silenciada (ou ensurdecida) no servidor: o microfone dela fica fechado e ninguém ouve.
+  silenciadoNoServidor(id: string): boolean {
+    return (this.#moderacao?.muted.has(id) || this.#moderacao?.deafened.has(id)) ?? false;
+  }
+  ensurdecidoNoServidor(id: string): boolean {
+    return this.#moderacao?.deafened.has(id) ?? false;
+  }
+  // O estado de administração do servidor da chamada (null: ainda não lido).
+  definirModeracao(moderacao: Moderacao | null, idConta: string): void {
+    this.#moderacao = moderacao;
+    this.#idConta = idConta;
+    this.#abrirOuFecharMicrofone();
+    this.#avisar();
+  }
+  // Admin ou dono: leva a pessoa (numa chamada deste servidor) para outro canal de voz.
+  moverPessoa(userId: string, channelId: string): boolean {
+    return this.#porta.enviar({ type: "call.move", userId, channelId });
   }
   get microfoneId(): string | null {
     return this.#microfoneId;
@@ -386,6 +417,7 @@ export class Chamada {
   }
 
   alternarMudo(): void {
+    if (this.mudoPeloServidor) return;
     // Sair do mudo enquanto está surdo também volta a ouvir.
     if (this.#surdo) this.#surdo = false;
     else this.#mudo = !this.#mudo;
@@ -394,13 +426,14 @@ export class Chamada {
   }
 
   alternarSurdo(): void {
+    if (this.surdoPeloServidor) return;
     this.#surdo = !this.#surdo;
     this.#abrirOuFecharMicrofone();
     this.#avisar();
   }
 
   #abrirOuFecharMicrofone(): void {
-    for (const trilha of this.#microfone?.getAudioTracks() ?? []) trilha.enabled = !this.#mudo && !this.#surdo;
+    for (const trilha of this.#microfone?.getAudioTracks() ?? []) trilha.enabled = !this.mudo && !this.surdo;
   }
 
   // Troca o microfone (null: o padrão do sistema) antes ou durante a chamada,
@@ -662,6 +695,10 @@ export class Chamada {
         if (fase.fase === "entrando" && fase.serverId === evento.serverId && fase.channelId === evento.channelId) {
           this.#sairCom(evento.error === "full" ? "cheia" : "sem-acesso");
         }
+        return;
+      case "call.moved":
+        // Um admin levou esta pessoa para outro canal de voz: entra nele.
+        if (fase.fase !== "fora") void this.entrar(evento.serverId, evento.channelId);
         return;
       case "call.left":
         if (fase.fase !== "fora") this.#sairCom(evento.reason === "elsewhere" ? "outra-janela" : evento.reason === "removed" ? "sem-acesso" : undefined);

@@ -103,7 +103,7 @@ interface Ambiente {
   cliente(origem?: string | null, extras?: Record<string, unknown>, caminho?: string): Cliente;
   conta(username: string): Promise<{ id: string; token: string }>;
   pedir(
-    metodo: "GET" | "POST",
+    metodo: "GET" | "POST" | "PATCH" | "DELETE",
     url: string,
     token: string,
     payload?: unknown,
@@ -149,7 +149,7 @@ async function comServidor(tempoReal: Partial<OpcoesTempoReal>, teste: (a: Ambie
           payload: payload as never,
           headers: { authorization: `Bearer ${token}` },
         });
-        return { status: r.statusCode, corpo: r.json() };
+        return { status: r.statusCode, corpo: r.body === "" ? {} : r.json() };
       },
     };
     await teste(ambiente);
@@ -896,6 +896,65 @@ describe("2.1 · chamadas de voz", () => {
       assert.deepEqual([devolvido.media, devolvido.owner], [video, ana.id]);
       A.enviar({ type: "call.together", media: null, playing: false, position: 0 });
       assert.equal((await ate(B, "call.together")).media, null);
+    });
+  });
+
+  it("admin: declara admins, silencia, ensurdece, expulsa e move de chamada só quem está abaixo", async () => {
+    await comServidor({}, async (a) => {
+      const { ana, bia, caio, S, vozGeral: geral, vozOutro: outro } = await comunidade(a);
+      const convite = (await a.pedir("POST", `/servers/${S}/invites`, ana.token, {})).corpo as { invite: { code: string } };
+      assert.equal((await a.pedir("POST", "/invites/accept", caio.token, { code: convite.invite.code })).status, 200);
+      const membro = (quem: { id: string }) => `/servers/${S}/members/${quem.id}`;
+      const estado = async () => (await a.pedir("GET", `/servers/${S}/moderation`, bia.token)).corpo;
+
+      // Membro comum não administra nada.
+      assert.equal((await a.pedir("PATCH", membro(caio), bia.token, { muted: true })).status, 403);
+      assert.equal((await a.pedir("DELETE", membro(caio), bia.token)).status, 403);
+      // O dono declara a Bia admin; ela declara o Caio; só o dono tira o cargo.
+      assert.equal((await a.pedir("PATCH", membro(bia), ana.token, { admin: true })).status, 204);
+      assert.equal((await a.pedir("PATCH", membro(caio), bia.token, { admin: true })).status, 204);
+      assert.deepEqual(await estado(), { owner: ana.id, admins: [bia.id, caio.id].sort(), muted: [], deafened: [] });
+      assert.equal((await a.pedir("PATCH", membro(caio), bia.token, { admin: false })).status, 403);
+      assert.equal((await a.pedir("PATCH", membro(caio), ana.token, { admin: false })).status, 204);
+      // Ninguém mexe no dono, em si mesmo nem em outro admin (fora o dono).
+      assert.equal((await a.pedir("PATCH", membro(ana), bia.token, { muted: true })).status, 403);
+      assert.equal((await a.pedir("DELETE", membro(ana), bia.token)).status, 403);
+      assert.equal((await a.pedir("PATCH", membro(bia), bia.token, { muted: true })).status, 403);
+      assert.equal((await a.pedir("PATCH", membro(bia), ana.token, { admin: "sim" })).status, 400);
+      assert.equal((await a.pedir("PATCH", membro(bia), ana.token, { nome: true })).status, 400);
+      // Silenciar e ensurdecer no servidor inteiro; o dono desfaz.
+      assert.equal((await a.pedir("PATCH", membro(caio), bia.token, { muted: true, deafened: true })).status, 204);
+      assert.deepEqual([(await estado() as { muted: string[]; deafened: string[] }).muted, (await estado() as { deafened: string[] }).deafened], [[caio.id], [caio.id]]);
+      assert.equal((await a.pedir("PATCH", membro(caio), ana.token, { muted: false, deafened: false })).status, 204);
+      assert.deepEqual((await estado() as { muted: string[] }).muted, []);
+
+      // Mover: Bia (admin) leva o Caio da chamada "geral" para "outro"; o Caio não leva a Bia.
+      const [A, B, C] = [a.cliente(), a.cliente(), a.cliente()];
+      await A.autenticar(ana.token);
+      await B.autenticar(bia.token);
+      await C.autenticar(caio.token);
+      C.enviar({ type: "call.chat.enable" });
+      C.enviar({ type: "call.join", serverId: S, channelId: geral });
+      await ate(C, "call.joined");
+      B.enviar({ type: "call.join", serverId: S, channelId: geral });
+      await ate(B, "call.joined");
+      C.enviar({ type: "call.move", userId: bia.id, channelId: outro });
+      B.enviar({ type: "call.move", userId: caio.id, channelId: outro });
+      assert.deepEqual(await ate(C, "call.moved"), { type: "call.moved", serverId: S, channelId: outro });
+      // A Bia continua onde estava; quem quer vir entra por conta própria.
+      let sobrou: unknown;
+      for (let i = 0; i < 5 && JSON.stringify(sobrou) !== JSON.stringify([bia.id]); i += 1) {
+        sobrou = ((await ate(B, "calls.state")).calls as { participants: string[] }[])[0]?.participants;
+      }
+      assert.deepEqual(sobrou, [bia.id]);
+
+      // Expulsar: sai do servidor e da chamada na hora.
+      C.enviar({ type: "call.join", serverId: S, channelId: outro });
+      await ate(C, "call.joined");
+      assert.equal((await a.pedir("DELETE", membro(caio), bia.token)).status, 204);
+      assert.equal((await ate(C, "call.left")).reason, "removed");
+      assert.equal((await a.pedir("GET", `/servers/${S}/moderation`, caio.token)).status, 404);
+      assert.equal((await a.pedir("DELETE", membro(caio), bia.token)).status, 404);
     });
   });
 

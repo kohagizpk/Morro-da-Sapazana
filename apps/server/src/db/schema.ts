@@ -97,6 +97,11 @@ export const serverMembers = sqliteTable(
     userId: text("user_id")
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
+    // Administração: admin (declarado pelo dono ou por outro admin), silenciado e
+    // ensurdecido no servidor inteiro. O dono é servers.owner_id.
+    admin: integer("admin", { mode: "boolean" }).notNull().default(false),
+    muted: integer("muted", { mode: "boolean" }).notNull().default(false),
+    deafened: integer("deafened", { mode: "boolean" }).notNull().default(false),
   },
   (tabela) => [
     primaryKey({ columns: [tabela.serverId, tabela.userId] }),

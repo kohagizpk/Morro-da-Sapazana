@@ -5,7 +5,7 @@
 // embaixo) ou para a tela cheia; a Live de outra pessoa tem volume próprio.
 // Clicar na bolha abre o cartão da pessoa; o botão direito, o menu dela (com Volume).
 import { type MouseEvent, type ReactNode, useEffect, useRef, useState } from "react";
-import { Expand, Eye, Maximize2, MicOff, Minimize2, MonitorPlay, Volume2, VolumeX, X } from "lucide-react";
+import { Expand, Eye, HeadphoneOff, Maximize2, MicOff, Minimize2, MonitorPlay, Volume2, VolumeX, X } from "lucide-react";
 import { type PessoaAmizade, urlDaImagem } from "../api";
 import type { Chamada } from "../chamada";
 import { nomeDoLink } from "../juntos";
@@ -75,12 +75,13 @@ function Espectadores({ nomes }: { nomes: string[] }) {
   );
 }
 
-function QuadroDaChamada({ quadro, chamada, emFoco, falando, mudo, conteudo, acoes, espectadores, aoMenu, aoAbrir }: {
+function QuadroDaChamada({ quadro, chamada, emFoco, falando, mudo, surdo, conteudo, acoes, espectadores, aoMenu, aoAbrir }: {
   quadro: Quadro;
   chamada: Chamada;
   emFoco: boolean;
   falando: boolean;
   mudo: boolean;
+  surdo: boolean;
   // No lugar do vídeo ou da bolha (o Juntos e a Live sem assistir).
   conteudo?: ReactNode;
   acoes?: ReactNode;
@@ -124,7 +125,7 @@ function QuadroDaChamada({ quadro, chamada, emFoco, falando, mudo, conteudo, aco
           <Bolha id={id} legenda={legenda} />
         ))}
       <figcaption>
-        {mudo && <MicOff aria-label="no mudo" size={14} />}
+        {mudo && (surdo ? <HeadphoneOff aria-label="ensurdecido" size={14} /> : <MicOff aria-label="no mudo" size={14} />)}
         {legenda}
       </figcaption>
       {espectadores && <Espectadores nomes={espectadores} />}
@@ -192,7 +193,7 @@ export default function TelaDaChamada({ chamada, nomes, membros, idConta, faland
 }) {
   const [volumeJuntos, setVolumeJuntos] = useState(80);
   const [menuVolume, setMenuVolume] = useState<{ id: string; x: number; y: number } | null>(null);
-  const nome = (id: string) => (id === idConta ? `${nomes?.get(id) ?? "Você"} (você)` : (nomes?.get(id) ?? "Alguém"));
+  const nome = (id: string) => nomes?.get(id) ?? (id === idConta ? "Você" : "Alguém");
   const lives: Quadro[] = [];
   const pessoas: Quadro[] = [];
   const outras = [...chamada.pessoas()];
@@ -218,8 +219,9 @@ export default function TelaDaChamada({ chamada, nomes, membros, idConta, faland
     evento.preventDefault();
     const pessoa = membros?.get(id);
     const posicao = { x: evento.clientX, y: evento.clientY };
-    const volume = id === idConta ? [] : [{ rotulo: "Volume", icone: <Volume2 aria-hidden="true" focusable="false" size={16} />, agir: () => setMenuVolume({ id, ...posicao }) }];
-    if (pessoa && aoAbrirPessoa) aoAbrirPessoa(pessoa, evento.currentTarget, { ...posicao, extras: volume });
+    const volume = id === idConta ? [] : [{ rotulo: "Volume", icone: <Volume2 aria-hidden="true" focusable="false" size={16} />, agir: () => {}, volume: { valor: chamada.volumeDe(id), aoMudar: (v: number) => chamada.definirVolume(id, v) } }];
+    const servidorId = chamada.fase.fase !== "fora" ? chamada.fase.serverId : undefined;
+    if (pessoa && aoAbrirPessoa) aoAbrirPessoa(pessoa, evento.currentTarget, { ...posicao, extras: volume, servidorId });
     else if (id !== idConta) setMenuVolume({ id, ...posicao });
   };
   const assistindo = (id: string) => [...chamada.espectadoresDe(id).map(nome), ...(id !== idConta && chamada.assistindoLive(id) ? [nome(idConta)] : [])];
@@ -239,7 +241,10 @@ export default function TelaDaChamada({ chamada, nomes, membros, idConta, faland
             chamada,
             emFoco: quadro.chave === foco,
             falando: falando.has(quadro.id),
-            mudo: quadro.tipo === "pessoa" && quadro.local && (chamada.mudo || chamada.surdo),
+            mudo:
+              quadro.tipo === "pessoa" &&
+              (quadro.local ? chamada.mudo || chamada.surdo : chamada.silenciadoNoServidor(quadro.id)),
+            surdo: quadro.tipo === "pessoa" && (quadro.local ? chamada.surdo : chamada.ensurdecidoNoServidor(quadro.id)),
           };
           if (quadro.tipo === "juntos")
             return (

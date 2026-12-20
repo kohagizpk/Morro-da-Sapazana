@@ -246,6 +246,10 @@ describe("tempo real: eventos do servidor", () => {
     const assistindo = { type: "call.watching", from: SERV_A, ids: [CANAL_1] };
     assert.deepEqual(lerEventoWs(JSON.stringify(assistindo)), assistindo);
     assert.equal(lerEventoWs(JSON.stringify({ ...assistindo, ids: ["x"] })), null);
+    const movida = { type: "call.moved", serverId: SERV_A, channelId: CANAL_1 };
+    assert.deepEqual(lerEventoWs(JSON.stringify(movida)), movida);
+    assert.equal(lerEventoWs(JSON.stringify({ ...movida, channelId: "x" })), null);
+    assert.equal(lerEventoWs(JSON.stringify({ ...movida, extra: 1 })), null);
     const recusados: unknown[] = [
       new Uint8Array([1]),
       "não é json",

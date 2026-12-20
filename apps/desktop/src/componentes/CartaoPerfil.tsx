@@ -19,6 +19,8 @@ export interface MenuDaPessoa {
   x: number;
   y: number;
   extras?: ItemMenu[];
+  // Servidor de onde a pessoa foi aberta (a chamada pode ser de outro que o aberto na tela).
+  servidorId?: string;
 }
 
 // Clique: abre o cartão. Botão direito (com menu): abre o menu da pessoa.

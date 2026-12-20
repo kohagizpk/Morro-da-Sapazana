@@ -51,7 +51,7 @@ test("exclusão de dono passa a comunidade ao membro mais antigo e apaga as que 
   await criarServidor(app, dona, { name: "Só meu" });
   // outra entra antes de terceira: é a herdeira.
   for (const nome of ["outra", "terceira"]) {
-    banco.prepare("INSERT INTO server_members SELECT ?, id FROM users WHERE username = ?").run(servidor, nome);
+    banco.prepare("INSERT INTO server_members (server_id, user_id) SELECT ?, id FROM users WHERE username = ?").run(servidor, nome);
   }
   const dono = () => (banco.prepare("SELECT u.username FROM servers s JOIN users u ON u.id = s.owner_id WHERE s.id = ?").get(servidor) as { username: string } | undefined)?.username;
 
@@ -75,7 +75,7 @@ test("falha na exclusão desfaz remoção e herança de comunidade", async t => 
   const { app, banco, apagar, dona, servidor } = await preparar(t);
   t.mock.method(console, "error", () => {});
   await criarServidor(app, dona, { name: "Só meu" });
-  banco.prepare("INSERT INTO server_members SELECT ?, id FROM users WHERE username = 'outra'").run(servidor);
+  banco.prepare("INSERT INTO server_members (server_id, user_id) SELECT ?, id FROM users WHERE username = 'outra'").run(servidor);
   banco.exec("CREATE TRIGGER falha BEFORE DELETE ON users BEGIN SELECT RAISE(ABORT,'teste'); END");
   assert.equal((await apagar(dona)).statusCode, 500);
   assert.equal(banco.prepare("SELECT id FROM servers").all().length, 2);
@@ -111,7 +111,7 @@ test("limites de volume impedem novos registros e mantêm as permissões", async
   const convite = await app.inject({ method: "POST", url: `/servers/${servidor}/invites`, headers: { authorization: dona } });
   banco.exec(`WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<499)
     INSERT INTO users SELECT 'u'||i, 'u'||i, 'teste', '2026', 'teste', '' FROM n`);
-  banco.prepare("INSERT INTO server_members SELECT ?,id FROM users WHERE username LIKE 'u%'").run(servidor);
+  banco.prepare("INSERT INTO server_members (server_id, user_id) SELECT ?,id FROM users WHERE username LIKE 'u%'").run(servidor);
   const aceitar = (authorization: string) => app.inject({ method: "POST", url: "/invites/accept",
     headers: { authorization }, payload: { code: convite.json().invite.code } });
   assert.equal((await aceitar(outra)).statusCode, 404);

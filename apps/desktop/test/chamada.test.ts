@@ -463,6 +463,37 @@ describe("2.1 · motor da chamada", () => {
     assert.equal(chamada.juntosEhMeu, true, "a mesma mídia que coloquei continua minha");
   });
 
+  it("administração: silêncio e ensurdecimento do servidor são forçados; o admin move a pessoa", async () => {
+    const { chamada, enviados } = montar();
+    await chamada.entrar(S, C);
+    chamada.receber({ type: "call.joined", serverId: S, channelId: C, participants: [ANA] });
+    await tick();
+    const base = { owner: ANA, admins: new Set([ANA]), deafened: new Set<string>() };
+    // Um admin silencia a minha conta: o microfone fecha e o botão não desfaz.
+    chamada.definirModeracao({ ...base, muted: new Set([BIA]) }, BIA);
+    assert.deepEqual([chamada.mudo, chamada.mudoPeloServidor, chamada.surdo], [true, true, false]);
+    assert.equal(chamada.microfoneLocal?.getAudioTracks().every((t) => !t.enabled), true);
+    chamada.alternarMudo();
+    assert.equal(chamada.mudo, true, "ela não tira o silêncio do servidor");
+    // Ensurdecida: também não ouve nem fala; os outros deixam de ouvi-la.
+    chamada.definirModeracao({ ...base, muted: new Set(), deafened: new Set([BIA, ANA]) }, BIA);
+    assert.deepEqual([chamada.mudo, chamada.surdo, chamada.silenciadoNoServidor(ANA), chamada.ensurdecidoNoServidor(ANA)], [true, true, true, true]);
+    chamada.alternarSurdo();
+    assert.equal(chamada.surdo, true);
+    // O admin tira tudo: volta ao que ela mesma escolheu.
+    chamada.definirModeracao({ ...base, muted: new Set(), deafened: new Set() }, BIA);
+    assert.deepEqual([chamada.mudo, chamada.surdo], [false, false]);
+    assert.equal(chamada.microfoneLocal?.getAudioTracks().every((t) => t.enabled), true);
+
+    // Mover: o comando vai ao servidor; "call.moved" leva esta janela ao outro canal.
+    assert.equal(chamada.moverPessoa(ANA, C), true);
+    assert.deepEqual(enviados.at(-1), { type: "call.move", userId: ANA, channelId: C });
+    const outro = "4b8c1f7e-1111-4222-8333-944455556666";
+    chamada.receber({ type: "call.moved", serverId: S, channelId: outro });
+    await tick();
+    assert.deepEqual(enviados.at(-1), { type: "call.join", serverId: S, channelId: outro });
+  });
+
   it("2.5b · som de um aplicativo entra na Live com a tela pedida sem som, e sai junto", async () => {
     const { chamada, telas } = montar();
     await chamada.entrar(S, C);

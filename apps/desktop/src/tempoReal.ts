@@ -109,7 +109,7 @@ const EVENTO_MAXIMO_BYTES = 96 * 1024;
 // 2.1: eventos que vão para o motor da chamada.
 export type EventoChamada = Extract<
   EventoWs,
-  { type: "calls.state" | "call.joined" | "call.error" | "call.left" | "call.signal" | "call.chat" | "call.together" | "call.watching" }
+  { type: "calls.state" | "call.joined" | "call.error" | "call.left" | "call.signal" | "call.chat" | "call.together" | "call.watching" | "call.moved" }
 >;
 const ids = (valor: unknown): valor is string[] => Array.isArray(valor) && valor.every(uuid);
 
@@ -186,6 +186,10 @@ export function lerEventoWs(dados: unknown): EventoWs | null {
     case "call.error":
       return exatas(o, ["type", "serverId", "channelId", "error"]) && alvo && (o.error === "not-found" || o.error === "full")
         ? { type: o.type, serverId: o.serverId as string, channelId: o.channelId as string, error: o.error }
+        : null;
+    case "call.moved":
+      return exatas(o, ["type", "serverId", "channelId"]) && alvo
+        ? { type: o.type, serverId: o.serverId as string, channelId: o.channelId as string }
         : null;
     case "call.left":
       return exatas(o, ["type", "reason"]) && (o.reason === "requested" || o.reason === "elsewhere" || o.reason === "removed")
@@ -280,7 +284,7 @@ export class ClienteTempoReal {
   enviarChamada(
     comando: Extract<
       ComandoWs,
-      { type: "calls.get" | "call.join" | "call.leave" | "call.signal" | "call.chat" | "call.chat.enable" | "call.together" | "call.watching" }
+      { type: "calls.get" | "call.join" | "call.leave" | "call.signal" | "call.chat" | "call.chat.enable" | "call.together" | "call.watching" | "call.move" }
     >,
   ): boolean {
     const agora = this.#porta.relogio.agora();
@@ -436,6 +440,7 @@ export class ClienteTempoReal {
       case "call.chat":
       case "call.together":
       case "call.watching":
+      case "call.moved":
         this.#porta.chamada?.(evento);
         return;
       case "call.message":

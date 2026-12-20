@@ -492,7 +492,9 @@ export type ComandoWs =
   // De quem esta janela assiste a Live agora (ids das contas). Mandar uma vez
   // (mesmo vazio) logo depois do "call.joined" diz que a janela entende
   // "call.watching" e o "owner" do "call.together"; versões antigas não mandam e não recebem.
-  | { type: "call.watching"; ids: string[] };
+  | { type: "call.watching"; ids: string[] }
+  // Admin ou dono: leva "userId" (que está numa chamada do servidor) para outro canal de voz.
+  | { type: "call.move"; userId: string; channelId: string };
 
 export type EventoWs =
   // Apenas invalida as listas privadas. Dados vêm dos GET autenticados.
@@ -539,7 +541,10 @@ export type EventoWs =
   // mídia (só ela troca ou encerra para todos); só para quem mandou "call.watching".
   | { type: "call.together"; from: string; media: MidiaJuntos | null; playing: boolean; position: number; owner?: string }
   // De quem "from" assiste a Live agora. Só para quem mandou "call.watching".
-  | { type: "call.watching"; from: string; ids: string[] };
+  | { type: "call.watching"; from: string; ids: string[] }
+  // Um admin levou esta pessoa para outro canal de voz: a janela entra nele.
+  // Só para quem mandou "call.chat.enable"; as outras recebem "call.left" (removed).
+  | { type: "call.moved"; serverId: string; channelId: string };
 
 // Códigos de fechamento. 1xxx são do protocolo; 4xxx são deste app.
 export const WS_FECHAMENTO = {
@@ -620,6 +625,10 @@ export function lerComandoWs(texto: string): ComandoWs | null {
         : null;
     case "call.watching":
       return SO_CHAVES(objeto, ["type", "ids"]) && idsAssistidos(objeto.ids) ? { type: "call.watching", ids: objeto.ids } : null;
+    case "call.move":
+      return SO_CHAVES(objeto, ["type", "userId", "channelId"]) && ehUuid(objeto.userId) && ehUuid(objeto.channelId)
+        ? { type: "call.move", userId: objeto.userId, channelId: objeto.channelId }
+        : null;
     case "call.chat.enable":
       return SO_CHAVES(objeto, ["type"]) ? { type: "call.chat.enable" } : null;
     case "notices.enable":

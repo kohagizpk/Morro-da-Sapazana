@@ -20,13 +20,18 @@ import {
   Volume2,
 } from "lucide-react";
 import { AjustesDeAudio, aplicarSaida, MenuDaLive } from "./ControlesDaChamada";
-import { urlDaImagem, type Canal, type PessoaAmizade, type Servidor } from "../api";
+import { urlDaImagem, type Canal, type Moderacao, type PessoaAmizade, type Servidor } from "../api";
+import { podeAgirSobre } from "../moderacao";
 import type { Chamada } from "../chamada";
 import { inicialDoNome, MENSAGENS_DA_CHAMADA } from "../mensagens";
+import { tocarSom } from "../sons";
 import type { GerenciadorSessao } from "../sessao";
 import Contagem from "./Contagem";
 import Foto from "./Foto";
 import { BotaoJuntos } from "./Juntos";
+
+// Tipo do dado arrastado ao mover alguém de chamada.
+const TIPO_ARRASTE = "application/x-sapazana-pessoa";
 
 export type AcoesMembros = Pick<GerenciadorSessao, "listarMembros">;
 
@@ -99,15 +104,20 @@ export function MenuDeVolume({ nome, volume, posicao, aoMudar, aoFechar }: {
   );
 }
 
-function Participante({ id, idConta, membros, chamada, falando, aoAbrir }: {
+function Participante({ id, idConta, membros, chamada, falando, aoAbrir, moderacao }: {
   id: string;
   idConta: string;
   membros: Map<string, PessoaAmizade> | null;
   chamada: Chamada;
   falando: boolean;
   aoAbrir?: AbrirPessoa;
+  moderacao: Moderacao | null;
 }) {
   const voce = id === idConta;
+  // Admin e dono arrastam quem está abaixo para outro canal de voz.
+  const arrastavel = podeAgirSobre(moderacao, idConta, id);
+  const surdoNoServidor = moderacao?.deafened.has(id) ?? false;
+  const mudoNoServidor = surdoNoServidor || (moderacao?.muted.has(id) ?? false);
   const pessoa = membros?.get(id);
   const nome = pessoa?.displayName ?? "Alguém";
   const estado = voce ? undefined : chamada.pessoas().get(id)?.estado;
@@ -116,6 +126,15 @@ function Participante({ id, idConta, membros, chamada, falando, aoAbrir }: {
   return (
     <li
       className="chamada__pessoa"
+      draggable={arrastavel || undefined}
+      onDragStart={
+        arrastavel
+          ? (evento) => {
+              evento.dataTransfer.setData(TIPO_ARRASTE, id);
+              evento.dataTransfer.effectAllowed = "move";
+            }
+          : undefined
+      }
       onContextMenu={
         voce
           ? undefined
@@ -125,7 +144,7 @@ function Participante({ id, idConta, membros, chamada, falando, aoAbrir }: {
               // Com o menu da pessoa (perfil, amizade), o volume vira um item dele.
               const botao = evento.currentTarget.querySelector("button");
               if (pessoa && aoAbrir && botao)
-                aoAbrir(pessoa, botao, { ...posicao, extras: [{ rotulo: "Volume", icone: <Volume2 aria-hidden="true" focusable="false" size={16} />, agir: () => setMenu(posicao) }] });
+                aoAbrir(pessoa, botao, { ...posicao, extras: [{ rotulo: "Volume", icone: <Volume2 aria-hidden="true" focusable="false" size={16} />, agir: () => {}, volume: { valor: volume, aoMudar: (v) => chamada.definirVolume(id, v) } }] });
               else setMenu(posicao);
             }
       }
@@ -148,15 +167,20 @@ function Participante({ id, idConta, membros, chamada, falando, aoAbrir }: {
         />
         <span className="chamada__nome">
           {nome}
-          {voce && " (você)"}
         </span>
         {falando && <span className="sr-only">falando agora</span>}
       </button>
       {(voce ? chamada.liveLocal : chamada.pessoas().get(id)?.live) && <span className="chamada__selo-live">AO VIVO</span>}
-      {voce && chamada.mudo && (
-        <span className="chamada__estado">
-          <MicOff aria-hidden="true" focusable="false" size={14} />
-          <span className="sr-only">no mudo</span>
+      {voce && (chamada.mudo || chamada.surdo) && (
+        <span className="chamada__estado" title={chamada.mudoPeloServidor || chamada.surdoPeloServidor ? "Um admin fez isso no servidor inteiro" : undefined}>
+          {chamada.surdo ? <HeadphoneOff aria-hidden="true" focusable="false" size={14} /> : <MicOff aria-hidden="true" focusable="false" size={14} />}
+          <span className="sr-only">{chamada.surdo ? "ensurdecido" : "no mudo"}</span>
+        </span>
+      )}
+      {!voce && mudoNoServidor && (
+        <span className="chamada__estado" title="Silenciado no servidor inteiro por um admin">
+          {surdoNoServidor ? <HeadphoneOff aria-hidden="true" focusable="false" size={14} /> : <MicOff aria-hidden="true" focusable="false" size={14} />}
+          <span className="sr-only">{surdoNoServidor ? "ensurdecido no servidor" : "silenciado no servidor"}</span>
         </span>
       )}
       {volume < 1 && !voce && (
@@ -189,7 +213,9 @@ export default function PainelChamada({
   falando,
   aoAbrirPessoa,
   aoAbrirChamada,
+  moderacao,
 }: {
+  moderacao: Moderacao | null;
   // Clicar no canal de voz (entrando ou já dentro) abre a tela da chamada.
   aoAbrirChamada: () => void;
   falando: ReadonlySet<string>;
@@ -210,6 +236,8 @@ export default function PainelChamada({
   const ativas = chamada.chamadasDo(servidor.id);
   const membros = useMembros(servidor.id, acoes, ativas.flatMap((c) => c.participants));
   const aqui = fase.fase !== "fora" && fase.serverId === servidor.id ? fase.channelId : null;
+  // Canal de voz sobre o qual alguém está sendo arrastado (admin movendo uma pessoa).
+  const [soltarEm, setSoltarEm] = useState<string | null>(null);
 
   return (
     <section aria-labelledby="titulo-canais-voz">
@@ -246,7 +274,26 @@ export default function PainelChamada({
             const participantes = ativas.find((c) => c.channelId === canal.id)?.participants ?? [];
             const estouAqui = aqui === canal.id;
             return (
-              <li key={canal.id} className="chamada__canal">
+              <li
+                key={canal.id}
+                className={soltarEm === canal.id ? "chamada__canal chamada__canal--soltar" : "chamada__canal"}
+                onDragOver={(evento) => {
+                  if (!evento.dataTransfer.types.includes(TIPO_ARRASTE)) return;
+                  evento.preventDefault();
+                  evento.dataTransfer.dropEffect = "move";
+                  if (soltarEm !== canal.id) setSoltarEm(canal.id);
+                }}
+                onDragLeave={(evento) => {
+                  if (!evento.currentTarget.contains(evento.relatedTarget as Node | null)) setSoltarEm((atual) => (atual === canal.id ? null : atual));
+                }}
+                onDrop={(evento) => {
+                  const quem = evento.dataTransfer.getData(TIPO_ARRASTE);
+                  setSoltarEm(null);
+                  if (quem === "" || participantes.includes(quem)) return;
+                  evento.preventDefault();
+                  chamada.moverPessoa(quem, canal.id);
+                }}
+              >
                 {/* Como no Discord: clicar no canal de voz já entra na chamada. */}
                 <button
                   type="button"
@@ -279,7 +326,7 @@ export default function PainelChamada({
                 {participantes.length > 0 && (
                   <ul className="chamada__pessoas" aria-label={`Pessoas na chamada de ${canal.name}`}>
                     {participantes.map((id) => (
-                      <Participante key={id} id={id} idConta={idConta} membros={membros} chamada={chamada} falando={falando.has(id)} aoAbrir={aoAbrirPessoa} />
+                      <Participante key={id} id={id} idConta={idConta} membros={membros} chamada={chamada} falando={falando.has(id)} aoAbrir={aoAbrirPessoa} moderacao={moderacao} />
                     ))}
                   </ul>
                 )}
@@ -324,7 +371,12 @@ export function BotoesDaChamada({
   const camera = chamada.cameraLocal ? "Desligar câmera" : "Câmera";
   return (
     <div className="chamada__botoes">
-      <button type="button" className="botao-conta" aria-pressed={mudo} title={mudo ? "Ativar microfone" : "Silenciar"} onClick={() => chamada.alternarMudo()}>
+      <button type="button" className="botao-conta" aria-pressed={mudo} title={mudo ? "Ativar microfone" : "Silenciar"} onClick={() => {
+        // Sair do mudo estando ensurdecido também volta a ouvir.
+        const eraSurdo = chamada.surdo;
+        chamada.alternarMudo();
+        tocarSom(eraSurdo ? "desensurdeceu" : chamada.mudo ? "mutou" : "desmutou");
+      }}>
         {mudo ? <MicOff aria-hidden="true" focusable="false" size={16} /> : <Mic aria-hidden="true" focusable="false" size={16} />}
         {mudo ? "Ativar microfone" : "Silenciar"}
       </button>
@@ -333,7 +385,10 @@ export function BotoesDaChamada({
         className="botao-conta"
         aria-pressed={chamada.surdo}
         title={chamada.surdo ? "Voltar a ouvir" : "Ensurdecer"}
-        onClick={() => chamada.alternarSurdo()}
+        onClick={() => {
+          chamada.alternarSurdo();
+          tocarSom(chamada.surdo ? "ensurdeceu" : "desensurdeceu");
+        }}
       >
         {chamada.surdo ? (
           <HeadphoneOff aria-hidden="true" focusable="false" size={16} />
@@ -449,7 +504,7 @@ export function SomDaChamada({ chamada }: { chamada: Chamada }) {
     <>
       {[...chamada.pessoas()].map(([id, pessoa]) =>
         pessoa.audio === null ? null : (
-          <SomDaPessoa key={id} audio={pessoa.audio} saida={chamada.saidaId} surdo={chamada.surdo} volume={chamada.volumeDe(id)} />
+          <SomDaPessoa key={id} audio={pessoa.audio} saida={chamada.saidaId} surdo={chamada.surdo || chamada.silenciadoNoServidor(id)} volume={chamada.volumeDe(id)} />
         ),
       )}
     </>

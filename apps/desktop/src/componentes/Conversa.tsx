@@ -13,7 +13,7 @@ import {
   type MouseEvent,
   type ReactNode,
 } from "react";
-import { ArrowDown, CircleAlert, LoaderCircle, Paperclip, RotateCw, Send, Trash2, Unplug } from "lucide-react";
+import { ArrowDown, CircleAlert, LoaderCircle, Paperclip, RotateCw, Send, Trash2, Unplug, X } from "lucide-react";
 import {
   ANEXO_MAXIMO_BYTES,
   MENSAGEM_MAXIMO,
@@ -26,6 +26,7 @@ import {
 import { DIRETA, urlDaImagem, urlDoAnexo, type Canal, type Mensagem } from "../api";
 import PainelGif, { type AcoesMidia } from "./PainelGif";
 import Foto from "./Foto";
+import VisualizadorImagem from "./VisualizadorImagem";
 import type {
   Conversa as EstadoAberto,
   EstadoConversa,
@@ -120,6 +121,10 @@ export default function Conversa({
   const [enviando, setEnviando] = useState(false);
   const [painelGif, setPainelGif] = useState(false);
   const [anexando, setAnexando] = useState(false);
+  // Anexo já enviado ao servidor, esperando o texto e o botão Enviar.
+  const [anexo, setAnexo] = useState<{ id: string; nome: string; previa: string | null } | null>(null);
+  const previaDoAnexo = anexo?.previa ?? null;
+  useEffect(() => () => (previaDoAnexo !== null ? URL.revokeObjectURL(previaDoAnexo) : undefined), [previaDoAnexo]);
   const seletorArquivo = useRef<HTMLInputElement>(null);
   // Guarda síncrona contra clique duplo e Enter repetido.
   const ocupado = useRef(false);
@@ -214,7 +219,7 @@ export default function Conversa({
     acoes.carregarAnteriores();
   }
 
-  async function chamar(envio: () => Promise<ResultadoEnviarMensagem>, texto: string | null) {
+  async function chamar(envio: () => Promise<ResultadoEnviarMensagem>, texto: string | null, anexoId?: string) {
     if (ocupado.current) return;
     ocupado.current = true;
     setEnviando(texto !== null);
@@ -228,6 +233,9 @@ export default function Conversa({
     if (texto !== null && (resultado.tipo === "enviada" || resultado.tipo === "incerto")) {
       setRascunho((atual) => (atual === texto ? "" : atual));
     }
+    if (anexoId !== undefined && (resultado.tipo === "enviada" || resultado.tipo === "incerto")) {
+      setAnexo((atual) => (atual?.id === anexoId ? null : atual));
+    }
     // A confirmada e a releitura chegam depois: a rolagem acompanha até o fim.
     ancora.current = { tipo: "fim" };
     if (resultado.tipo === "enviada") setAnuncio("Mensagem enviada.");
@@ -237,6 +245,10 @@ export default function Conversa({
   function enviar(evento: FormEvent<HTMLFormElement>) {
     evento.preventDefault();
     if (ocupado.current) return;
+    if (anexo !== null) {
+      enviarComMidia({ kind: "file", id: anexo.id }, anexo.id);
+      return;
+    }
     const texto = rascunho;
     const problema = problemaNoTextoDaMensagem(texto);
     if (problema !== null) {
@@ -248,14 +260,14 @@ export default function Conversa({
   }
 
   // O texto digitado vai junto como legenda (vazio também vale com mídia).
-  function enviarComMidia(nova: NovaMidia): boolean {
+  function enviarComMidia(nova: NovaMidia, anexoId?: string): boolean {
     const texto = rascunho.trim() === "" ? "" : rascunho;
     const problema = texto === "" ? null : problemaNoTextoDaMensagem(texto);
     if (problema !== null) {
       setErro(textoDoProblema(problema));
       return false;
     }
-    void chamar(() => acoes.enviar(texto, nova), rascunho);
+    void chamar(() => acoes.enviar(texto, nova), rascunho, anexoId);
     return true;
   }
 
@@ -270,8 +282,11 @@ export default function Conversa({
     setAnexando(true);
     const r = await midia.enviarAnexo(arquivo);
     setAnexando(false);
-    if (r?.ok) enviarComMidia({ kind: "file", id: r.anexo.id });
-    else if (r !== null) {
+    // Fica esperando: a pessoa pode escrever um texto e só então enviar.
+    if (r?.ok) {
+      setAnexo({ id: r.anexo.id, nome: arquivo.name, previa: arquivo.type.startsWith("image/") && arquivo.type !== "image/heic" ? URL.createObjectURL(arquivo) : null });
+      campo.current?.focus();
+    } else if (r !== null) {
       const tipo = r.falha.tipo;
       setErro(
         tipo === "formato-recusado"
@@ -395,6 +410,15 @@ export default function Conversa({
           Mensagem para {canal.name}
         </label>
         <div className="conversa__caixa">
+        {anexo !== null && (
+          <div className="conversa__anexo">
+            {anexo.previa !== null && <img src={anexo.previa} alt="" />}
+            <span title={anexo.nome}>{anexo.nome}</span>
+            <button type="button" className="conversa__anexo-tirar" aria-label={`Tirar o anexo ${anexo.nome}`} title="Tirar o anexo" onClick={() => setAnexo(null)}>
+              <X aria-hidden="true" focusable="false" size={14} />
+            </button>
+          </div>
+        )}
         <textarea
           ref={campo}
           id="campo-mensagem"
@@ -406,7 +430,7 @@ export default function Conversa({
           aria-invalid={erro !== null && contador > MENSAGEM_MAXIMO}
           aria-describedby="contador-mensagem"
           onKeyDown={aoTecla}
-          // Colar uma imagem (print, cópia do navegador) envia como anexo, com o texto já escrito.
+          // Colar uma imagem (print, cópia do navegador) vira anexo, para enviar com o texto.
           onPaste={(evento) => {
             const arquivo = [...evento.clipboardData.files].find((f) => /^(image|video|audio)\//.test(f.type));
             if (!arquivo || !midia) return;
@@ -603,7 +627,7 @@ function Historico({
 
 function ItemMensagem({ mensagem, propria, aoAbrirPessoa }: { mensagem: Mensagem; propria: boolean; aoAbrirPessoa?: AbrirPessoa }) {
   const data = new Date(mensagem.createdAt);
-  const { displayName, username } = mensagem.author;
+  const { displayName } = mensagem.author;
   const abrir = aoAbrirPessoa ? (e: MouseEvent<HTMLElement>) => aoAbrirPessoa(mensagem.author, e.currentTarget) : undefined;
   const menu = aoAbrirPessoa && !propria ? menuDaPessoa(aoAbrirPessoa, mensagem.author) : undefined;
   const foto = (
@@ -618,7 +642,7 @@ function ItemMensagem({ mensagem, propria, aoAbrirPessoa }: { mensagem: Mensagem
     />
   );
   return (
-    <li className={propria ? "mensagem mensagem--propria" : "mensagem"}>
+    <li className="mensagem">
       {abrir ? (
         <button type="button" className="mensagem__abrir" onClick={abrir} onContextMenu={menu} aria-label={`Ver perfil de ${displayName}`}>{foto}</button>
       ) : foto}
@@ -631,8 +655,6 @@ function ItemMensagem({ mensagem, propria, aoAbrirPessoa }: { mensagem: Mensagem
           ) : (
             <strong className="mensagem__nome">{displayName}</strong>
           )}
-          <span className="mensagem__arroba">@{username}</span>
-          {propria && <span className="mensagem__voce">você</span>}
           <time className="mensagem__hora" dateTime={mensagem.createdAt} title={DATA_COMPLETA.format(data)}>
             <span aria-hidden="true">{HORA.format(data)}</span>
             <span className="sr-only">{DATA_COMPLETA.format(data)}</span>
@@ -649,11 +671,26 @@ const TAMANHO = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 1 });
 const tamanhoLegivel = (bytes: number) =>
   bytes < 1024 * 1024 ? `${TAMANHO.format(bytes / 1024)} KB` : `${TAMANHO.format(bytes / 1024 / 1024)} MB`;
 
+// A imagem vira um botão que abre o visualizador com zoom, dentro do app.
+function ImagemAmpliavel({ url, nome, children }: { url: string; nome: string; children: ReactNode }) {
+  const [aberta, setAberta] = useState(false);
+  return (
+    <>
+      <button type="button" className="mensagem__link-midia" aria-label={`Ampliar: ${nome}`} onClick={() => setAberta(true)}>
+        {children}
+      </button>
+      {aberta && <VisualizadorImagem url={url} nome={nome} fechar={() => setAberta(false)} />}
+    </>
+  );
+}
+
 // GIF (direto do Tenor/Klipy) ou anexo (da nossa API). HEIC só como link: quase nenhum navegador mostra.
 function MidiaDaMensagem({ midia }: { midia: MidiaMensagem }) {
   if (midia.kind === "gif") {
     return (
-      <img className="mensagem__midia" src={midia.url} width={midia.width} height={midia.height} alt="GIF" loading="lazy" referrerPolicy="no-referrer" />
+      <ImagemAmpliavel url={midia.url} nome="GIF">
+        <img className="mensagem__midia" src={midia.url} width={midia.width} height={midia.height} alt="GIF" loading="lazy" referrerPolicy="no-referrer" />
+      </ImagemAmpliavel>
     );
   }
   const url = urlDoAnexo(midia.id);
@@ -661,9 +698,9 @@ function MidiaDaMensagem({ midia }: { midia: MidiaMensagem }) {
   const legenda = `${midia.name} · ${tamanhoLegivel(midia.size)}`;
   if (midia.type.startsWith("image/") && midia.type !== "image/heic") {
     return (
-      <a href={url} target="_blank" rel="noreferrer" className="mensagem__link-midia">
+      <ImagemAmpliavel url={url} nome={midia.name}>
         <img className="mensagem__midia" src={url} alt={midia.name} loading="lazy" />
-      </a>
+      </ImagemAmpliavel>
     );
   }
   if (midia.type.startsWith("video/")) {

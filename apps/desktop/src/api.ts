@@ -720,6 +720,51 @@ export function listarMembros(token: string, serverId: string, opcoes: Opcoes = 
   });
 }
 
+// Administração do servidor. O dono é quem criou; admin e dono expulsam, silenciam,
+// ensurdecem e movem quem está abaixo; admin e dono declaram novos admins.
+export interface Moderacao {
+  owner: string;
+  admins: ReadonlySet<string>;
+  muted: ReadonlySet<string>;
+  deafened: ReadonlySet<string>;
+}
+export type MudancaDeMembro = { admin?: boolean; muted?: boolean; deafened?: boolean };
+export type ResultadoModeracao = { ok: true; moderacao: Moderacao } | Falhou;
+
+const idsValidos = (valor: unknown): string[] | null =>
+  Array.isArray(valor) && valor.every((id) => typeof id === "string" && FORMATO_UUID.test(id)) ? (valor as string[]) : null;
+
+// GET /servers/:id/moderation: só membros leem.
+export function lerModeracao(token: string, serverId: string, opcoes: Opcoes = {}): Promise<ResultadoModeracao> {
+  if (!FORMATO_UUID.test(serverId)) return Promise.resolve(ID_INVALIDO);
+  return requisitar({ metodo: "GET", caminho: `/servers/${serverId}/moderation`, token }, opcoes, (status, corpo) => {
+    if (status === 401) return SESSAO_INVALIDA;
+    if (status === 404) return NAO_ENCONTRADO;
+    if (status !== 200 || !ehObjeto(corpo)) return null;
+    const [admins, muted, deafened] = [idsValidos(corpo.admins), idsValidos(corpo.muted), idsValidos(corpo.deafened)];
+    if (typeof corpo.owner !== "string" || admins === null || muted === null || deafened === null) return INESPERADA;
+    return { ok: true, moderacao: { owner: corpo.owner, admins: new Set(admins), muted: new Set(muted), deafened: new Set(deafened) } };
+  });
+}
+
+// PATCH /servers/:id/members/:userId (cargo, silêncio, ensurdecimento) e DELETE (expulsar).
+// 403: sem permissão sobre essa pessoa; 404: ela já não está no servidor.
+export function alterarMembro(token: string, serverId: string, userId: string, mudanca: MudancaDeMembro, opcoes: Opcoes = {}): Promise<ResultadoRevogacao> {
+  if (!FORMATO_UUID.test(serverId) || !FORMATO_UUID.test(userId)) return Promise.resolve(ID_INVALIDO);
+  return requisitar({ metodo: "PATCH", caminho: `/servers/${serverId}/members/${userId}`, token, mudanca }, opcoes, resultadoDeMembro);
+}
+export function expulsarMembro(token: string, serverId: string, userId: string, opcoes: Opcoes = {}): Promise<ResultadoRevogacao> {
+  if (!FORMATO_UUID.test(serverId) || !FORMATO_UUID.test(userId)) return Promise.resolve(ID_INVALIDO);
+  return requisitar({ metodo: "DELETE", caminho: `/servers/${serverId}/members/${userId}`, token }, opcoes, resultadoDeMembro);
+}
+function resultadoDeMembro(status: number): ResultadoRevogacao | Falhou | null {
+  if (status === 204) return { ok: true };
+  if (status === 401) return SESSAO_INVALIDA;
+  if (status === 403) return { ok: false, falha: { tipo: "propriedade" } };
+  if (status === 404) return NAO_ENCONTRADO;
+  return null;
+}
+
 // GET /users/:id/profile: a própria conta, quem divide servidor ou amizade.
 export function consultarPerfilDe(token: string, userId: string, opcoes: Opcoes = {}): Promise<ResultadoPerfilPublico> {
   if (!FORMATO_UUID.test(userId)) return Promise.resolve(ID_INVALIDO);
@@ -798,6 +843,7 @@ type Pedido =
         | `/servers/${string}/invites`
         | `/servers/${string}/channels`
         | `/servers/${string}/members`
+        | `/servers/${string}/moderation`
         | `/users/${string}/profile`
         | `/friends/${string}/messages${string}`
         | `/servers/${string}/channels/${string}/messages${string}`
@@ -810,6 +856,8 @@ type Pedido =
   | { metodo: "POST"; caminho: `/attachments?name=${string}`; token: string; arquivo: Blob }
   | { metodo: "PATCH"; caminho: "/auth/me/profile"; token: string; campos: AlteracaoPerfil }
   | { metodo: "PATCH"; caminho: `/servers/${string}/channels/${string}`; token: string; corpo: { name: string } }
+  | { metodo: "PATCH"; caminho: `/servers/${string}/members/${string}`; token: string; mudanca: MudancaDeMembro }
+  | { metodo: "DELETE"; caminho: `/servers/${string}/members/${string}`; token: string }
   | { metodo: "PUT"; caminho: CaminhoImagem; token: string; imagem: Blob }
   | { metodo: "DELETE"; caminho: CaminhoImagem; token: string };
 
@@ -903,6 +951,14 @@ function montarCorpo(pedido: Pedido): { headers: Record<string, string>; body?: 
       // Os bytes da imagem como estão; o servidor refaz e confere tudo.
       return { headers: { Authorization: `Bearer ${pedido.token}`, "Content-Type": pedido.imagem.type }, body: pedido.imagem };
     case "PATCH": {
+      // Administração: só as chaves conhecidas que vieram.
+      if ("mudanca" in pedido) {
+        const { admin, muted, deafened } = pedido.mudanca;
+        return {
+          headers: { Authorization: `Bearer ${pedido.token}`, "Content-Type": "application/json" },
+          body: JSON.stringify({ admin, muted, deafened }),
+        };
+      }
       // Renomear canal: só { name }.
       if ("corpo" in pedido) {
         return {
