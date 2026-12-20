@@ -16,8 +16,8 @@ const base = path.join(raiz, "morro-da-sapazana");
 for (const d of [`${base}/app`, `${raiz}/pacote/Morro-da-Sapazana-linux-x64`]) fs.mkdirSync(d, { recursive: true });
 fs.writeFileSync(`${base}/app/morro-da-sapazana`, "velho");
 fs.writeFileSync(`${raiz}/pacote/Morro-da-Sapazana-linux-x64/morro-da-sapazana`, "novo");
-const pacote = `${raiz}/novo.tar.gz`;
-execFileSync("tar", ["-czf", pacote, "-C", `${raiz}/pacote`, "Morro-da-Sapazana-linux-x64"]);
+const pacote = `${raiz}/novo.zip`;
+execFileSync("zip", ["-qr", pacote, "."], { cwd: `${raiz}/pacote/Morro-da-Sapazana-linux-x64` });
 const exe = `${base}/app/morro-da-sapazana`;
 let relancou = false, saiu = null;
 const app = { isPackaged: true, getVersion: () => "0.2.9", relaunch: () => (relancou = true), exit: (c) => (saiu = c), quit() {} };
@@ -25,7 +25,7 @@ const tam = fs.statSync(pacote).size;
 const net = {
   async fetch(url) {
     if (url.includes("api.github.com")) return new Response(JSON.stringify({ tag_name: "v0.3.0", assets: [
-      { name: "Morro-da-Sapazana-linux-x64.tar.gz", size: tam, browser_download_url: "https://github.com/kohagizpk/Morro-da-Sapazana/releases/download/v0.3.0/Morro-da-Sapazana-linux-x64.tar.gz" }] }));
+      { name: "Morro-da-Sapazana-linux-x64.zip", size: tam, browser_download_url: "https://github.com/kohagizpk/Morro-da-Sapazana/releases/download/v0.3.0/Morro-da-Sapazana-linux-x64.zip" }] }));
     return new Response(Readable.toWeb(fs.createReadStream(pacote)));
   },
 };

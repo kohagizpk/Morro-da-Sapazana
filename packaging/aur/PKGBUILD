@@ -9,19 +9,21 @@ pkgdesc="Morro da Sapazana: conversas, chamadas e Live com os amigos"
 arch=('x86_64')
 url="https://github.com/kohagizpk/Morro-da-Sapazana"
 license=('custom')
+makedepends=('unzip')
 depends=('gtk3' 'nss' 'alsa-lib' 'libxss' 'libxtst')
 optdepends=('pipewire: som da Live' 'xdg-desktop-portal: compartilhar a tela')
 provides=('morro-da-sapazana')
 conflicts=('morro-da-sapazana')
 options=('!strip' '!debug')
-source=("$pkgname-$pkgver.tar.gz::$url/releases/download/v$pkgver/Morro-da-Sapazana-linux-x64.tar.gz")
+source=("$pkgname-$pkgver.zip::$url/releases/download/v$pkgver/Morro-da-Sapazana-linux-x64.zip")
 sha256sums=('SKIP')
 
 package() {
   install -d "$pkgdir/opt/morro-da-sapazana" "$pkgdir/usr/bin"
-  cp -a Morro-da-Sapazana-linux-x64/. "$pkgdir/opt/morro-da-sapazana/"
+  cp -a ./. "$pkgdir/opt/morro-da-sapazana/"
+  rm -f "$pkgdir/opt/morro-da-sapazana/$pkgname-$pkgver.zip"
   ln -s /opt/morro-da-sapazana/morro-da-sapazana "$pkgdir/usr/bin/morro-da-sapazana"
-  install -Dm644 Morro-da-Sapazana-linux-x64/icon.png "$pkgdir/usr/share/pixmaps/morro-da-sapazana.png"
+  install -Dm644 icon.png "$pkgdir/usr/share/pixmaps/morro-da-sapazana.png"
   install -Dm644 /dev/stdin "$pkgdir/usr/share/applications/morro-da-sapazana.desktop" <<DESKTOP
 [Desktop Entry]
 Type=Application

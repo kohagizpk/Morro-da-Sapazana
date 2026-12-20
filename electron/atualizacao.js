@@ -1,6 +1,6 @@
 // Atualização com um clique: procura a versão mais nova no GitHub e instala sem
 // reinstalar à mão.
-// - Linux (instalado pelo instalar-linux.sh numa pasta da pessoa): baixa o .tar.gz,
+// - Linux (instalado pelo instalar-linux.sh numa pasta da pessoa): baixa o .zip,
 //   troca a pasta do app e reabre.
 // - Windows: baixa o instalador e roda em silêncio; ele fecha o app, instala e reabre.
 // - Linux por pacote (pasta sem permissão de escrita) ou AppImage antigo: só avisa.
@@ -13,7 +13,7 @@ const { execFile, spawn } = require("node:child_process");
 const REPO = "kohagizpk/Morro-da-Sapazana";
 // Só baixa arquivos dos Releases deste repositório.
 const DOWNLOAD = `https://github.com/${REPO}/releases/download/`;
-const ARQUIVO = process.platform === "win32" ? "Morro-da-Sapazana-windows-x64.exe" : "Morro-da-Sapazana-linux-x64.tar.gz";
+const ARQUIVO = process.platform === "win32" ? "Morro-da-Sapazana-windows-x64.exe" : "Morro-da-Sapazana-linux-x64.zip";
 
 // Negativo se a for mais velha que b ("0.3.0" contra "0.10.0" funciona).
 function comparar(a, b) {
@@ -78,13 +78,14 @@ const executar = (cmd, args) => new Promise((ok, falha) => execFile(cmd, args, (
 async function instalarNaPasta(aoProgresso) {
   const pasta = path.dirname(process.execPath);
   const base = path.dirname(pasta);
-  const pacote = path.join(base, "atualizacao.tar.gz");
+  const pacote = path.join(base, "atualizacao.zip");
   const nova = path.join(base, "app.nova");
   const velha = path.join(base, "app.velha");
   await baixar(encontrada.url, pacote, encontrada.tamanho, aoProgresso);
   fs.rmSync(nova, { recursive: true, force: true });
   fs.mkdirSync(nova);
-  await executar("tar", ["-xzf", pacote, "-C", nova, "--strip-components=1"]);
+  // unzip na maioria das distribuições; bsdtar (libarchive) lê zip também.
+  await executar("unzip", ["-q", pacote, "-d", nova]).catch(() => executar("bsdtar", ["-xf", pacote, "-C", nova]));
   fs.rmSync(pacote, { force: true });
   if (!fs.existsSync(path.join(nova, path.basename(process.execPath)))) throw new Error("pacote sem o app");
   fs.rmSync(velha, { recursive: true, force: true });

@@ -1728,6 +1728,24 @@ body {
   min-width: 0;
 }
 
+.conversa--arrastando {
+  position: relative;
+  outline: 2px dashed var(--roxo-titulo);
+  outline-offset: -4px;
+  border-radius: 8px;
+}
+
+.conversa--arrastando::after {
+  content: "Solte para anexar";
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: rgb(14 14 16 / 0.7);
+  font-weight: 600;
+  pointer-events: none;
+}
+
 .conversa__barra {
   display: flex;
   flex: none;

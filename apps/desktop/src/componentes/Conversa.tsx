@@ -8,6 +8,7 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  type DragEvent,
   type FormEvent,
   type KeyboardEvent,
   type MouseEvent,
@@ -117,6 +118,7 @@ export default function Conversa({
   const deste: EstadoAberto | null = estado.fase !== "vazio" && estado.channelId === canal.id && (estado.serverId === DIRETA) === privada ? estado : null;
   const [rascunho, setRascunho] = useState("");
   const [erro, setErro] = useState<string | null>(null);
+  const [arrastando, setArrastando] = useState(false);
   const [anuncio, setAnuncio] = useState("");
   const [enviando, setEnviando] = useState(false);
   const [painelGif, setPainelGif] = useState(false);
@@ -300,6 +302,9 @@ export default function Conversa({
     }
   }
 
+  // Arrastar arquivos do computador para a conversa também anexa (só "Files": outros arrastes, como mover pessoa, passam).
+  const comArquivos = (e: DragEvent) => midia !== undefined && e.dataTransfer.types.includes("Files");
+
   function aoTecla(evento: KeyboardEvent<HTMLTextAreaElement>) {
     // Enter envia; Shift+Enter quebra a linha; nada durante a composição (IME).
     if (evento.key !== "Enter" || evento.shiftKey || evento.nativeEvent.isComposing || evento.keyCode === 229) return;
@@ -312,7 +317,23 @@ export default function Conversa({
   const semAcesso = deste?.fase === "sem-acesso";
 
   return (
-    <div className="conversa">
+    <div
+      className={arrastando ? "conversa conversa--arrastando" : "conversa"}
+      onDragOver={(e) => {
+        if (!comArquivos(e)) return;
+        e.preventDefault();
+        setArrastando(true);
+      }}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setArrastando(false);
+      }}
+      onDrop={(e) => {
+        if (!comArquivos(e)) return;
+        e.preventDefault();
+        setArrastando(false);
+        if (!semAcesso && !anexando && !enviando && espera === null) void anexar([...e.dataTransfer.files].find((f) => /^(image|video|audio)\//.test(f.type) || /\.(heic|mov|opus|m4a|flac)$/i.test(f.name)));
+      }}
+    >
       {barra(atualizar, lendo !== null)}
       {/* Só para leitores de tela: um texto visível aqui deslocaria o histórico. */}
       <p role="status" className="sr-only">

@@ -1,4 +1,4 @@
-# Instaladores do app Electron (Linux .tar.gz + instalar-linux.sh e Windows .exe).
+# Instaladores do app Electron (Linux .zip + instalar-linux.sh e Windows .exe).
 # Os apps instalados acham a versão nova pelo "latest" do GitHub e se atualizam
 # com um clique (electron/atualizacao.js): por isso os nomes dos arquivos não mudam.
 # O app é uma janela que abre a versão web publicada, com o Chromium dentro para
@@ -44,7 +44,7 @@ jobs:
           gh release view "$versao" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
             gh release create "$versao" --repo "$GITHUB_REPOSITORY" --title "Morro da Sapazana $versao" \
               --notes "Linux: curl -fsSL https://github.com/$GITHUB_REPOSITORY/releases/latest/download/instalar-linux.sh | sh — Windows: baixe o .exe. Quem já tem o app 0.3.0 ou mais novo atualiza pelo botão dentro dele."
-          gh release upload "$versao" dist/Morro-da-Sapazana-linux-x64.tar.gz ../scripts/instalar-linux.sh --clobber --repo "$GITHUB_REPOSITORY"
+          gh release upload "$versao" dist/Morro-da-Sapazana-linux-x64.zip ../scripts/instalar-linux.sh --clobber --repo "$GITHUB_REPOSITORY"
 
   windows:
     needs: linux
