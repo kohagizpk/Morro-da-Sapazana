@@ -5,6 +5,7 @@ import { definirIdioma, useIdioma, type Idioma } from "../idioma";
 import { guardarPreferencias, lerPreferencias } from "../preferenciasChamada";
 import type { Tema } from "../tema";
 import { aplicarSaida, bipe, MedidorDoMicrofone, SUPORTA_SAIDA, useDispositivos } from "./ControlesDaChamada";
+import Selecao from "./Selecao";
 import SeletorTema from "./SeletorTema";
 
 interface Props {
@@ -137,27 +138,14 @@ export default function Configuracoes({ tema, aoMudarTema, chamada, aoFechar }: 
           <SeletorTema tema={tema} aoMudar={aoMudarTema} />
         </div>
 
-        <label className="config__campo">
-          <span>{t("entrada")}</span>
-          <select value={preferencias.microfone ?? ""} onChange={(e) => void escolherMicrofone(e.target.value)}>
-            <option value="">{t("padrao")}</option>
-            {reais(entradas).map((d) => (
-              <option key={d.deviceId} value={d.deviceId}>
-                {d.label || t("microfone")}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="config__campo">
-          <span>{t("ruido")}</span>
-          <select value={preferencias.ruido} onChange={(e) => void escolherRuido(e.target.value as NivelRuido)}>
-            {NIVEIS_RUIDO.map((nivel) => (
-              <option key={nivel} value={nivel}>
-                {t(RUIDO[nivel])}
-              </option>
-            ))}
-          </select>
-        </label>
+        <div className="config__campo">
+          <span id="cfg-entrada">{t("entrada")}</span>
+          <Selecao rotuloDe="cfg-entrada" valor={preferencias.microfone ?? ""} aoMudar={(v) => void escolherMicrofone(v)} opcoes={[{ valor: "", rotulo: t("padrao") }, ...reais(entradas).map((d) => ({ valor: d.deviceId, rotulo: d.label || t("microfone") }))]} />
+        </div>
+        <div className="config__campo">
+          <span id="cfg-ruido">{t("ruido")}</span>
+          <Selecao rotuloDe="cfg-ruido" valor={preferencias.ruido} aoMudar={(v) => void escolherRuido(v as NivelRuido)} opcoes={NIVEIS_RUIDO.map((nivel) => ({ valor: nivel, rotulo: t(RUIDO[nivel]) }))} />
+        </div>
         <button type="button" className="botao-conta" aria-pressed={teste !== null} onClick={() => void alternarTeste()}>
           {teste ? <Square aria-hidden="true" focusable="false" size={16} /> : <Mic aria-hidden="true" focusable="false" size={16} />}
           {teste ? t("pararTeste") : t("testarMicrofone")}
@@ -182,17 +170,10 @@ export default function Configuracoes({ tema, aoMudarTema, chamada, aoFechar }: 
         )}
 
         {SUPORTA_SAIDA ? (
-          <label className="config__campo">
-            <span>{t("saida")}</span>
-            <select value={preferencias.saida ?? ""} onChange={(e) => escolherSaida(e.target.value)}>
-              <option value="">{t("padrao")}</option>
-              {reais(saidas).map((d) => (
-                <option key={d.deviceId} value={d.deviceId}>
-                  {d.label || t("saidaNome")}
-                </option>
-              ))}
-            </select>
-          </label>
+          <div className="config__campo">
+          <span id="cfg-saida">{t("saida")}</span>
+          <Selecao rotuloDe="cfg-saida" valor={preferencias.saida ?? ""} aoMudar={escolherSaida} opcoes={[{ valor: "", rotulo: t("padrao") }, ...reais(saidas).map((d) => ({ valor: d.deviceId, rotulo: d.label || t("saidaNome") }))]} />
+        </div>
         ) : (
           <p className="chamada__nota">{t("semSaida")}</p>
         )}
@@ -201,13 +182,10 @@ export default function Configuracoes({ tema, aoMudarTema, chamada, aoFechar }: 
           {t("testarSaida")}
         </button>
 
-        <label className="config__campo">
-          <span>{t("idioma")}</span>
-          <select value={idioma} onChange={(e) => definirIdioma(e.target.value as Idioma)}>
-            <option value="pt">{t("portugues")}</option>
-            <option value="en">{t("ingles")}</option>
-          </select>
-        </label>
+        <div className="config__campo">
+          <span id="cfg-idioma">{t("idioma")}</span>
+          <Selecao rotuloDe="cfg-idioma" valor={idioma} aoMudar={(v) => definirIdioma(v as Idioma)} opcoes={[{ valor: "pt", rotulo: t("portugues") }, { valor: "en", rotulo: t("ingles") }]} />
+        </div>
       </div>
     </div>
   );

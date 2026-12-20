@@ -1,3 +1,4 @@
+import Selecao from "./Selecao";
 import { AcoesDaPessoa, ListaBloqueados, type AcoesContatos } from "./Contatos";
 // Amigos (1.4.2): Todos, Recebidas, Enviadas e Adicionar amigo. O estado vem de
 // amizades.ts (memória). Nomes sempre como texto React; nunca mostra UUID.
@@ -91,14 +92,18 @@ export function NavegacaoAmigos({
       </div>
       <div className="presenca__controle">
         <label htmlFor="minha-presenca">Meu status</label>
-        <select id="minha-presenca" value={modo} onChange={(e) => {
-          const valor = e.currentTarget.value;
-          if (presencaValida(valor)) aoMudar(valor);
-        }}>
-          <option value="online">Online (automático)</option>
-          <option value="away">Ausente</option>
-          <option value="dnd">Não perturbe</option>
-        </select>
+        <Selecao
+          id="minha-presenca"
+          valor={modo}
+          aoMudar={(valor) => {
+            if (presencaValida(valor)) aoMudar(valor);
+          }}
+          opcoes={[
+            { valor: "online", rotulo: "Online (automático)" },
+            { valor: "away", rotulo: "Ausente" },
+            { valor: "dnd", rotulo: "Não perturbe" },
+          ]}
+        />
         <EstadoPessoa estado={presenca} disponivel={conectado} />
       </div>
     </nav>

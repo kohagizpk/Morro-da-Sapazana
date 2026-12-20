@@ -23,7 +23,6 @@ import {
   problemaDoNomeDoServidor,
 } from "../servidores";
 import type { Tema } from "../tema";
-import SeletorTema from "./SeletorTema";
 import Configuracoes from "./Configuracoes";
 import { useIdioma } from "../idioma";
 import Convites, { type AcoesConvites } from "./Convites";
@@ -784,7 +783,6 @@ export default function TelaServidores({
               {telaDaChamada ? nomeDoChat : tituloDaArea}
             </h1>
           )}
-          <SeletorTema tema={tema} aoMudar={aoMudarTema} />
         </header>
 
         <p role="status" className="servidores__anuncio">

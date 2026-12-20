@@ -2561,6 +2561,66 @@ body {
   font-weight: 600;
 }
 
-.config__campo select {
+.config__campo .selecao {
   width: 100%;
+}
+
+/* Caixa de seleção do app (no lugar da <select> do navegador) */
+.selecao {
+  position: relative;
+  min-width: 0;
+}
+
+.selecao__botao {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--borda, rgb(127 127 127 / 0.35));
+  border-radius: 6px;
+  background: var(--campo-fundo);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.selecao__texto {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.selecao__lista {
+  position: absolute;
+  z-index: 70;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  max-height: 220px;
+  margin: 0;
+  padding: 4px;
+  overflow-y: auto;
+  list-style: none;
+  border: 1px solid var(--borda, rgb(127 127 127 / 0.35));
+  border-radius: 6px;
+  background: var(--fundo);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.35);
+}
+
+.selecao__opcao {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 8px;
+  border-radius: 4px;
+  font-weight: 400;
+  cursor: pointer;
+}
+
+.selecao__opcao[data-destaque="true"] {
+  background: rgb(139 92 246 / 0.25);
 }

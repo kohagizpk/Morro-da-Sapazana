@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import type { Chamada, NivelRuido, OpcoesLive } from "../chamada";
 import { nivelDoSom } from "../falando";
+import Selecao from "./Selecao";
 import { guardarPreferencias } from "../preferenciasChamada";
 import {
   type AplicativoComSom,
@@ -22,6 +23,13 @@ import {
   somIsolado,
   textoDaRecusa,
 } from "../somDaLive";
+
+const OPCOES_RUIDO = [
+  { valor: "desligada", rotulo: "Desligada" },
+  { valor: "baixa", rotulo: "Baixa (só o navegador)" },
+  { valor: "media", rotulo: "Média (corta graves e silêncios)" },
+  { valor: "alta", rotulo: "Alta (para lugares barulhentos)" },
+];
 
 type Dispositivos = { entradas: MediaDeviceInfo[]; saidas: MediaDeviceInfo[] };
 
@@ -163,34 +171,16 @@ export function AjustesDeAudio({ chamada }: { chamada: Chamada }) {
       </button>
       {aberto && (
         <div className="chamada__menu chamada__menu--ajustes" role="dialog" aria-label="Ajustes de áudio da chamada">
-          <label className="chamada__campo">
-            Microfone
-            <select value={chamada.microfoneId ?? ""} onChange={(e) => void escolherMicrofone(e.target.value)}>
-              <option value="">Padrão do sistema</option>
-              {entradas
-                .filter((d) => d.deviceId !== "default" && d.deviceId !== "")
-                .map((d) => (
-                  <option key={d.deviceId} value={d.deviceId}>
-                    {d.label || "Microfone"}
-                  </option>
-                ))}
-            </select>
-          </label>
+          <div className="chamada__campo">
+            <span id="aj-mic">Microfone</span>
+            <Selecao rotuloDe="aj-mic" valor={chamada.microfoneId ?? ""} aoMudar={(v) => void escolherMicrofone(v)} opcoes={[{ valor: "", rotulo: "Padrão do sistema" }, ...entradas.filter((d) => d.deviceId !== "default" && d.deviceId !== "").map((d) => ({ valor: d.deviceId, rotulo: d.label || "Microfone" }))]} />
+          </div>
           <MedidorDoMicrofone fluxo={chamada.microfoneLocal} />
           {SUPORTA_SAIDA ? (
-            <label className="chamada__campo">
-              Saída de som
-              <select value={chamada.saidaId ?? ""} onChange={(e) => escolherSaida(e.target.value)}>
-                <option value="">Padrão do sistema</option>
-                {saidas
-                  .filter((d) => d.deviceId !== "default" && d.deviceId !== "")
-                  .map((d) => (
-                    <option key={d.deviceId} value={d.deviceId}>
-                      {d.label || "Saída"}
-                    </option>
-                  ))}
-              </select>
-            </label>
+            <div className="chamada__campo">
+            <span id="aj-saida">Saída de som</span>
+            <Selecao rotuloDe="aj-saida" valor={chamada.saidaId ?? ""} aoMudar={escolherSaida} opcoes={[{ valor: "", rotulo: "Padrão do sistema" }, ...saidas.filter((d) => d.deviceId !== "default" && d.deviceId !== "").map((d) => ({ valor: d.deviceId, rotulo: d.label || "Saída" }))]} />
+          </div>
           ) : (
             <p className="chamada__nota">
               Este sistema usa sempre a saída padrão. Troque o fone nas configurações do sistema.
@@ -200,15 +190,10 @@ export function AjustesDeAudio({ chamada }: { chamada: Chamada }) {
             <Volume2 aria-hidden="true" focusable="false" size={16} />
             Testar saída
           </button>
-          <label className="chamada__campo">
-            Redução de ruído do microfone
-            <select value={chamada.ruido} onChange={(e) => void escolherRuido(e.target.value as NivelRuido)}>
-              <option value="desligada">Desligada</option>
-              <option value="baixa">Baixa (só o navegador)</option>
-              <option value="media">Média (corta graves e silêncios)</option>
-              <option value="alta">Alta (para lugares barulhentos)</option>
-            </select>
-          </label>
+          <div className="chamada__campo">
+            <span id="aj-ruido">Redução de ruído do microfone</span>
+            <Selecao rotuloDe="aj-ruido" valor={chamada.ruido} aoMudar={(v) => void escolherRuido(v as NivelRuido)} opcoes={OPCOES_RUIDO} />
+          </div>
           {falhou && (
             <p role="alert" className="chamada__nota chamada__nota--erro">
               Não foi possível usar esse microfone. A chamada continua com o anterior.
