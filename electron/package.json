@@ -1,7 +1,7 @@
 {
   "name": "morro-da-sapazana",
   "productName": "Morro da Sapazana",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "App do Morro da Sapazana: abre a versão web com o Chromium (captura de tela e som da Live)",
   "private": true,
   "main": "main.js",

@@ -3,7 +3,7 @@
 # A cada versão nova: subir pkgver e rodar updpkgsums (troca o SKIP pelo hash).
 # Instalado assim, o app avisa da versão nova e a atualização vem pelo pacman/yay.
 pkgname=morro-da-sapazana-bin
-pkgver=0.3.0
+pkgver=0.3.1
 pkgrel=1
 pkgdesc="Morro da Sapazana: conversas, chamadas e Live com os amigos"
 arch=('x86_64')
