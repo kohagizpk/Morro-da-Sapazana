@@ -231,7 +231,9 @@ describe("tempo real: entrada na conexão", () => {
           assert.ok(await c.aberto);
           c.enviar(comando);
           const fim = await c.fechou();
-          assert.equal(fim.code, codigo, JSON.stringify(comando).slice(0, 60));
+          // Quadro enorme: o servidor fecha no meio do envio e, no Windows, o cliente vê a queda (1006) em vez do 1009.
+          const grande = codigo === WS_FECHAMENTO.GRANDE_DEMAIS;
+          assert.ok(fim.code === codigo || (grande && fim.code === 1006), `${fim.code}: ${JSON.stringify(comando).slice(0, 60)}`);
           assert.ok(!fim.reason.includes(ana.token) && !fim.reason.includes(vencido));
           assert.deepEqual(c.eventos, [], "nada antes de autenticar");
         }
