@@ -38,6 +38,7 @@ h1 { font-size: clamp(3.6rem, 9vw, 8.75rem); line-height: .82; letter-spacing: -
 .botao:hover { background: #42199c; }
 .botao:focus-visible { outline-color: var(--roxo); }
 .texto-link { font-weight: 600; }
+code { display: block; overflow-wrap: anywhere; padding: .5rem .65rem; border-radius: 6px; background: rgb(127 127 127 / .15); font-size: .85em; user-select: all; }
 .mascote { display: grid; place-items: center; margin: 0; aspect-ratio: 1; border: 1px solid #a591bf; background-color: #dfd3f2; background-image: radial-gradient(#9576b960 1px, transparent 1px); background-size: 8px 8px; }
 .mascote img { display: block; width: 94%; height: auto; }
 .projeto { padding-block: clamp(38px, 6vw, 72px); background: #1b1822; color: #f5f0e8; }

@@ -494,6 +494,23 @@ describe("2.1 · motor da chamada", () => {
     assert.deepEqual(enviados.at(-1), { type: "call.join", serverId: S, channelId: outro });
   });
 
+  it("mudo e ensurdecido: avisa os outros e mostra o que os outros avisaram", async () => {
+    const { chamada, enviados } = montar();
+    await chamada.entrar(S, C);
+    chamada.receber({ type: "call.joined", serverId: S, channelId: C, participants: [ANA] });
+    await tick();
+    chamada.alternarMudo();
+    assert.deepEqual(enviados.at(-1), { type: "call.status", muted: true, deafened: false });
+    chamada.alternarSurdo();
+    assert.deepEqual(enviados.at(-1), { type: "call.status", muted: true, deafened: true });
+    assert.deepEqual(chamada.estadoDe(ANA), { muted: false, deafened: false });
+    chamada.receber({ type: "call.status", from: ANA, muted: true, deafened: false });
+    assert.deepEqual(chamada.estadoDe(ANA), { muted: true, deafened: false });
+    // Ela saiu: o aviso some.
+    chamada.receber({ type: "calls.state", serverId: S, calls: [{ channelId: C, participants: [] }] });
+    assert.deepEqual(chamada.estadoDe(ANA), { muted: false, deafened: false });
+  });
+
   it("2.5b · som de um aplicativo entra na Live com a tela pedida sem som, e sai junto", async () => {
     const { chamada, telas } = montar();
     await chamada.entrar(S, C);

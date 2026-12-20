@@ -109,7 +109,7 @@ const EVENTO_MAXIMO_BYTES = 96 * 1024;
 // 2.1: eventos que vão para o motor da chamada.
 export type EventoChamada = Extract<
   EventoWs,
-  { type: "calls.state" | "call.joined" | "call.error" | "call.left" | "call.signal" | "call.chat" | "call.together" | "call.watching" | "call.moved" }
+  { type: "calls.state" | "call.joined" | "call.error" | "call.left" | "call.signal" | "call.chat" | "call.together" | "call.watching" | "call.moved" | "call.status" }
 >;
 const ids = (valor: unknown): valor is string[] => Array.isArray(valor) && valor.every(uuid);
 
@@ -212,6 +212,10 @@ export function lerEventoWs(dados: unknown): EventoWs | null {
         ? { type: o.type, from: o.from, media: o.media, playing: o.playing, position: o.position, ...(comDono ? { owner: o.owner as string } : {}) }
         : null;
     }
+    case "call.status":
+      return exatas(o, ["type", "from", "muted", "deafened"]) && uuid(o.from) && typeof o.muted === "boolean" && typeof o.deafened === "boolean"
+        ? { type: o.type, from: o.from, muted: o.muted, deafened: o.deafened }
+        : null;
     case "call.watching":
       return exatas(o, ["type", "from", "ids"]) && uuid(o.from) && idsAssistidos(o.ids) ? { type: o.type, from: o.from, ids: o.ids } : null;
     case "call.chat":
@@ -284,7 +288,7 @@ export class ClienteTempoReal {
   enviarChamada(
     comando: Extract<
       ComandoWs,
-      { type: "calls.get" | "call.join" | "call.leave" | "call.signal" | "call.chat" | "call.chat.enable" | "call.together" | "call.watching" | "call.move" }
+      { type: "calls.get" | "call.join" | "call.leave" | "call.signal" | "call.chat" | "call.chat.enable" | "call.together" | "call.watching" | "call.move" | "call.status" }
     >,
   ): boolean {
     const agora = this.#porta.relogio.agora();
@@ -440,6 +444,7 @@ export class ClienteTempoReal {
       case "call.chat":
       case "call.together":
       case "call.watching":
+      case "call.status":
       case "call.moved":
         this.#porta.chamada?.(evento);
         return;

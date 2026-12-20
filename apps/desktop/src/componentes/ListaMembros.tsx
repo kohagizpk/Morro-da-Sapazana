@@ -1,7 +1,8 @@
 // Lista de membros na lateral direita do servidor aberto. Clicar na pessoa abre
 // o cartão de perfil dela. Quem está falando na chamada ganha a borda roxa.
 import { menuDaPessoa, type AbrirPessoa } from "./CartaoPerfil";
-import { Crown, HeadphoneOff, MicOff, ShieldCheck } from "lucide-react";
+import { Crown, ShieldCheck } from "lucide-react";
+import IconesDeEstado from "./IconesDeEstado";
 import { useEffect, useState } from "react";
 import { urlDaImagem, type Moderacao, type PessoaAmizade, type Servidor } from "../api";
 import { papelNo } from "../moderacao";
@@ -63,11 +64,9 @@ export default function ListaMembros({ servidor, acoes, falando, atualizar, aoAb
                 </span>
                 {papelNo(moderacao, pessoa.id) === 2 && <Crown className="membros__selo" aria-label="Dono do servidor" size={14} />}
                 {papelNo(moderacao, pessoa.id) === 1 && <ShieldCheck className="membros__selo" aria-label="Admin" size={14} />}
-                {moderacao?.deafened.has(pessoa.id) ? (
-                  <HeadphoneOff className="membros__selo" aria-label="Ensurdecido no servidor" size={14} />
-                ) : (
-                  moderacao?.muted.has(pessoa.id) && <MicOff className="membros__selo" aria-label="Silenciado no servidor" size={14} />
-                )}
+                <span className="membros__selo">
+                  <IconesDeEstado mudo={false} surdo={false} mudoServidor={moderacao?.muted.has(pessoa.id) ?? false} surdoServidor={moderacao?.deafened.has(pessoa.id) ?? false} />
+                </span>
                 {falando.has(pessoa.id) && <span className="sr-only">falando agora</span>}
               </button>
             </li>

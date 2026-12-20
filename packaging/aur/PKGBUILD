@@ -1,0 +1,36 @@
+# Pacote "-bin" para Arch e derivados: usa o app já compilado do Release do GitHub.
+# Instalar daqui: makepkg -si   (nesta pasta)
+# A cada versão nova: subir pkgver e rodar updpkgsums (troca o SKIP pelo hash).
+# Instalado assim, o app avisa da versão nova e a atualização vem pelo pacman/yay.
+pkgname=morro-da-sapazana-bin
+pkgver=0.3.0
+pkgrel=1
+pkgdesc="Morro da Sapazana: conversas, chamadas e Live com os amigos"
+arch=('x86_64')
+url="https://github.com/kohagizpk/Morro-da-Sapazana"
+license=('custom')
+depends=('gtk3' 'nss' 'alsa-lib' 'libxss' 'libxtst')
+optdepends=('pipewire: som da Live' 'xdg-desktop-portal: compartilhar a tela')
+provides=('morro-da-sapazana')
+conflicts=('morro-da-sapazana')
+options=('!strip' '!debug')
+source=("$pkgname-$pkgver.tar.gz::$url/releases/download/v$pkgver/Morro-da-Sapazana-linux-x64.tar.gz")
+sha256sums=('SKIP')
+
+package() {
+  install -d "$pkgdir/opt/morro-da-sapazana" "$pkgdir/usr/bin"
+  cp -a Morro-da-Sapazana-linux-x64/. "$pkgdir/opt/morro-da-sapazana/"
+  ln -s /opt/morro-da-sapazana/morro-da-sapazana "$pkgdir/usr/bin/morro-da-sapazana"
+  install -Dm644 Morro-da-Sapazana-linux-x64/icon.png "$pkgdir/usr/share/pixmaps/morro-da-sapazana.png"
+  install -Dm644 /dev/stdin "$pkgdir/usr/share/applications/morro-da-sapazana.desktop" <<DESKTOP
+[Desktop Entry]
+Type=Application
+Name=Morro da Sapazana
+Comment=Conversas, chamadas e Live com os amigos
+Exec=morro-da-sapazana %U
+Icon=morro-da-sapazana
+Categories=Network;InstantMessaging;
+StartupWMClass=morro-da-sapazana
+Terminal=false
+DESKTOP
+}

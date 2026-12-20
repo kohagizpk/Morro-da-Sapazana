@@ -2494,3 +2494,8 @@ body {
 .chamada__pessoa[draggable="true"] {
   cursor: grab;
 }
+
+/* Mudo ou ensurdecido imposto por um admin no servidor inteiro. */
+.estado-servidor {
+  color: #ed4245;
+}

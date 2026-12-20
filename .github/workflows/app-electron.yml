@@ -1,4 +1,6 @@
-# Instaladores do app Electron (Linux AppImage e Windows .exe).
+# Instaladores do app Electron (Linux .tar.gz + instalar-linux.sh e Windows .exe).
+# Os apps instalados acham a versão nova pelo "latest" do GitHub e se atualizam
+# com um clique (electron/atualizacao.js): por isso os nomes dos arquivos não mudam.
 # O app é uma janela que abre a versão web publicada, com o Chromium dentro para
 # a captura de tela e o som da Live (ver electron/main.js). Atualizar o site já
 # atualiza a interface; este workflow só é preciso quando electron/ muda.
@@ -27,13 +29,13 @@ jobs:
         with:
           node-version-file: .nvmrc
 
-      - name: Gerar o AppImage
+      - name: Gerar o pacote do Linux
         working-directory: electron
         run: |
           npm ci
           npm run dist:linux
 
-      - name: Criar o Release e enviar o AppImage
+      - name: Criar o Release e enviar o pacote e o instalador
         working-directory: electron
         env:
           GH_TOKEN: ${{ github.token }}
@@ -41,8 +43,8 @@ jobs:
           versao="v$(node -p "require('./package.json').version")"
           gh release view "$versao" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
             gh release create "$versao" --repo "$GITHUB_REPOSITORY" --title "Morro da Sapazana $versao" \
-              --notes "App para Linux (AppImage) e Windows (.exe). Live com tela e som, sem as vozes da chamada."
-          gh release upload "$versao" dist/*.AppImage --clobber --repo "$GITHUB_REPOSITORY"
+              --notes "Linux: curl -fsSL https://github.com/$GITHUB_REPOSITORY/releases/latest/download/instalar-linux.sh | sh — Windows: baixe o .exe. Quem já tem o app 0.3.0 ou mais novo atualiza pelo botão dentro dele."
+          gh release upload "$versao" dist/Morro-da-Sapazana-linux-x64.tar.gz ../scripts/instalar-linux.sh --clobber --repo "$GITHUB_REPOSITORY"
 
   windows:
     needs: linux
@@ -71,4 +73,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           versao="v$(node -p "require('./package.json').version")"
-          gh release upload "$versao" dist/*.exe --clobber --repo "$GITHUB_REPOSITORY"
+          gh release upload "$versao" dist/Morro-da-Sapazana-windows-x64.exe --clobber --repo "$GITHUB_REPOSITORY"

@@ -50,7 +50,8 @@ export interface PortaChamada {
       | { type: "call.chat.enable" }
       | { type: "call.together"; media: MidiaJuntos | null; playing: boolean; position: number }
       | { type: "call.watching"; ids: string[] }
-      | { type: "call.move"; userId: string; channelId: string },
+      | { type: "call.move"; userId: string; channelId: string }
+      | { type: "call.status"; muted: boolean; deafened: boolean },
   ): boolean;
   criarConexao(config: RTCConfiguration): Conexao;
   // false: este navegador ou WebView não tem WebRTC (ex.: WebKitGTK do Ubuntu no AppImage).
@@ -197,6 +198,8 @@ export class Chamada {
   #assistindo = new Set<string>();
   // De quem cada pessoa da chamada assiste a Live (o que ela mandou por último).
   #espectadores = new Map<string, readonly string[]>();
+  // Mudo e ensurdecido que cada pessoa da chamada avisou.
+  #estados = new Map<string, { muted: boolean; deafened: boolean }>();
   // A mídia do Juntos que esta pessoa abriu (chave da mídia).
   #juntosAberto: string | null = null;
   // Chave do quadro em foco ("<id>", "<id>-live", "eu-live" ou "juntos").
@@ -237,6 +240,17 @@ export class Chamada {
   }
   get surdoPeloServidor(): boolean {
     return this.#moderacao?.deafened.has(this.#idConta) ?? false;
+  }
+  // Só o que a própria pessoa escolheu (sem o que um admin impôs).
+  get mudoProprio(): boolean {
+    return this.#mudo;
+  }
+  get surdoProprio(): boolean {
+    return this.#surdo;
+  }
+  // Marcada como silenciada pelo admin (a marca em si, sem contar o ensurdecimento).
+  marcadoMudoNoServidor(id: string): boolean {
+    return this.#moderacao?.muted.has(id) ?? false;
   }
   // Silenciada (ou ensurdecida) no servidor: o microfone dela fica fechado e ninguém ouve.
   silenciadoNoServidor(id: string): boolean {
@@ -315,7 +329,19 @@ export class Chamada {
     return [...this.#espectadores].filter(([de, ids]) => de !== id && this.#pares.has(de) && ids.includes(id)).map(([de]) => de);
   }
   #contarAssistindo(): void {
-    if (this.#fase.fase === "dentro") this.#porta.enviar({ type: "call.watching", ids: [...this.#assistindo] });
+    if (this.#fase.fase !== "dentro") return;
+    this.#porta.enviar({ type: "call.watching", ids: [...this.#assistindo] });
+    // Quem entra já mudo ou surdo avisa os outros (o servidor só repassa depois do "call.watching").
+    this.#anunciarEstado();
+  }
+  // Mudo e ensurdecido por escolha própria (o que um admin impõe todos já sabem).
+  // Ao entrar só avisa quem já está mudo ou surdo; ao alternar, sempre.
+  #anunciarEstado(sempre = false): void {
+    if (this.#fase.fase === "dentro" && (sempre || this.#mudo || this.#surdo)) this.#porta.enviar({ type: "call.status", muted: this.#mudo, deafened: this.#surdo });
+  }
+  // Mudo e ensurdecido de outra pessoa da chamada, como ela avisou.
+  estadoDe(id: string): { muted: boolean; deafened: boolean } {
+    return this.#estados.get(id) ?? { muted: false, deafened: false };
   }
 
   get assistindoJuntos(): boolean {
@@ -422,6 +448,7 @@ export class Chamada {
     if (this.#surdo) this.#surdo = false;
     else this.#mudo = !this.#mudo;
     this.#abrirOuFecharMicrofone();
+    this.#anunciarEstado(true);
     this.#avisar();
   }
 
@@ -429,6 +456,7 @@ export class Chamada {
     if (this.surdoPeloServidor) return;
     this.#surdo = !this.#surdo;
     this.#abrirOuFecharMicrofone();
+    this.#anunciarEstado(true);
     this.#avisar();
   }
 
@@ -678,6 +706,7 @@ export class Chamada {
             if (daqui.includes(id)) continue;
             this.#fechar(id);
             this.#espectadores.delete(id);
+            this.#estados.delete(id);
             this.#assistindo.delete(id);
           }
         }
@@ -715,6 +744,11 @@ export class Chamada {
         this.#avisar();
         return;
       }
+      case "call.status":
+        if (fase.fase !== "dentro") return;
+        this.#estados.set(evento.from, { muted: evento.muted, deafened: evento.deafened });
+        this.#avisar();
+        return;
       case "call.watching":
         if (fase.fase !== "dentro") return;
         this.#espectadores.set(evento.from, evento.ids);
@@ -945,6 +979,7 @@ export class Chamada {
     this.#juntosAberto = null;
     this.#assistindo.clear();
     this.#espectadores.clear();
+    this.#estados.clear();
     this.#foco = null;
     this.#microfone = null;
     this.#camera = null;

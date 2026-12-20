@@ -89,6 +89,8 @@ interface Conexao {
   // De quem assiste a Live na chamada atual. null: ainda não mandou
   // "call.watching" (versão antiga): não recebe "call.watching" nem "owner".
   assistindo: string[] | null;
+  // Mudo e ensurdecido escolhidos por esta pessoa na chamada atual.
+  estado: { muted: boolean; deafened: boolean };
   // Comandos e entregas em ordem.
   fila: Promise<void>;
   comandos: number[];
@@ -229,6 +231,7 @@ export async function registrarTempoReal(
         chatDaChamada: false,
         avisos: false,
         assistindo: null,
+        estado: { muted: false, deafened: false },
         fila: Promise.resolve(),
         comandos: [],
         vivo: true,
@@ -327,6 +330,10 @@ export async function registrarTempoReal(
         }
         if (comando.type === "call.chat") {
           enfileirar(conexao, async () => repassarChat(conexao, comando.text));
+          return;
+        }
+        if (comando.type === "call.status") {
+          enfileirar(conexao, async () => repassarEstado(conexao, comando.muted, comando.deafened));
           return;
         }
         if (comando.type === "call.move") {
@@ -521,6 +528,7 @@ export async function registrarTempoReal(
     conexao.chamada = null;
     // Na próxima chamada a janela manda "call.watching" de novo.
     conexao.assistindo = null;
+    conexao.estado = { muted: false, deafened: false };
     avisarChamadas(atual.serverId);
   }
 
@@ -597,10 +605,25 @@ export async function registrarTempoReal(
     for (const alvo of porChamada.get(id) ?? []) {
       if (alvo === conexao || alvo.assistindo === null) continue;
       enfileirar(alvo, async () => enviar(alvo, { type: "call.watching", from, ids }));
-      if (primeira) enviar(conexao, { type: "call.watching", from: alvo.conta as string, ids: alvo.assistindo });
+      if (primeira) {
+        enviar(conexao, { type: "call.watching", from: alvo.conta as string, ids: alvo.assistindo });
+        if (alvo.estado.muted || alvo.estado.deafened) enviar(conexao, { type: "call.status", from: alvo.conta as string, ...alvo.estado });
+      }
     }
     const juntos = juntosPorChamada.get(id);
     if (primeira && juntos && conexao.chatDaChamada) enviar(conexao, eventoJuntos(juntos, conexao));
+  }
+
+  // Quem se muta ou ensurdece avisa as outras janelas novas da mesma chamada.
+  function repassarEstado(conexao: Conexao, muted: boolean, deafened: boolean): void {
+    const atual = conexao.chamada;
+    if (atual === null || conexao.assistindo === null) return;
+    conexao.estado = { muted, deafened };
+    const from = conexao.conta as string;
+    for (const alvo of porChamada.get(chave(atual.serverId, atual.channelId)) ?? []) {
+      if (alvo === conexao || alvo.assistindo === null) continue;
+      enfileirar(alvo, async () => enviar(alvo, { type: "call.status", from, muted, deafened }));
+    }
   }
 
   function desinscrever(conexao: Conexao): void {

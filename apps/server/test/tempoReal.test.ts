@@ -958,6 +958,35 @@ describe("2.1 · chamadas de voz", () => {
     });
   });
 
+  it("mudo e ensurdecido: repassa só a janelas novas, e quem entra depois já recebe", async () => {
+    await comServidor({}, async (a) => {
+      const { ana, bia, caio, S, vozGeral: geral } = await comunidade(a);
+      const [A, B, C] = [a.cliente(), a.cliente(), a.cliente()];
+      await A.autenticar(ana.token);
+      await B.autenticar(bia.token);
+      await C.autenticar(caio.token);
+      A.enviar({ type: "call.join", serverId: S, channelId: geral });
+      await ate(A, "call.joined");
+      A.enviar({ type: "call.watching", ids: [] });
+      B.enviar({ type: "call.join", serverId: S, channelId: geral });
+      await ate(B, "call.joined");
+      B.enviar({ type: "call.watching", ids: [] });
+      A.enviar({ type: "call.status", muted: true, deafened: false });
+      assert.deepEqual(await ate(B, "call.status"), { type: "call.status", from: ana.id, muted: true, deafened: false });
+      // Quem chega depois já recebe o estado de quem estava mudo.
+      const banco = new DatabaseSync(a.caminhoBanco);
+      try {
+        banco.prepare("INSERT INTO server_members (server_id, user_id) VALUES (?, ?)").run(S, caio.id);
+      } finally {
+        banco.close();
+      }
+      C.enviar({ type: "call.join", serverId: S, channelId: geral });
+      await ate(C, "call.joined");
+      C.enviar({ type: "call.watching", ids: [] });
+      assert.deepEqual(await ate(C, "call.status"), { type: "call.status", from: ana.id, muted: true, deafened: false });
+    });
+  });
+
   it("uma chamada por conta: a outra janela sai; o batimento tira quem perdeu o acesso", async () => {
     await comServidor({ intervaloPingMs: 150 }, async (a) => {
       const { ana, bia, S, vozGeral: geral, vozOutro: outro } = await comunidade(a);

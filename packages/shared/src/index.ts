@@ -494,7 +494,10 @@ export type ComandoWs =
   // "call.watching" e o "owner" do "call.together"; versões antigas não mandam e não recebem.
   | { type: "call.watching"; ids: string[] }
   // Admin ou dono: leva "userId" (que está numa chamada do servidor) para outro canal de voz.
-  | { type: "call.move"; userId: string; channelId: string };
+  | { type: "call.move"; userId: string; channelId: string }
+  // Mudo e ensurdecido por escolha própria, para os outros da chamada verem o ícone.
+  // Só vale depois de "call.watching" (janelas novas).
+  | { type: "call.status"; muted: boolean; deafened: boolean };
 
 export type EventoWs =
   // Apenas invalida as listas privadas. Dados vêm dos GET autenticados.
@@ -544,7 +547,9 @@ export type EventoWs =
   | { type: "call.watching"; from: string; ids: string[] }
   // Um admin levou esta pessoa para outro canal de voz: a janela entra nele.
   // Só para quem mandou "call.chat.enable"; as outras recebem "call.left" (removed).
-  | { type: "call.moved"; serverId: string; channelId: string };
+  | { type: "call.moved"; serverId: string; channelId: string }
+  // Mudo e ensurdecido de "from", por escolha própria. Só para quem mandou "call.watching".
+  | { type: "call.status"; from: string; muted: boolean; deafened: boolean };
 
 // Códigos de fechamento. 1xxx são do protocolo; 4xxx são deste app.
 export const WS_FECHAMENTO = {
@@ -625,6 +630,10 @@ export function lerComandoWs(texto: string): ComandoWs | null {
         : null;
     case "call.watching":
       return SO_CHAVES(objeto, ["type", "ids"]) && idsAssistidos(objeto.ids) ? { type: "call.watching", ids: objeto.ids } : null;
+    case "call.status":
+      return SO_CHAVES(objeto, ["type", "muted", "deafened"]) && typeof objeto.muted === "boolean" && typeof objeto.deafened === "boolean"
+        ? { type: "call.status", muted: objeto.muted, deafened: objeto.deafened }
+        : null;
     case "call.move":
       return SO_CHAVES(objeto, ["type", "userId", "channelId"]) && ehUuid(objeto.userId) && ehUuid(objeto.channelId)
         ? { type: "call.move", userId: objeto.userId, channelId: objeto.channelId }

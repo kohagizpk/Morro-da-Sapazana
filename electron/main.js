@@ -8,13 +8,23 @@ const { app, BrowserWindow, desktopCapturer, ipcMain, session, shell } = require
 const path = require("node:path");
 const LINUX = process.platform === "linux";
 const audio = LINUX ? require("./audio.js") : null;
+const atualizacao = require("./atualizacao.js");
 
 const SITE = process.env.SAPAZANA_URL || "https://morro-da-sapazana.vercel.app/app/";
 const ORIGEM = new URL(SITE).origin;
 
 // Wayland nativo + captura de tela pelo portal + som do sistema sem as vozes do próprio app.
-if (process.platform === "linux") app.commandLine.appendSwitch("ozone-platform-hint", "auto");
-app.commandLine.appendSwitch("enable-features", "WebRTCPipeWireCapturer");
+if (LINUX) {
+  app.commandLine.appendSwitch("ozone-platform-hint", "auto");
+  // Mais leve no Linux (medido numa call: 237 → 174 MB, 5 → 3 processos): rede e som
+  // do Chromium dentro do processo principal, e a tela composta pelo processador.
+  // A placa de vídeo continua decodificando câmera e Live.
+  app.commandLine.appendSwitch("enable-features", "WebRTCPipeWireCapturer,NetworkServiceInProcess2");
+  app.commandLine.appendSwitch("disable-features", "AudioServiceOutOfProcess");
+  app.commandLine.appendSwitch("disable-gpu-compositing");
+} else {
+  app.commandLine.appendSwitch("enable-features", "WebRTCPipeWireCapturer");
+}
 
 // URL inválida conta como de fora.
 const doSiteUrl = (url) => {
@@ -44,9 +54,17 @@ app.whenReady().then(() => {
     }
   });
 
+  const doSite = (e) => e.senderFrame && doSiteUrl(e.senderFrame.url);
+  // Atualização com um clique (só a nossa página pede).
+  atualizacao.limpar();
+  ipcMain.handle("app:verificar", (e) => (doSite(e) ? atualizacao.verificar().catch(() => null) : null));
+  ipcMain.handle("app:instalar", async (e) => {
+    if (!doSite(e)) throw new Error("recusado");
+    await atualizacao.instalar((porcento) => !e.sender.isDestroyed() && e.sender.send("app:progresso", porcento));
+  });
+
   // Só a nossa página fala com o som da Live (só no Linux).
   if (audio) {
-    const doSite = (e) => e.senderFrame && doSiteUrl(e.senderFrame.url);
     ipcMain.handle("audio:listar", (e) => (doSite(e) ? audio.listar() : []));
     ipcMain.handle("audio:transmitir", (e, opcao) => {
       if (!doSite(e) || !Number.isInteger(opcao)) throw new Error("recusado");
@@ -61,7 +79,7 @@ app.whenReady().then(() => {
     backgroundColor: "#0e0e10",
     autoHideMenuBar: true,
     title: "Morro da Sapazana",
-    webPreferences: { preload: LINUX ? path.join(__dirname, "preload.js") : undefined, contextIsolation: true, sandbox: true },
+    webPreferences: { preload: path.join(__dirname, "preload.js"), contextIsolation: true, sandbox: true },
   });
   janela.webContents.on("did-start-navigation", () => audio?.parar());
   janela.loadURL(SITE);

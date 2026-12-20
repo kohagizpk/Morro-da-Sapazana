@@ -1,14 +1,15 @@
 {
   "name": "morro-da-sapazana",
   "productName": "Morro da Sapazana",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "description": "App do Morro da Sapazana: abre a versão web com o Chromium (captura de tela e som da Live)",
   "private": true,
   "main": "main.js",
   "scripts": {
     "start": "electron .",
-    "dist:linux": "electron-builder --linux AppImage --publish never",
-    "dist:win": "electron-builder --win nsis --publish never"
+    "dist:linux": "electron-builder --linux tar.gz --publish never",
+    "dist:win": "electron-builder --win nsis --publish never",
+    "test": "node --test test/"
   },
   "devDependencies": {
     "electron": "^45.8.2",
@@ -22,16 +23,26 @@
     "files": [
       "main.js",
       "preload.js",
-      "audio.js"
+      "audio.js",
+      "atualizacao.js"
     ],
     "linux": {
-      "target": "AppImage",
+      "target": "tar.gz",
       "category": "Network",
-      "icon": "build/icon.png"
+      "icon": "build/icon.png",
+      "executableName": "morro-da-sapazana",
+      "artifactName": "Morro-da-Sapazana-linux-x64.${ext}",
+      "extraFiles": [
+        {
+          "from": "build/icon.png",
+          "to": "icon.png"
+        }
+      ]
     },
     "win": {
       "target": "nsis",
-      "icon": "build/icon.ico"
+      "icon": "build/icon.ico",
+      "artifactName": "Morro-da-Sapazana-windows-x64.${ext}"
     },
     "nsis": {
       "oneClick": true,

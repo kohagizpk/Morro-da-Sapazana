@@ -246,6 +246,9 @@ describe("tempo real: eventos do servidor", () => {
     const assistindo = { type: "call.watching", from: SERV_A, ids: [CANAL_1] };
     assert.deepEqual(lerEventoWs(JSON.stringify(assistindo)), assistindo);
     assert.equal(lerEventoWs(JSON.stringify({ ...assistindo, ids: ["x"] })), null);
+    const estado = { type: "call.status", from: SERV_A, muted: true, deafened: false };
+    assert.deepEqual(lerEventoWs(JSON.stringify(estado)), estado);
+    assert.equal(lerEventoWs(JSON.stringify({ ...estado, muted: "sim" })), null);
     const movida = { type: "call.moved", serverId: SERV_A, channelId: CANAL_1 };
     assert.deepEqual(lerEventoWs(JSON.stringify(movida)), movida);
     assert.equal(lerEventoWs(JSON.stringify({ ...movida, channelId: "x" })), null);

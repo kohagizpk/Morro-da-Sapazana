@@ -28,6 +28,7 @@ import { tocarSom } from "../sons";
 import type { GerenciadorSessao } from "../sessao";
 import Contagem from "./Contagem";
 import Foto from "./Foto";
+import IconesDeEstado from "./IconesDeEstado";
 import { BotaoJuntos } from "./Juntos";
 
 // Tipo do dado arrastado ao mover alguém de chamada.
@@ -116,8 +117,10 @@ function Participante({ id, idConta, membros, chamada, falando, aoAbrir, moderac
   const voce = id === idConta;
   // Admin e dono arrastam quem está abaixo para outro canal de voz.
   const arrastavel = podeAgirSobre(moderacao, idConta, id);
+  // Mudo e ensurdecido por escolha dela: o meu vem direto, o dos outros como avisaram.
+  const proprio = voce ? { muted: chamada.mudoProprio, deafened: chamada.surdoProprio } : chamada.estadoDe(id);
   const surdoNoServidor = moderacao?.deafened.has(id) ?? false;
-  const mudoNoServidor = surdoNoServidor || (moderacao?.muted.has(id) ?? false);
+  const mudoNoServidor = moderacao?.muted.has(id) ?? false;
   const pessoa = membros?.get(id);
   const nome = pessoa?.displayName ?? "Alguém";
   const estado = voce ? undefined : chamada.pessoas().get(id)?.estado;
@@ -171,16 +174,14 @@ function Participante({ id, idConta, membros, chamada, falando, aoAbrir, moderac
         {falando && <span className="sr-only">falando agora</span>}
       </button>
       {(voce ? chamada.liveLocal : chamada.pessoas().get(id)?.live) && <span className="chamada__selo-live">AO VIVO</span>}
-      {voce && (chamada.mudo || chamada.surdo) && (
-        <span className="chamada__estado" title={chamada.mudoPeloServidor || chamada.surdoPeloServidor ? "Um admin fez isso no servidor inteiro" : undefined}>
-          {chamada.surdo ? <HeadphoneOff aria-hidden="true" focusable="false" size={14} /> : <MicOff aria-hidden="true" focusable="false" size={14} />}
-          <span className="sr-only">{chamada.surdo ? "ensurdecido" : "no mudo"}</span>
-        </span>
-      )}
-      {!voce && mudoNoServidor && (
-        <span className="chamada__estado" title="Silenciado no servidor inteiro por um admin">
-          {surdoNoServidor ? <HeadphoneOff aria-hidden="true" focusable="false" size={14} /> : <MicOff aria-hidden="true" focusable="false" size={14} />}
-          <span className="sr-only">{surdoNoServidor ? "ensurdecido no servidor" : "silenciado no servidor"}</span>
+      {(mudoNoServidor || surdoNoServidor || proprio.muted || proprio.deafened) && (
+        <span className="chamada__estado">
+          <IconesDeEstado
+            mudo={proprio.muted}
+            surdo={proprio.deafened}
+            mudoServidor={mudoNoServidor}
+            surdoServidor={surdoNoServidor}
+          />
         </span>
       )}
       {volume < 1 && !voce && (

@@ -25,7 +25,7 @@ The interface is in Brazilian Portuguese.
 ## Download
 
 - **In your browser:** [morro-da-sapazana.vercel.app](https://morro-da-sapazana.vercel.app). Nothing to install.
-- **Linux and Windows app:** grab the AppImage or the `.exe` from the [latest release](https://github.com/kohagizpk/Morro-da-Sapazana/releases/latest). Use the app when you want to share your screen with sound: it carries its own Chromium for that.
+- **Linux and Windows app:** on Linux run `curl -fsSL https://github.com/kohagizpk/Morro-da-Sapazana/releases/latest/download/instalar-linux.sh | sh` (no sudo; Arch users can also build `packaging/aur/PKGBUILD`); on Windows grab the `.exe` from the [latest release](https://github.com/kohagizpk/Morro-da-Sapazana/releases/latest). Both update themselves from a button inside the app. Use the app when you want to share your screen with sound: it carries its own Chromium for that.
 
 The app has no auto-update yet. To update it, download the new release.
 
