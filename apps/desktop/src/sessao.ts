@@ -545,7 +545,8 @@ export class GerenciadorSessao {
                   ...(id === null ? {} : { deviceId: { exact: id } }),
                   echoCancellation: true,
                   noiseSuppression: ruido !== "desligada",
-                  autoGainControl: true,
+                  // Sem ganho automático: ele abaixava o microfone quando a pessoa falava alto.
+                  autoGainControl: false,
                 },
                 video: false,
               });

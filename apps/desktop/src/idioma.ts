@@ -1,0 +1,109 @@
+// Idioma da interface: português ou inglês, guardado só neste computador.
+// Os textos ficam em TEXTOS; o que ainda não está aqui continua em português.
+import { useSyncExternalStore } from "react";
+
+export type Idioma = "pt" | "en";
+
+const CHAVE = "sapazana.idioma";
+
+const TEXTOS = {
+  pt: {
+    configuracoes: "Configurações",
+    fechar: "Fechar",
+    tema: "Tema",
+    escuro: "Escuro",
+    claro: "Claro",
+    entrada: "Dispositivo de entrada (microfone)",
+    saida: "Dispositivo de saída (som)",
+    padrao: "Padrão do sistema",
+    microfone: "Microfone",
+    saidaNome: "Saída",
+    semSaida: "Este sistema usa sempre a saída padrão. Troque o fone nas configurações do sistema.",
+    testarSaida: "Testar saída",
+    microfoneFalhou: "Não foi possível usar esse microfone.",
+    idioma: "Idioma",
+    portugues: "Português",
+    ingles: "English",
+    abrirConfiguracoes: "Configurações",
+    atualizacaoTitulo: "Sua versão está desatualizada",
+    atualizacaoAtual: "Você está na versão {atual}. A versão {nova} já está disponível.",
+    atualizacaoPacote: "Você está na versão {atual}. A versão {nova} já está disponível: atualize pelo gerenciador de pacotes do sistema.",
+    atualizacaoBaixando: "Baixando a versão {nova}{progresso}. O app vai reabrir sozinho.",
+    atualizacaoErro: "Não deu para atualizar agora. Confira a internet e tente de novo.",
+    atualizar: "Atualizar",
+    baixar: "Baixar",
+    tentarDeNovo: "Tentar de novo",
+    depois: "Depois",
+  },
+  en: {
+    configuracoes: "Settings",
+    fechar: "Close",
+    tema: "Theme",
+    escuro: "Dark",
+    claro: "Light",
+    entrada: "Input device (microphone)",
+    saida: "Output device (sound)",
+    padrao: "System default",
+    microfone: "Microphone",
+    saidaNome: "Output",
+    semSaida: "This system always uses the default output. Change your headphones in the system settings.",
+    testarSaida: "Test output",
+    microfoneFalhou: "Could not use that microphone.",
+    idioma: "Language",
+    portugues: "Português",
+    ingles: "English",
+    abrirConfiguracoes: "Settings",
+    atualizacaoTitulo: "Your version is out of date",
+    atualizacaoAtual: "You are on version {atual}. Version {nova} is available.",
+    atualizacaoPacote: "You are on version {atual}. Version {nova} is available: update it with your system's package manager.",
+    atualizacaoBaixando: "Downloading version {nova}{progresso}. The app will reopen by itself.",
+    atualizacaoErro: "Could not update right now. Check your internet and try again.",
+    atualizar: "Update",
+    baixar: "Download",
+    tentarDeNovo: "Try again",
+    depois: "Later",
+  },
+} as const;
+
+export type Chave = keyof (typeof TEXTOS)["pt"];
+
+export function lerIdioma(): Idioma {
+  try {
+    const valor = window.localStorage.getItem(CHAVE);
+    return valor === "en" || valor === "pt" ? valor : "pt";
+  } catch {
+    return "pt";
+  }
+}
+
+let atual: Idioma = lerIdioma();
+const ouvintes = new Set<() => void>();
+
+export function definirIdioma(idioma: Idioma): void {
+  atual = idioma;
+  try {
+    window.localStorage.setItem(CHAVE, idioma);
+  } catch {
+    // Sem armazenamento: vale só até fechar a janela.
+  }
+  document.documentElement.lang = idioma === "en" ? "en" : "pt-BR";
+  for (const avisar of ouvintes) avisar();
+}
+
+export function traduzir(chave: Chave, variaveis: Record<string, string | number> = {}): string {
+  return TEXTOS[atual][chave].replace(/\{(\w+)\}/g, (_, nome: string) => String(variaveis[nome] ?? ""));
+}
+
+// Componentes que usam isto redesenham quando o idioma muda.
+export function useIdioma(): { idioma: Idioma; t: typeof traduzir } {
+  const idioma = useSyncExternalStore(
+    (avisar) => {
+      ouvintes.add(avisar);
+      return () => ouvintes.delete(avisar);
+    },
+    () => atual,
+  );
+  return { idioma, t: traduzir };
+}
+
+if (typeof document !== "undefined") document.documentElement.lang = atual === "en" ? "en" : "pt-BR";

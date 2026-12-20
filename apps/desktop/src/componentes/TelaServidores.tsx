@@ -1,7 +1,7 @@
 import ConvitesNaDm, { type AcoesConvitesDaDm } from "./ConvitesNaDm";
 import type { AcoesContatos } from "./Contatos";
 import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent, type KeyboardEvent, type MouseEvent as EventoMouse, type ReactNode } from "react";
-import { CircleAlert, HeadphoneOff, MicOff, ShieldCheck, ShieldOff, UserX, Hash, ImagePlus, Pencil, Ticket, Trash2, UserPlus, LoaderCircle, LogOut, MessageCircle, MessageSquare, Plus, RotateCw, UserRound, Users, Volume2, X } from "lucide-react";
+import { Settings, CircleAlert, HeadphoneOff, MicOff, ShieldCheck, ShieldOff, UserX, Hash, ImagePlus, Pencil, Ticket, Trash2, UserPlus, LoaderCircle, LogOut, MessageCircle, MessageSquare, Plus, RotateCw, UserRound, Users, Volume2, X } from "lucide-react";
 import { NOME_SERVIDOR_MAXIMO } from "@sapazana/shared";
 import type { AlteracaoPerfil, Canal, MudancaDeMembro, PessoaAmizade, Servidor, TipoCanal } from "../api";
 import { inicialDoNome } from "../mensagens";
@@ -24,6 +24,8 @@ import {
 } from "../servidores";
 import type { Tema } from "../tema";
 import SeletorTema from "./SeletorTema";
+import Configuracoes from "./Configuracoes";
+import { useIdioma } from "../idioma";
 import Convites, { type AcoesConvites } from "./Convites";
 import TelaConta, { type AcoesImagem, type ImagemDoPerfil, type VersoesDaConta } from "./TelaConta";
 import { FormularioCanal, JanelaRenomearCanal, ListaCanais, VisaoCanal } from "./Canais";
@@ -140,6 +142,8 @@ export default function TelaServidores({
   const usuario = sessao.fase === "ativa" || sessao.fase === "verificando" ? sessao.usuario : null;
   const [painel, setPainel] = useState<"entrar" | Servidor | null>(null);
   const [chatChamadaAberto, setChatChamadaAberto] = useState(false);
+  const [configAberta, setConfigAberta] = useState(false);
+  const { t } = useIdioma();
   // Tela da chamada (grade de pessoas, câmeras e Lives) no lugar do canal aberto.
   const [verChamada, setVerChamada] = useState(false);
   useEffect(() => {
@@ -729,6 +733,9 @@ export default function TelaServidores({
               <AvatarDaConta id={usuario.id} username={usuario.username} versao={versoesConta.avatar} />
             </button>
           )}
+          <button type="button" className="servidores__sair" aria-label={t("abrirConfiguracoes")} title={t("abrirConfiguracoes")} onClick={() => setConfigAberta(true)}>
+              <Settings aria-hidden="true" focusable="false" size={20} strokeWidth={2} />
+            </button>
           <button type="button" className="servidores__sair" aria-label="Sair da conta" title="Sair da conta" onClick={aoSair}>
             <LogOut aria-hidden="true" focusable="false" size={20} strokeWidth={2} />
           </button>
@@ -754,7 +761,10 @@ export default function TelaServidores({
                 <span className="servidores__conta-arroba">@{usuario.username}</span>
               </span>
             </button>
-            <button type="button" className="servidores__sair" aria-label="Sair da conta" title="Sair da conta" onClick={aoSair}>
+            <button type="button" className="servidores__sair" aria-label={t("abrirConfiguracoes")} title={t("abrirConfiguracoes")} onClick={() => setConfigAberta(true)}>
+              <Settings aria-hidden="true" focusable="false" size={18} strokeWidth={2} />
+            </button>
+          <button type="button" className="servidores__sair" aria-label="Sair da conta" title="Sair da conta" onClick={aoSair}>
               <LogOut aria-hidden="true" focusable="false" size={18} strokeWidth={2} />
             </button>
           </div>
@@ -783,6 +793,7 @@ export default function TelaServidores({
 
         {estreita && barraDaChamada}
         {estreita && chat}
+        {configAberta && <Configuracoes tema={tema} aoMudarTema={aoMudarTema} chamada={chamada} aoFechar={() => setConfigAberta(false)} />}
         {chamada !== null && <CenaDaChamada chamada={chamada} />}
 
         {telaDaChamada ? (

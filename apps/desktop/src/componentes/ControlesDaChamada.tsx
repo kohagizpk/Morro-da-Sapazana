@@ -25,7 +25,7 @@ import {
 
 type Dispositivos = { entradas: MediaDeviceInfo[]; saidas: MediaDeviceInfo[] };
 
-function useDispositivos(aberto: boolean): Dispositivos {
+export function useDispositivos(aberto: boolean): Dispositivos {
   const [lista, setLista] = useState<Dispositivos>({ entradas: [], saidas: [] });
   useEffect(() => {
     if (!aberto || !navigator.mediaDevices?.enumerateDevices) return;
@@ -77,7 +77,7 @@ function MedidorDoMicrofone({ fluxo }: { fluxo: MediaStream | null }) {
 }
 
 // Um bipe curto (WAV gerado aqui) tocado na saída escolhida.
-function bipe(): string {
+export function bipe(): string {
   const taxa = 8000;
   const amostras = Math.floor(taxa * 0.4);
   const buffer = new ArrayBuffer(44 + amostras * 2);
@@ -104,7 +104,7 @@ function bipe(): string {
   return URL.createObjectURL(new Blob([buffer], { type: "audio/wav" }));
 }
 
-const SUPORTA_SAIDA = typeof HTMLMediaElement !== "undefined" && "setSinkId" in HTMLMediaElement.prototype;
+export const SUPORTA_SAIDA = typeof HTMLMediaElement !== "undefined" && "setSinkId" in HTMLMediaElement.prototype;
 
 type ElementoComSaida = HTMLMediaElement & { setSinkId?: (id: string) => Promise<void> };
 

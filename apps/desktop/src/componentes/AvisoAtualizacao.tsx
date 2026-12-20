@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { isTauri } from "@tauri-apps/api/core";
 import { Download, LoaderCircle } from "lucide-react";
+import { useIdioma } from "../idioma";
 import { appElectron } from "../nativo";
 
 // Só no app instalado (Windows e Linux): procura versão nova ao abrir e a cada
@@ -58,6 +59,7 @@ export default function AvisoAtualizacao() {
   const [estado, setEstado] = useState<Estado>({ fase: "nada" });
   // "Depois": esconde esta versão até o app reabrir (uma mais nova volta a avisar).
   const [dispensada, setDispensada] = useState<string | null>(null);
+  const { t } = useIdioma();
 
   useEffect(() => {
     const procurar = appElectron ? procurarElectron : isTauri() ? procurarTauri : null;
@@ -100,25 +102,23 @@ export default function AvisoAtualizacao() {
     <aside className="atualizacao" aria-labelledby="atualizacao-titulo" aria-live="polite">
       <Download className="atualizacao__icone" aria-hidden="true" focusable="false" size={20} />
       <div className="atualizacao__texto">
-        <p id="atualizacao-titulo" className="atualizacao__titulo">Sua versão está desatualizada</p>
+        <p id="atualizacao-titulo" className="atualizacao__titulo">{t("atualizacaoTitulo")}</p>
         <p>
           {estado.fase === "baixando"
-            ? `Baixando a versão ${versao.nova}${estado.porcento === null ? "…" : ` (${estado.porcento}%)`}. O app vai reabrir sozinho.`
+            ? t("atualizacaoBaixando", { nova: versao.nova, progresso: estado.porcento === null ? "…" : ` (${estado.porcento}%)` })
             : estado.fase === "erro"
-              ? "Não deu para atualizar agora. Confira a internet e tente de novo."
-              : versao.pacote
-                ? `Você está na versão ${versao.atual}. A versão ${versao.nova} já está disponível: atualize pelo gerenciador de pacotes do sistema.`
-                : `Você está na versão ${versao.atual}. A versão ${versao.nova} já está disponível.`}
+              ? t("atualizacaoErro")
+              : t(versao.pacote ? "atualizacaoPacote" : "atualizacaoAtual", { atual: versao.atual, nova: versao.nova })}
         </p>
         {estado.fase !== "baixando" && (
           <div className="atualizacao__acoes">
             {!versao.pacote && (
               <button type="button" className="botao-conta botao-conta--principal" onClick={() => void atualizar()}>
-                {estado.fase === "erro" ? "Tentar de novo" : versao.instalar ? "Atualizar" : "Baixar"}
+                {estado.fase === "erro" ? t("tentarDeNovo") : versao.instalar ? t("atualizar") : t("baixar")}
               </button>
             )}
             <button type="button" className="botao-conta" onClick={() => { setDispensada(versao.nova); setEstado({ fase: "disponivel", versao }); }}>
-              Depois
+              {t("depois")}
             </button>
           </div>
         )}

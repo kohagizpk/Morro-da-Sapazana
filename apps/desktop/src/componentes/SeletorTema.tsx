@@ -1,4 +1,5 @@
 import { Moon, Sun } from "lucide-react";
+import { useIdioma } from "../idioma";
 import type { Tema } from "../tema";
 
 interface Props {
@@ -7,15 +8,16 @@ interface Props {
 }
 
 const OPCOES = [
-  { valor: "escuro", rotulo: "Escuro", Icone: Moon },
-  { valor: "claro", rotulo: "Claro", Icone: Sun },
+  { valor: "escuro", rotulo: "escuro", Icone: Moon },
+  { valor: "claro", rotulo: "claro", Icone: Sun },
 ] as const;
 
 // Dois botões de verdade: Tab chega neles; Enter e Espaço ativam.
 // aria-pressed informa aos leitores de tela qual está ligado.
 export default function SeletorTema({ tema, aoMudar }: Props) {
+  const { t } = useIdioma();
   return (
-    <div className="seletor-tema" role="group" aria-label="Tema">
+    <div className="seletor-tema" role="group" aria-label={t("tema")}>
       {OPCOES.map(({ valor, rotulo, Icone }) => (
         <button
           key={valor}
@@ -25,7 +27,7 @@ export default function SeletorTema({ tema, aoMudar }: Props) {
           onClick={() => aoMudar(valor)}
         >
           <Icone aria-hidden="true" focusable="false" size={16} strokeWidth={2} />
-          {rotulo}
+          {t(rotulo)}
         </button>
       ))}
     </div>

@@ -20,10 +20,11 @@ if (LINUX) {
   // do Chromium dentro do processo principal, e a tela composta pelo processador.
   // A placa de vídeo continua decodificando câmera e Live.
   app.commandLine.appendSwitch("enable-features", "WebRTCPipeWireCapturer,NetworkServiceInProcess2");
-  app.commandLine.appendSwitch("disable-features", "AudioServiceOutOfProcess");
+  app.commandLine.appendSwitch("disable-features", "AudioServiceOutOfProcess,WebRtcAllowInputVolumeAdjustment");
   app.commandLine.appendSwitch("disable-gpu-compositing");
 } else {
   app.commandLine.appendSwitch("enable-features", "WebRTCPipeWireCapturer");
+  app.commandLine.appendSwitch("disable-features", "WebRtcAllowInputVolumeAdjustment");
 }
 
 // URL inválida conta como de fora.
@@ -34,7 +35,8 @@ const doSiteUrl = (url) => {
     return false;
   }
 };
-const daPagina = (wc) => doSiteUrl(wc.getURL());
+// wc pode vir nulo (verificações que não são de uma página, como as do próprio Chromium).
+const daPagina = (wc) => wc != null && doSiteUrl(wc.getURL());
 
 app.whenReady().then(() => {
   const sessao = session.defaultSession;
