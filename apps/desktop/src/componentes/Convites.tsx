@@ -1,3 +1,4 @@
+import { formatoDeData } from "../idioma";
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
 import { ArrowRight, Check, Copy, Plus, RefreshCw, Ticket, UserPlus, X } from "lucide-react";
 import { FORMATO_CODIGO_CONVITE, type Amizade, type Convite, type ConviteCriado, type Servidor } from "../api";
@@ -17,7 +18,7 @@ interface Props {
   aoEntrar: (servidor: Servidor, jaParticipava: boolean) => void;
 }
 
-const data = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short" });
+const data = formatoDeData({ dateStyle: "short", timeStyle: "short" });
 const principal = "botao-conta botao-conta--principal";
 
 export function useEspera(ate: number | null) {

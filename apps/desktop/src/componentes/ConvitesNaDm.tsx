@@ -1,3 +1,4 @@
+import { formatoDeData } from "../idioma";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import type { ConviteRecebido, Servidor } from "../api";
 import type { GerenciadorSessao } from "../sessao";
@@ -8,7 +9,7 @@ export type AcoesConvitesDaDm = Pick<GerenciadorSessao,
   "assinar" | "revisaoConvitesDiretos" | "listarConvitesDaDm" | "entrarComConviteDireto" |
   "bloqueiosConvite" | "convidarAmigo" | "carregarServidores">;
 
-const data = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short" });
+const data = formatoDeData({ dateStyle: "short", timeStyle: "short" });
 
 export default function ConvitesNaDm({ amizadeId, servidores, acoes, abrirServidor }: {
   amizadeId: string;

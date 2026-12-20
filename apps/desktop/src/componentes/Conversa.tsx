@@ -2,6 +2,7 @@
 // O estado vem de conversa.ts (memória). Texto sempre como texto React: nada de
 // HTML, Markdown, links automáticos ou prévias. GIFs e anexos só pelo campo
 // media da mensagem, já conferido (domínio do GIF, tipo do anexo).
+import { formatoDeData, localeAtual } from "../idioma";
 import { menuDaPessoa, type AbrirPessoa } from "./CartaoPerfil";
 import {
   useEffect,
@@ -43,8 +44,8 @@ export type AcoesConversa = Pick<
   "atualizar" | "recarregar" | "carregarAnteriores" | "enviar" | "repetir" | "descartar"
 >;
 
-const HORA = new Intl.DateTimeFormat("pt-BR", { hour: "2-digit", minute: "2-digit" });
-const DATA_COMPLETA = new Intl.DateTimeFormat("pt-BR", { dateStyle: "full", timeStyle: "short" });
+const HORA = formatoDeData({ hour: "2-digit", minute: "2-digit" });
+const DATA_COMPLETA = formatoDeData({ dateStyle: "full", timeStyle: "short" });
 // Distância do fim que ainda conta como "lendo as últimas".
 const PERTO_DO_FIM_PX = 48;
 
@@ -688,7 +689,7 @@ function ItemMensagem({ mensagem, propria, aoAbrirPessoa }: { mensagem: Mensagem
   );
 }
 
-const TAMANHO = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 1 });
+const TAMANHO = { format: (n: number) => new Intl.NumberFormat(localeAtual(), { maximumFractionDigits: 1 }).format(n) };
 const tamanhoLegivel = (bytes: number) =>
   bytes < 1024 * 1024 ? `${TAMANHO.format(bytes / 1024)} KB` : `${TAMANHO.format(bytes / 1024 / 1024)} MB`;
 

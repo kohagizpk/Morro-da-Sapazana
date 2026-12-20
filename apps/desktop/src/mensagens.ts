@@ -1,5 +1,6 @@
 // Textos curtos, em português, para cada resultado da API. Nunca mostram a
 // resposta bruta do servidor, detalhes técnicos, a senha ou o token.
+import { formatoDeData } from "./idioma.ts";
 import type { Falha } from "./api";
 import type { FalhaTemporaria, MotivoFim } from "./sessao";
 
@@ -107,7 +108,7 @@ export function mensagemDeFalhaDaSessao(falha: FalhaTemporaria): string {
   return `${inicio} Tente novamente ou saia da conta.`;
 }
 
-const FORMATO_DATA_CONTA = new Intl.DateTimeFormat("pt-BR", { day: "numeric", month: "long", year: "numeric" });
+const FORMATO_DATA_CONTA = formatoDeData({ day: "numeric", month: "long", year: "numeric" });
 
 // "2026-12-15T…Z" → "15 de dezembro de 2026" (no fuso deste computador).
 export function formatarDataDaConta(iso: string): string {

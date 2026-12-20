@@ -8,6 +8,7 @@ import "@fontsource/barlow-condensed/latin-900-italic.css";
 import App from "./App";
 import AvisoAtualizacao from "./componentes/AvisoAtualizacao";
 import { aplicarTema, lerTemaSalvo } from "./tema";
+import { iniciarTraducaoDoDom } from "./traducaoDoDom";
 import "./index.css";
 
 // Aplica o tema salvo antes do primeiro desenho, para a tela não piscar.
@@ -18,6 +19,8 @@ const raiz = document.getElementById("root");
 if (!raiz) {
   throw new Error('Elemento "#root" não encontrado em index.html.');
 }
+
+iniciarTraducaoDoDom();
 
 createRoot(raiz).render(
   <StrictMode>

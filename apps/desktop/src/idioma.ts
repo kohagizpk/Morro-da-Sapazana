@@ -97,6 +97,19 @@ export function lerIdioma(): Idioma {
 let atual: Idioma = lerIdioma();
 const ouvintes = new Set<() => void>();
 
+const aoMudar = new Set<(idioma: Idioma) => void>();
+export function aoMudarIdioma(fn: (idioma: Idioma) => void): void {
+  aoMudar.add(fn);
+}
+
+// "pt-BR" ou "en-US": para datas, horas e números.
+export const localeAtual = (): string => (atual === "en" ? "en-US" : "pt-BR");
+
+// Como Intl.DateTimeFormat, mas segue o idioma na hora de formatar.
+export function formatoDeData(opcoes: Intl.DateTimeFormatOptions): { format: (data: Date | number) => string } {
+  return { format: (data) => new Intl.DateTimeFormat(localeAtual(), opcoes).format(data) };
+}
+
 export function definirIdioma(idioma: Idioma): void {
   atual = idioma;
   try {
@@ -106,6 +119,7 @@ export function definirIdioma(idioma: Idioma): void {
   }
   document.documentElement.lang = idioma === "en" ? "en" : "pt-BR";
   for (const avisar of ouvintes) avisar();
+  for (const fn of aoMudar) fn(idioma);
 }
 
 export function traduzir(chave: Chave, variaveis: Record<string, string | number> = {}): string {
