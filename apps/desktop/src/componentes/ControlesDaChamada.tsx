@@ -50,7 +50,7 @@ export function useDispositivos(aberto: boolean): Dispositivos {
 }
 
 // Barrinha com o volume do microfone, para ver se ele está pegando.
-function MedidorDoMicrofone({ fluxo }: { fluxo: MediaStream | null }) {
+export function MedidorDoMicrofone({ fluxo }: { fluxo: MediaStream | null }) {
   const barra = useRef<HTMLSpanElement>(null);
   useEffect(() => {
     const Contexto = window.AudioContext;

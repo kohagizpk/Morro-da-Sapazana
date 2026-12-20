@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from "react";
-import { Volume2, X } from "lucide-react";
-import type { Chamada } from "../chamada";
+import { Mic, Square, Volume2, X } from "lucide-react";
+import { NIVEIS_RUIDO, type Chamada, type NivelRuido } from "../chamada";
 import { definirIdioma, useIdioma, type Idioma } from "../idioma";
 import { guardarPreferencias, lerPreferencias } from "../preferenciasChamada";
 import type { Tema } from "../tema";
-import { aplicarSaida, bipe, SUPORTA_SAIDA, useDispositivos } from "./ControlesDaChamada";
+import { aplicarSaida, bipe, MedidorDoMicrofone, SUPORTA_SAIDA, useDispositivos } from "./ControlesDaChamada";
 import SeletorTema from "./SeletorTema";
 
 interface Props {
@@ -15,6 +15,8 @@ interface Props {
   aoFechar: () => void;
 }
 
+const RUIDO = { desligada: "ruidoDesligada", baixa: "ruidoBaixa", media: "ruidoMedia", alta: "ruidoAlta" } as const;
+
 // Configurações simples: tema, microfone, saída de som e idioma.
 export default function Configuracoes({ tema, aoMudarTema, chamada, aoFechar }: Props) {
   const { idioma, t } = useIdioma();
@@ -22,6 +24,9 @@ export default function Configuracoes({ tema, aoMudarTema, chamada, aoFechar }: 
   const [preferencias, setPreferencias] = useState(lerPreferencias);
   const [falhou, setFalhou] = useState(false);
   const janela = useRef<HTMLDivElement>(null);
+  const [teste, setTeste] = useState<MediaStream | null>(null);
+  const [testeFalhou, setTesteFalhou] = useState(false);
+  const retorno = useRef<HTMLAudioElement>(null);
 
   useEffect(() => {
     janela.current?.focus();
@@ -38,6 +43,59 @@ export default function Configuracoes({ tema, aoMudarTema, chamada, aoFechar }: 
       .then((fluxo) => fluxo.getTracks().forEach((faixa) => { faixa.stop(); }))
       .catch(() => {});
   }, [entradas]);
+
+  // Teste do microfone: a voz volta pela saída escolhida e o medidor mostra o nível,
+  // já com a redução de ruído escolhida.
+  async function alternarTeste() {
+    if (teste) return pararTeste();
+    setTesteFalhou(false);
+    try {
+      const bruto = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          ...(preferencias.microfone === null ? {} : { deviceId: { exact: preferencias.microfone } }),
+          echoCancellation: true,
+          noiseSuppression: preferencias.ruido !== "desligada",
+          autoGainControl: false,
+        },
+      });
+      if (preferencias.ruido === "media" || preferencias.ruido === "alta") {
+        const { filtrarMicrofone } = await import("../filtroDoMicrofone");
+        setTeste(await filtrarMicrofone(bruto, preferencias.ruido));
+      } else setTeste(bruto);
+    } catch {
+      setTesteFalhou(true);
+    }
+  }
+
+  function pararTeste() {
+    setTeste((atual) => {
+      atual?.getTracks().forEach((faixa) => {
+        faixa.stop();
+      });
+      return null;
+    });
+  }
+
+  // O som do teste sai pelo elemento de áudio; sem teste, ele fica mudo.
+  useEffect(() => {
+    const el = retorno.current;
+    if (!el) return;
+    el.srcObject = teste;
+    if (teste) {
+      aplicarSaida(el, preferencias.saida);
+      void el.play().catch(() => {});
+    }
+  }, [teste, preferencias.saida]);
+
+  // Fechar a janela, trocar de microfone ou de ruído encerra o teste.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: só reinicia quando o aparelho ou o nível mudam.
+  useEffect(() => pararTeste, [preferencias.microfone, preferencias.ruido]);
+
+  async function escolherRuido(nivel: NivelRuido) {
+    const ok = chamada ? await chamada.trocarMicrofone(chamada.microfoneId, nivel) : true;
+    setFalhou(!ok);
+    if (ok) setPreferencias(guardarPreferencias({ ruido: nivel }));
+  }
 
   async function escolherMicrofone(id: string) {
     const novo = id === "" ? null : id;
@@ -65,7 +123,7 @@ export default function Configuracoes({ tema, aoMudarTema, chamada, aoFechar }: 
   const reais = (lista: MediaDeviceInfo[]) => lista.filter((d) => d.deviceId !== "default" && d.deviceId !== "");
 
   return (
-    <div className="config__fundo" role="presentation" onMouseDown={(e) => e.target === e.currentTarget && aoFechar()}>
+    <div className="config__fundo">
       <div ref={janela} className="config" role="dialog" aria-modal="true" aria-labelledby="config-titulo" tabIndex={-1}>
         <header className="config__topo">
           <h2 id="config-titulo">{t("configuracoes")}</h2>
@@ -90,6 +148,33 @@ export default function Configuracoes({ tema, aoMudarTema, chamada, aoFechar }: 
             ))}
           </select>
         </label>
+        <label className="config__campo">
+          <span>{t("ruido")}</span>
+          <select value={preferencias.ruido} onChange={(e) => void escolherRuido(e.target.value as NivelRuido)}>
+            {NIVEIS_RUIDO.map((nivel) => (
+              <option key={nivel} value={nivel}>
+                {t(RUIDO[nivel])}
+              </option>
+            ))}
+          </select>
+        </label>
+        <button type="button" className="botao-conta" aria-pressed={teste !== null} onClick={() => void alternarTeste()}>
+          {teste ? <Square aria-hidden="true" focusable="false" size={16} /> : <Mic aria-hidden="true" focusable="false" size={16} />}
+          {teste ? t("pararTeste") : t("testarMicrofone")}
+        </button>
+        {teste && (
+          <>
+            <MedidorDoMicrofone fluxo={teste} />
+            <p className="chamada__nota">{t("testeAviso")}</p>
+          </>
+        )}
+        {testeFalhou && (
+          <p role="alert" className="chamada__nota chamada__nota--erro">
+            {t("testeFalhou")}
+          </p>
+        )}
+        {/* biome-ignore lint/a11y/useMediaCaption: é a voz da própria pessoa, sem legenda */}
+        <audio ref={retorno} hidden />
         {falhou && (
           <p role="alert" className="chamada__nota chamada__nota--erro">
             {t("microfoneFalhou")}
