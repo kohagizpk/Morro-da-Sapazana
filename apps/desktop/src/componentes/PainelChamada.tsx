@@ -2,7 +2,7 @@
 // canal e Entrar), a barra com Mutar e Sair que acompanha a pessoa em qualquer
 // tela, e o som das outras pessoas. O motor está em ../chamada.ts.
 import type { AbrirPessoa } from "./CartaoPerfil";
-import { useEffect, useRef, useState, type MouseEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import {
   CircleAlert,
   Headphones,
@@ -16,6 +16,7 @@ import {
   Plus,
   Video,
   VideoOff,
+  X,
   Volume2,
 } from "lucide-react";
 import { AjustesDeAudio, aplicarSaida, MenuDaLive } from "./ControlesDaChamada";
@@ -25,7 +26,7 @@ import { inicialDoNome, MENSAGENS_DA_CHAMADA } from "../mensagens";
 import type { GerenciadorSessao } from "../sessao";
 import Contagem from "./Contagem";
 import Foto from "./Foto";
-import { BotaoJuntos, PainelJuntos } from "./Juntos";
+import { BotaoJuntos } from "./Juntos";
 
 export type AcoesMembros = Pick<GerenciadorSessao, "listarMembros">;
 
@@ -58,7 +59,7 @@ function useMembros(serverId: string, acoes: AcoesMembros, naChamada: string[]):
 }
 
 // Botão direito numa pessoa da chamada: volume só para quem ouve (0 a 100%).
-function MenuDeVolume({ nome, volume, posicao, aoMudar, aoFechar }: {
+export function MenuDeVolume({ nome, volume, posicao, aoMudar, aoFechar }: {
   nome: string;
   volume: number;
   posicao: { x: number; y: number };
@@ -291,12 +292,17 @@ export default function PainelChamada({
   );
 }
 
-// Nomes de quem está na chamada (e de quem escreveu no chat dela).
-export function useNomesDaChamada(chamada: Chamada | null, acoes: AcoesMembros): Map<string, string> | null {
+// Quem está na chamada (e quem escreveu no chat dela): o perfil, para o cartão e o
+// menu da pessoa, e os nomes.
+export function useMembrosDaChamada(
+  chamada: Chamada | null,
+  acoes: AcoesMembros,
+): { membros: Map<string, PessoaAmizade> | null; nomes: Map<string, string> | null } {
   const fase = chamada?.fase;
   const serverId = fase === undefined || fase.fase === "fora" ? "" : fase.serverId;
   const membros = useMembros(serverId, acoes, chamada ? [...chamada.pessoas().keys(), ...chamada.chat.map((m) => m.de)] : []);
-  return membros && new Map([...membros].map(([id, pessoa]) => [id, pessoa.displayName]));
+  const nomes = useMemo(() => membros && new Map([...membros].map(([id, pessoa]) => [id, pessoa.displayName])), [membros]);
+  return { membros, nomes };
 }
 
 // Controles da chamada, só os ícones (o nome de cada um vai no title e para o
@@ -409,22 +415,18 @@ export function BarraDaChamada({
   );
 }
 
-// Na área principal: aviso de câmera/microfone e o Juntos, de altura limitada e
-// rolando por dentro. Câmeras e Lives ficam na tela da chamada (TelaDaChamada).
-export function CenaDaChamada({ chamada, nomes }: { chamada: Chamada; nomes: Map<string, string> | null }) {
-  if (chamada.fase.fase === "fora") return null;
+// Aviso de câmera ou Live que não ligou: pequeno, por cima da tela, com X para
+// fechar. Câmeras, Lives e o Juntos ficam na tela da chamada (TelaDaChamada).
+export function CenaDaChamada({ chamada }: { chamada: Chamada }) {
+  if (chamada.fase.fase === "fora" || chamada.erroMidia === null) return null;
   return (
-    <>
-      {chamada.erroMidia !== null && (
-        <p role="alert" className="painel-sessao__alerta">
-          <CircleAlert aria-hidden="true" focusable="false" size={16} />
-          {MENSAGENS_DA_CHAMADA[chamada.erroMidia]}
-        </p>
-      )}
-      <div className="chamada__cena">
-        {chamada.fase.fase !== "entrando" && <PainelJuntos chamada={chamada} nomes={nomes} />}
-      </div>
-    </>
+    <div role="alert" className="chamada__aviso">
+      <CircleAlert aria-hidden="true" focusable="false" size={16} />
+      <span>{MENSAGENS_DA_CHAMADA[chamada.erroMidia]}</span>
+      <button type="button" className="chamada__aviso-fechar" aria-label="Fechar o aviso" title="Fechar" onClick={() => chamada.limparErroMidia()}>
+        <X aria-hidden="true" focusable="false" size={16} />
+      </button>
+    </div>
   );
 }
 

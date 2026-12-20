@@ -406,6 +406,13 @@ export default function Conversa({
           aria-invalid={erro !== null && contador > MENSAGEM_MAXIMO}
           aria-describedby="contador-mensagem"
           onKeyDown={aoTecla}
+          // Colar uma imagem (print, cópia do navegador) envia como anexo, com o texto já escrito.
+          onPaste={(evento) => {
+            const arquivo = [...evento.clipboardData.files].find((f) => /^(image|video|audio)\//.test(f.type));
+            if (!arquivo || !midia) return;
+            evento.preventDefault();
+            void anexar(arquivo);
+          }}
           onChange={(evento) => {
             setRascunho(evento.target.value);
             if (erro !== null) setErro(null);

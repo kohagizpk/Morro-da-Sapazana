@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { existsSync, readdirSync } from "node:fs";
 import path from "node:path";
+import { Readable } from "node:stream";
 import { afterEach, beforeEach, describe, it } from "node:test";
 import { ANEXO_MAXIMO_BYTES, FAVORITOS_GIF_MAXIMO } from "@sapazana/shared";
 import type { FastifyInstance } from "fastify";
@@ -41,7 +42,8 @@ const AMOSTRAS: [string, Buffer][] = [
   ["audio/wav", Buffer.concat([Buffer.from("RIFF\0\0\0\0WAVEfmt "), Buffer.alloc(10)])],
   ["audio/flac", Buffer.concat([Buffer.from("fLaC"), Buffer.alloc(20)])],
 ];
-const JPEG = AMOSTRAS[0][1];
+// PNG: o JPEG de verdade é refeito sem EXIF (teste próprio abaixo).
+const ARQUIVO = AMOSTRAS[1][1];
 
 describe("tipo real dos anexos", () => {
   it("reconhece os formatos comuns pelos bytes", () => {
@@ -171,29 +173,29 @@ describe("GIFs e anexos pela API", () => {
 
   it("anexo: tipo pelos bytes, entrega com Range e entra na mensagem", async () => {
     const ana = await conta("sapo_anexo");
-    assert.equal((await anexar(undefined, JPEG)).statusCode, 401);
-    const r = await anexar(ana.auth, JPEG, "video/mp4", "férias\u0000/praia.jpg");
+    assert.equal((await anexar(undefined, ARQUIVO)).statusCode, 401);
+    const r = await anexar(ana.auth, ARQUIVO, "video/mp4", "férias\u0000/praia.jpg");
     assert.equal(r.statusCode, 201, r.body);
     const { attachment } = r.json() as { attachment: { id: string; type: string; name: string; size: number } };
     assert.deepEqual(
       { ...attachment, id: "" },
-      { id: "", type: "image/jpeg", name: "fériaspraia.jpg", size: JPEG.length },
+      { id: "", type: "image/png", name: "fériaspraia.jpg", size: ARQUIVO.length },
     );
 
     const inteiro = await app.inject({ method: "GET", url: `/attachments/${attachment.id}` });
     assert.equal(inteiro.statusCode, 200);
-    assert.equal(inteiro.headers["content-type"], "image/jpeg");
+    assert.equal(inteiro.headers["content-type"], "image/png");
     assert.equal(inteiro.headers["cross-origin-resource-policy"], "cross-origin");
     assert.match(String(inteiro.headers["content-security-policy"]), /sandbox/);
-    assert.deepEqual(inteiro.rawPayload, JPEG);
+    assert.deepEqual(inteiro.rawPayload, ARQUIVO);
     const parte = await app.inject({
       method: "GET",
       url: `/attachments/${attachment.id}`,
       headers: { range: "bytes=2-5" },
     });
     assert.equal(parte.statusCode, 206);
-    assert.equal(parte.headers["content-range"], `bytes 2-5/${JPEG.length}`);
-    assert.deepEqual(parte.rawPayload, JPEG.subarray(2, 6));
+    assert.equal(parte.headers["content-range"], `bytes 2-5/${ARQUIVO.length}`);
+    assert.deepEqual(parte.rawPayload, ARQUIVO.subarray(2, 6));
     assert.equal((await app.inject({ method: "GET", url: `/attachments/${randomUUID()}` })).statusCode, 404);
 
     const url = await canal(ana.auth);
@@ -207,7 +209,7 @@ describe("GIFs e anexos pela API", () => {
     });
     assert.equal((await postar(ana.auth, url, corpo)).statusCode, 200);
     // Mesmo clientMessageId com outra mídia: conflito.
-    const outro = (await anexar(ana.auth, JPEG)).json() as { attachment: { id: string } };
+    const outro = (await anexar(ana.auth, ARQUIVO)).json() as { attachment: { id: string } };
     assert.equal(
       (await postar(ana.auth, url, { ...corpo, media: { kind: "file", id: outro.attachment.id } })).statusCode,
       409,
@@ -220,10 +222,10 @@ describe("GIFs e anexos pela API", () => {
 
   it("anexo: recusa quando o espaço total do servidor acabou", async () => {
     await app.close();
-    app = await abrir({ cotaTotalAnexos: JPEG.length + 10 });
+    app = await abrir({ cotaTotalAnexos: ARQUIVO.length + 10 });
     const ana = await conta("sapo_ana");
-    assert.equal((await anexar(ana.auth, JPEG)).statusCode, 201);
-    assert.equal((await anexar(ana.auth, JPEG)).statusCode, 507);
+    assert.equal((await anexar(ana.auth, ARQUIVO)).statusCode, 201);
+    assert.equal((await anexar(ana.auth, ARQUIVO)).statusCode, 507);
   });
 
   it("anexo: recusa formato estranho, arquivo grande demais e anexo de outra conta", async () => {
@@ -235,7 +237,7 @@ describe("GIFs e anexos pela API", () => {
     // Nada sobra na pasta depois das recusas.
     assert.deepEqual(readdirSync(path.join(temporaria.pasta, "anexos")), []);
 
-    const daBia = (await anexar(bia.auth, JPEG)).json() as { attachment: { id: string } };
+    const daBia = (await anexar(bia.auth, ARQUIVO)).json() as { attachment: { id: string } };
     const url = await canal(ana.auth);
     const tentativa = await postar(ana.auth, url, {
       text: "",
@@ -245,10 +247,39 @@ describe("GIFs e anexos pela API", () => {
     assert.equal(tentativa.statusCode, 400);
   });
 
+  it("anexo: foto JPEG perde o EXIF (GPS); sem Content-Length, recusa; cache só privado", async () => {
+    const ana = await conta("sapo_exif");
+    const sharp = (await import("sharp")).default;
+    const foto = await sharp({ create: { width: 8, height: 8, channels: 3, background: "#3a5" } })
+      .jpeg()
+      .withExifMerge({ IFD0: { Copyright: "segredo-do-gps" } })
+      .toBuffer();
+    assert.ok(foto.includes("segredo-do-gps"), "a amostra tem EXIF");
+    const r = await anexar(ana.auth, foto);
+    assert.equal(r.statusCode, 201, r.body);
+    const { attachment } = r.json() as { attachment: { id: string; type: string; size: number } };
+    const baixado = await app.inject({ method: "GET", url: `/attachments/${attachment.id}` });
+    assert.equal(attachment.type, "image/jpeg");
+    assert.equal(baixado.rawPayload.length, attachment.size);
+    assert.ok(!baixado.rawPayload.includes("segredo-do-gps"), "EXIF removido");
+    assert.match(String(baixado.headers["cache-control"]), /^private/);
+    // Imagem que a biblioteca não abre: recusa e não deixa sobra.
+    assert.equal((await anexar(ana.auth, AMOSTRAS[0][1])).statusCode, 415);
+
+    const semTamanho = await app.inject({
+      method: "POST",
+      url: "/attachments?name=x.png",
+      headers: { authorization: ana.auth, "content-type": "application/octet-stream" },
+      // Fluxo: vai sem Content-Length.
+      payload: Readable.from([ARQUIVO]),
+    });
+    assert.equal(semTamanho.statusCode, 411);
+  });
+
   it("anexo sem mensagem some depois de um dia; com mensagem, fica", async () => {
     const ana = await conta("sapo_limpo");
-    const solto = (await anexar(ana.auth, JPEG)).json() as { attachment: { id: string } };
-    const usado = (await anexar(ana.auth, JPEG)).json() as { attachment: { id: string } };
+    const solto = (await anexar(ana.auth, ARQUIVO)).json() as { attachment: { id: string } };
+    const usado = (await anexar(ana.auth, ARQUIVO)).json() as { attachment: { id: string } };
     const url = await canal(ana.auth);
     assert.equal(
       (
@@ -260,6 +291,9 @@ describe("GIFs e anexos pela API", () => {
       ).statusCode,
       201,
     );
+    // Um GIF não tem $.id: antes, isso travava a limpeza de todos os anexos.
+    const gif = { kind: "gif", url: "https://media.tenor.com/a/x.gif", width: 320, height: 240 };
+    assert.equal((await postar(ana.auth, url, { text: "", clientMessageId: randomUUID(), media: gif })).statusCode, 201);
     await app.close();
     relogio += 2 * UM_DIA_MS;
     app = await abrir();

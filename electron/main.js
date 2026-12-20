@@ -16,13 +16,15 @@ const ORIGEM = new URL(SITE).origin;
 if (process.platform === "linux") app.commandLine.appendSwitch("ozone-platform-hint", "auto");
 app.commandLine.appendSwitch("enable-features", "WebRTCPipeWireCapturer");
 
-const daPagina = (wc) => {
+// URL inválida conta como de fora.
+const doSiteUrl = (url) => {
   try {
-    return new URL(wc.getURL()).origin === ORIGEM;
+    return new URL(url).origin === ORIGEM;
   } catch {
     return false;
   }
 };
+const daPagina = (wc) => doSiteUrl(wc.getURL());
 
 app.whenReady().then(() => {
   const sessao = session.defaultSession;
@@ -44,7 +46,7 @@ app.whenReady().then(() => {
 
   // Só a nossa página fala com o som da Live (só no Linux).
   if (audio) {
-    const doSite = (e) => e.senderFrame && new URL(e.senderFrame.url).origin === ORIGEM;
+    const doSite = (e) => e.senderFrame && doSiteUrl(e.senderFrame.url);
     ipcMain.handle("audio:listar", (e) => (doSite(e) ? audio.listar() : []));
     ipcMain.handle("audio:transmitir", (e, opcao) => {
       if (!doSite(e) || !Number.isInteger(opcao)) throw new Error("recusado");
@@ -68,12 +70,14 @@ app.whenReady().then(() => {
     if (/^https?:/.test(url)) void shell.openExternal(url);
     return { action: "deny" };
   });
-  janela.webContents.on("will-navigate", (e, url) => {
-    if (new URL(url).origin !== ORIGEM) {
-      e.preventDefault();
-      if (/^https?:/.test(url)) void shell.openExternal(url);
-    }
-  });
+  const soDoSite = (e, url) => {
+    if (doSiteUrl(url)) return;
+    e.preventDefault();
+    if (/^https?:/.test(url)) void shell.openExternal(url);
+  };
+  janela.webContents.on("will-navigate", soDoSite);
+  // Um redirecionamento do servidor também não pode levar a janela para fora.
+  janela.webContents.on("will-redirect", soDoSite);
 });
 
 app.on("window-all-closed", () => {

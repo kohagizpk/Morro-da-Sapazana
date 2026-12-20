@@ -29,7 +29,7 @@ import TelaConta, { type AcoesImagem, type ImagemDoPerfil, type VersoesDaConta }
 import { FormularioCanal, JanelaRenomearCanal, ListaCanais, VisaoCanal } from "./Canais";
 import type { Chamada } from "../chamada";
 import { IconeDoServidor, JanelaDoIcone, removerIcone, type AcoesIcone } from "./IconeDoServidor";
-import PainelChamada, { BarraDaChamada, CenaDaChamada, SomDaChamada, useNomesDaChamada, type AcoesMembros } from "./PainelChamada";
+import PainelChamada, { BarraDaChamada, CenaDaChamada, SomDaChamada, useMembrosDaChamada, type AcoesMembros } from "./PainelChamada";
 import Foto from "./Foto";
 import CartaoPerfil, { type AcoesPerfil, type MenuDaPessoa, type RelacaoAmizade } from "./CartaoPerfil";
 import ListaMembros from "./ListaMembros";
@@ -542,7 +542,7 @@ export default function TelaServidores({
   // Lista de membros na direita: só com o servidor aberto e a janela larga.
   const mostrarMembros = !estreita && usuario !== null && ativo !== null && visao === "servidores" && !criando;
   const ondeDaChamada = [canalDaChamada?.name, servidorDaChamada?.name].filter(Boolean).join(" · ") || "voz";
-  const nomesDaChamada = useNomesDaChamada(chamada, imagens);
+  const { membros: membrosDaChamada, nomes: nomesDaChamada } = useMembrosDaChamada(chamada, imagens);
   const emChamada = chamada !== null && chamada.fase.fase === "dentro";
   // O chat da chamada abre na coluna da direita, no lugar dos membros (em tela estreita, na área principal).
   const chatDaChamada = emChamada && chatChamadaAberto;
@@ -744,13 +744,15 @@ export default function TelaServidores({
 
         {estreita && barraDaChamada}
         {estreita && chat}
-        {chamada !== null && <CenaDaChamada chamada={chamada} nomes={nomesDaChamada} />}
+        {chamada !== null && <CenaDaChamada chamada={chamada} />}
 
         {telaDaChamada ? (
           <div className="servidores__conteudo servidores__conteudo--chamada">
             <TelaDaChamada
               chamada={chamada}
               nomes={nomesDaChamada}
+              membros={membrosDaChamada}
+              aoAbrirPessoa={abrirCartao}
               idConta={usuario.id}
               falando={falando}
               nomeDoCanal={ondeDaChamada}

@@ -1,6 +1,6 @@
 # Privacidade na versão local do Morro da Sapazana
 
-Atualização de 17 de dezembro de 2026. Este aviso descreve a instalação local com canais, amizades e conversas privadas. A operação pública ainda está em preparação. As mensagens só podem ser usadas com dados fictícios: ainda não use o chat com dados reais.
+Atualização de 19 de dezembro de 2026. Este aviso descreve a instalação local com canais, amizades e conversas privadas. A operação pública ainda está em preparação. As mensagens só podem ser usadas com dados fictícios: ainda não use o chat com dados reais.
 
 **Contato do projeto** — Julia, juliazpk@tutamail.com. O aplicativo usa o servidor local deste computador. Quem administra a instalação pode acessar o banco. Julia não recebe automaticamente contas ou dados de instalações independentes. Em outra instalação, peça também ao administrador a identificação do responsável, seus contatos e o aviso daquela operação.
 
@@ -15,6 +15,8 @@ Atualização de 17 de dezembro de 2026. Este aviso descreve a instalação loca
 - **Foto de perfil e banner (opcionais).** O servidor nunca guarda o arquivo enviado: refaz a imagem em WebP, num tamanho fixo, sem metadados (localização, câmera, data). Quem souber o identificador da conta pode ver a foto e o banner, como o @ e o nome. Trocar ou remover apaga a versão anterior; excluir a conta apaga as duas. As fotos entram nas cópias de segurança do servidor.
 - **Ícone do servidor (opcional).** Mesmas regras: só o dono do servidor troca ou remove; apagar o servidor apaga o ícone.
 - **Chamadas de voz.** O áudio vai direto entre as pessoas da chamada, sem passar pelo nosso servidor e sem ser gravado. Para achar o caminho, o app consulta um servidor público de STUN (Cloudflare), que vê o endereço IP de quem chama, e as pessoas na mesma chamada também veem o IP umas das outras. O nosso servidor só sabe quem está em cada chamada enquanto ela acontece; nada disso é guardado. O microfone só é ligado ao entrar numa chamada e é solto ao sair.
+- **Anexos e GIFs.** Fotos JPEG e WebP anexadas são refeitas pelo servidor sem metadados (localização, câmera, data). Vídeos, áudios, PNG e HEIC vão como foram enviados: um vídeo de celular pode levar o local onde foi gravado. Os anexos não entram nas cópias de segurança. Na pesquisa de GIFs o servidor repassa o termo ao Tenor (Google) e ao Klipy, sem identificar você; ao ver um GIF, o app o baixa direto deles, que veem o seu IP.
+- **Quem assiste.** Na chamada, as outras pessoas veem quem está assistindo a cada Live.
 - Para limitar abuso, o servidor usa IP ou identificador da conta em contadores temporários em memória. O aplicativo salva a preferência de tema no dispositivo. A versão Web também salva o código de renovação do login. O código da API não registra o conteúdo das requisições no terminal.
 - A versão local usa o SQLite no computador. O fluxo de conta não depende de hospedagem externa. A cópia manual, a área de transferência e os backups que você fizer ficam sob seu controle.
 

@@ -276,6 +276,15 @@ describe("tempo real: entrada na conexão", () => {
     });
   });
 
+  it("conexões já autenticadas não contam no limite por IP (CGNAT)", async () => {
+    await comServidor({ conexoesPorIp: 2 }, async (a) => {
+      const { ana } = await comunidade(a);
+      await a.cliente().autenticar(ana.token);
+      await a.cliente().autenticar(ana.token);
+      assert.equal(await a.cliente().aberto, true, "as logadas liberam a cota de quem ainda não autenticou");
+    });
+  });
+
   it("limites de comandos, de conexões por conta e no total", async () => {
     await comServidor(
       { comandos: { maximo: 4, janelaMs: 10_000 }, conexoesPorConta: 2, conexoesTotais: 4 },
@@ -857,6 +866,36 @@ describe("2.1 · chamadas de voz", () => {
       await ate(A, "call.joined");
       await espera(200);
       assert.ok(!A.eventos.some((e) => e.type === "call.together"));
+    });
+  });
+
+  it("Juntos: só a dona troca ou encerra; quem assiste a Live de quem chega a quem entende", async () => {
+    await comServidor({}, async (a) => {
+      const { ana, bia, S, vozGeral: geral } = await comunidade(a);
+      const [A, B] = [a.cliente(), a.cliente()];
+      await A.autenticar(ana.token);
+      await B.autenticar(bia.token);
+      const video = { tipo: "youtube", id: "dQw4w9WgXcQ" };
+      for (const c of [A, B]) c.enviar({ type: "call.chat.enable" });
+      A.enviar({ type: "call.join", serverId: S, channelId: geral });
+      await ate(A, "call.joined");
+      A.enviar({ type: "call.watching", ids: [] });
+      B.enviar({ type: "call.join", serverId: S, channelId: geral });
+      await ate(B, "call.joined");
+      B.enviar({ type: "call.watching", ids: [ana.id] });
+      assert.deepEqual(await ate(A, "call.watching"), { type: "call.watching", from: bia.id, ids: [ana.id] });
+      assert.deepEqual(await ate(B, "call.watching"), { type: "call.watching", from: ana.id, ids: [] });
+
+      A.enviar({ type: "call.together", media: video, playing: true, position: 0 });
+      assert.equal((await ate(B, "call.together")).owner, ana.id);
+      // Bia pausa (pode), mas encerrar não: o estado volta para ela.
+      B.enviar({ type: "call.together", media: video, playing: false, position: 5 });
+      assert.equal((await ate(A, "call.together")).playing, false);
+      B.enviar({ type: "call.together", media: null, playing: false, position: 0 });
+      const devolvido = await ate(B, "call.together");
+      assert.deepEqual([devolvido.media, devolvido.owner], [video, ana.id]);
+      A.enviar({ type: "call.together", media: null, playing: false, position: 0 });
+      assert.equal((await ate(B, "call.together")).media, null);
     });
   });
 

@@ -100,12 +100,77 @@ export function registrarRotasAnexos(
   const cotaTotal = opcoes.cotaTotal ?? COTA_TOTAL_ANEXOS_BYTES;
   const contaDaSessao = consultarSessao(app, db);
   const arquivo = (id: string) => path.join(pasta, id);
+  // Bytes de envios em andamento, por conta e no total (um processo só).
+  const reservas = new Map<string, number>();
+  let reservadoTotal = 0;
+  // Uma foto refeita por vez: o piloto tem 512 MB.
+  let filaFotos: Promise<unknown> = Promise.resolve();
+
+  async function receberAnexo(
+    requisicao: FastifyRequest<{ Querystring: { name?: unknown } }>,
+    resposta: FastifyReply,
+    corpo: NodeJS.ReadableStream,
+    idConta: string,
+    declarado: number,
+  ) {
+    const nomeBruto = requisicao.query.name;
+    const nome = limparNomeDoAnexo(typeof nomeBruto === "string" ? nomeBruto : "");
+    const id = randomUUID();
+    const parte = arquivo(`${id}.parte`);
+    const { fluxo, estado } = medidor(Math.min(declarado, ANEXO_MAXIMO_BYTES));
+    try {
+      await mkdir(pasta, { recursive: true });
+      await pipeline(corpo, fluxo, createWriteStream(parte, { flags: "wx" }));
+    } catch (erro) {
+      await rm(parte, { force: true });
+      if ((erro as Error).message === "grande-demais") {
+        // O resto do corpo não é lido: fecha a conexão depois de responder.
+        resposta.header("connection", "close");
+        return resposta.code(413).send({ erro: "Envie um arquivo de até 25 MB." });
+      }
+      throw erro;
+    }
+    const tipo = tipoDoArquivo(estado.cabeca);
+    if (tipo === null || estado.total === 0) {
+      await rm(parte, { force: true });
+      return resposta.code(415).send({ erro: "Envie uma imagem, um vídeo ou um áudio num formato comum." });
+    }
+    let tamanho = estado.total;
+    // Fotos de celular trazem EXIF com GPS: guarda só a versão refeita, sem metadados.
+    if (tipo === "image/jpeg" || tipo === "image/webp") {
+      const limpa = arquivo(`${id}.limpa`);
+      const vez = filaFotos.then(async () => {
+        try {
+          const { semMetadados } = await import("./imagens.ts");
+          return await semMetadados(parte, limpa, tipo);
+        } catch {
+          return null; // sharp indisponível na hospedagem: segue com o original
+        }
+      });
+      filaFotos = vez.catch(() => {});
+      const refeita = await vez;
+      if (refeita === false) {
+        await rm(parte, { force: true });
+        await rm(limpa, { force: true });
+        return resposta.code(415).send({ erro: "Não deu para abrir essa imagem. Tente outra." });
+      }
+      if (refeita) {
+        await rename(limpa, parte);
+        tamanho = (await stat(parte)).size;
+      }
+    }
+    await rename(parte, arquivo(id));
+    await db.run(sql`INSERT INTO attachments (id, owner_id, type, name, size, created_at)
+      VALUES (${id}, ${idConta}, ${tipo}, ${nome}, ${tamanho}, ${new Date(agora()).toISOString()})`);
+    return resposta.code(201).send({ attachment: { id, type: tipo, name: nome, size: tamanho } });
+  }
 
   const limpar = async () => {
     const prazo = new Date(agora() - UM_DIA_MS).toISOString();
+    // GIFs não têm $.id: sem o IS NOT NULL, um NULL na lista faria o NOT IN nunca valer.
     const vencidos = (await db.all(sql`DELETE FROM attachments WHERE created_at <= ${prazo} AND id NOT IN (
-      SELECT json_extract(media, '$.id') FROM channel_messages WHERE media IS NOT NULL
-      UNION SELECT json_extract(media, '$.id') FROM direct_messages WHERE media IS NOT NULL) RETURNING id`)) as [
+      SELECT json_extract(media, '$.id') FROM channel_messages WHERE json_extract(media, '$.id') IS NOT NULL
+      UNION SELECT json_extract(media, '$.id') FROM direct_messages WHERE json_extract(media, '$.id') IS NOT NULL) RETURNING id`)) as [
       string,
     ][];
     for (const [id] of vencidos) await rm(arquivo(id), { force: true });
@@ -162,47 +227,35 @@ export function registrarRotasAnexos(
         const corpo = requisicao.body as NodeJS.ReadableStream | undefined;
         if (corpo === undefined || typeof corpo.pipe !== "function")
           return resposta.code(400).send({ erro: "Envie o arquivo no corpo." });
-        const declarado = Number(requisicao.headers["content-length"] ?? 0);
+        // Sem tamanho declarado não dá para reservar a cota: recusa.
+        const declarado = Number(requisicao.headers["content-length"]);
+        if (!Number.isSafeInteger(declarado) || declarado <= 0)
+          return resposta.code(411).header("connection", "close").send({ erro: "Envie o tamanho do arquivo (Content-Length)." });
         if (declarado > ANEXO_MAXIMO_BYTES)
           return resposta.code(413).header("connection", "close").send({ erro: "Envie um arquivo de até 25 MB." });
+        // Reserva o tamanho declarado logo depois de conferir (sem await entre os dois):
+        // envios ao mesmo tempo não passam juntos da cota.
         const [usado] = (await db.get(
           sql`SELECT COALESCE(SUM(size), 0) FROM attachments WHERE owner_id = ${idConta}`,
         )) as [number];
-        if (usado + Math.max(declarado, 1) > COTA_ANEXOS_BYTES)
+        const [todos] = (await db.get(sql`SELECT COALESCE(SUM(size), 0) FROM attachments`)) as [number];
+        const reservadoDaConta = reservas.get(idConta) ?? 0;
+        if (usado + reservadoDaConta + declarado > COTA_ANEXOS_BYTES)
           return resposta.code(413).send({
             erro: "Você chegou ao limite de 500 MB em anexos. Eles liberam espaço quando as mensagens vencem.",
           });
-
-        const [todos] = (await db.get(sql`SELECT COALESCE(SUM(size), 0) FROM attachments`)) as [number];
-        if (todos + Math.max(declarado, 1) > cotaTotal)
+        if (todos + reservadoTotal + declarado > cotaTotal)
           return resposta.code(507).send({ erro: "O espaço de anexos do servidor está cheio. Tente de novo mais tarde." });
-
-        const nomeBruto = requisicao.query.name;
-        const nome = limparNomeDoAnexo(typeof nomeBruto === "string" ? nomeBruto : "");
-        const id = randomUUID();
-        const parte = arquivo(`${id}.parte`);
-        const { fluxo, estado } = medidor(ANEXO_MAXIMO_BYTES);
+        reservas.set(idConta, reservadoDaConta + declarado);
+        reservadoTotal += declarado;
         try {
-          await mkdir(pasta, { recursive: true });
-          await pipeline(corpo, fluxo, createWriteStream(parte, { flags: "wx" }));
-        } catch (erro) {
-          await rm(parte, { force: true });
-          if ((erro as Error).message === "grande-demais") {
-            // O resto do corpo não é lido: fecha a conexão depois de responder.
-            resposta.header("connection", "close");
-            return resposta.code(413).send({ erro: "Envie um arquivo de até 25 MB." });
-          }
-          throw erro;
+          return await receberAnexo(requisicao, resposta, corpo, idConta, declarado);
+        } finally {
+          const resto = (reservas.get(idConta) ?? 0) - declarado;
+          if (resto > 0) reservas.set(idConta, resto);
+          else reservas.delete(idConta);
+          reservadoTotal -= declarado;
         }
-        const tipo = tipoDoArquivo(estado.cabeca);
-        if (tipo === null || estado.total === 0) {
-          await rm(parte, { force: true });
-          return resposta.code(415).send({ erro: "Envie uma imagem, um vídeo ou um áudio num formato comum." });
-        }
-        await rename(parte, arquivo(id));
-        await db.run(sql`INSERT INTO attachments (id, owner_id, type, name, size, created_at)
-          VALUES (${id}, ${idConta}, ${tipo}, ${nome}, ${estado.total}, ${new Date(agora()).toISOString()})`);
-        return resposta.code(201).send({ attachment: { id, type: tipo, name: nome, size: estado.total } });
       },
     );
 
@@ -213,10 +266,13 @@ export function registrarRotasAnexos(
             | [string, string, number]
             | undefined)
         : undefined;
-      if (linha === undefined) return resposta.code(404).send({ erro: "Anexo não encontrado." });
+      // Linha sem arquivo (backup antigo restaurado, disco perdido): também 404.
+      const existe = linha !== undefined && (await stat(arquivo(id)).then(() => true, () => false));
+      if (linha === undefined || !existe) return resposta.code(404).send({ erro: "Anexo não encontrado." });
       const [tipo, nome, tamanho] = linha;
       resposta
-        .header("cache-control", "public, max-age=31536000, immutable")
+        // private: proxies e CDNs não guardam arquivos de conversas privadas.
+        .header("cache-control", "private, max-age=31536000, immutable")
         .header("cross-origin-resource-policy", "cross-origin")
         .header("content-security-policy", "default-src 'none'; sandbox")
         .header("content-disposition", `inline; filename*=UTF-8''${encodeURIComponent(nome)}`)

@@ -437,9 +437,12 @@ export function lerLinkJuntos(texto: string): LinkJuntos | null {
 
 export const WS_CAMINHO = "/ws";
 // Maior quadro aceito do cliente. Um JWT tem cerca de 300 bytes; a descrição
-// de conexão de uma chamada (2.1), com todos os candidatos, fica abaixo de 8 KB.
-export const WS_QUADRO_MAXIMO_BYTES = 12 * 1024;
-export const SDP_MAXIMO_CARACTERES = 10_000;
+// de conexão de uma chamada (2.1) cresce a cada câmera ou Live ligada (cada uma
+// deixa uma linha de mídia, mesmo depois de desligada) e com muitas redes no
+// aparelho. Com 12 KB, ligar e desligar a câmera algumas vezes derrubava a
+// pessoa da chamada (RangeError no servidor).
+export const WS_QUADRO_MAXIMO_BYTES = 64 * 1024;
+export const SDP_MAXIMO_CARACTERES = 48_000;
 // Chamada em malha: cada pessoa manda o áudio para todas as outras.
 export const CHAMADA_MAXIMO_PARTICIPANTES = 8;
 
@@ -485,7 +488,11 @@ export type ComandoWs =
   | { type: "notices.enable" }
   // 2.7: o que a chamada toca junto (media null: encerra a atividade).
   // position em segundos. Só quem mandou "call.chat.enable" recebe.
-  | { type: "call.together"; media: MidiaJuntos | null; playing: boolean; position: number };
+  | { type: "call.together"; media: MidiaJuntos | null; playing: boolean; position: number }
+  // De quem esta janela assiste a Live agora (ids das contas). Mandar uma vez
+  // (mesmo vazio) logo depois do "call.joined" diz que a janela entende
+  // "call.watching" e o "owner" do "call.together"; versões antigas não mandam e não recebem.
+  | { type: "call.watching"; ids: string[] };
 
 export type EventoWs =
   // Apenas invalida as listas privadas. Dados vêm dos GET autenticados.
@@ -528,8 +535,11 @@ export type EventoWs =
   // 2.3: inclusive de volta para quem enviou (confirma e mantém a ordem).
   | { type: "call.chat"; from: string; text: string; sentAt: string }
   // 2.7: a atividade da chamada, com a posição já atualizada pelo servidor na
-  // hora do envio. Chega também a quem entra depois.
-  | { type: "call.together"; from: string; media: MidiaJuntos | null; playing: boolean; position: number };
+  // hora do envio. Chega também a quem entra depois. owner: quem colocou a
+  // mídia (só ela troca ou encerra para todos); só para quem mandou "call.watching".
+  | { type: "call.together"; from: string; media: MidiaJuntos | null; playing: boolean; position: number; owner?: string }
+  // De quem "from" assiste a Live agora. Só para quem mandou "call.watching".
+  | { type: "call.watching"; from: string; ids: string[] };
 
 // Códigos de fechamento. 1xxx são do protocolo; 4xxx são deste app.
 export const WS_FECHAMENTO = {
@@ -608,6 +618,8 @@ export function lerComandoWs(texto: string): ComandoWs | null {
         posicaoJuntosValida(objeto.position)
         ? { type: "call.together", media: objeto.media, playing: objeto.playing, position: objeto.position }
         : null;
+    case "call.watching":
+      return SO_CHAVES(objeto, ["type", "ids"]) && idsAssistidos(objeto.ids) ? { type: "call.watching", ids: objeto.ids } : null;
     case "call.chat.enable":
       return SO_CHAVES(objeto, ["type"]) ? { type: "call.chat.enable" } : null;
     case "notices.enable":
@@ -625,6 +637,10 @@ export function lerComandoWs(texto: string): ComandoWs | null {
 }
 
 const ehUuid = (valor: unknown): valor is string => typeof valor === "string" && FORMATO_UUID.test(valor);
+
+// Ids de "call.watching": no máximo uma Live por pessoa da chamada.
+export const idsAssistidos = (valor: unknown): valor is string[] =>
+  Array.isArray(valor) && valor.length <= CHAMADA_MAXIMO_PARTICIPANTES &&valor.every(ehUuid);
 
 // Só type e sdp, em texto. O conteúdo do SDP é conferido pelo navegador de quem recebe.
 export function lerDescricaoSessao(valor: unknown): DescricaoSessao | null {

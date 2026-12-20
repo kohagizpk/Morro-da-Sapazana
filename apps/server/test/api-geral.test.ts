@@ -137,8 +137,8 @@ describe("API · respostas comuns", () => {
     assert.equal(servidor.requestTimeout, PRAZO_REQUISICAO_MS);
     assert.equal(servidor.timeout, PRAZO_CONEXAO_MS);
     assert.ok(PRAZO_REQUISICAO_MS > 0 && PRAZO_CONEXAO_MS > 0);
-    // Conexão parada mais que a requisição inteira: um envio lento é cortado pela requisição primeiro.
-    assert.ok(PRAZO_CONEXAO_MS > PRAZO_REQUISICAO_MS);
+    // Um anexo lento tem a requisição inteira; um socket parado cai antes, pelo prazo da conexão.
+    assert.ok(PRAZO_REQUISICAO_MS > PRAZO_CONEXAO_MS);
     // Padrões do Node e do Fastify preservados.
     assert.equal(servidor.keepAliveTimeout, 72_000);
     assert.equal(servidor.headersTimeout, 60_000);

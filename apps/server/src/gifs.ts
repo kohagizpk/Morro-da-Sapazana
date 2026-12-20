@@ -22,6 +22,8 @@ export interface OpcoesGifs {
 
 const POR_FONTE = 24;
 const PRAZO_MS = 5_000;
+const CACHE_MS = 10 * 60 * 1000;
+const CACHE_MAXIMO = 500;
 
 type Bruto = Record<string, unknown>;
 const objeto = (v: unknown): Bruto | null =>
@@ -85,6 +87,8 @@ export function registrarRotasGifs(
   const { db, agora } = opcoes;
   const buscar = opcoes.buscar ?? globalThis.fetch.bind(globalThis);
   const contaDaSessao = consultarSessao(app, db);
+  // Pesquisas repetidas não gastam a cota das chaves (compartilhadas por todos).
+  const cache = new Map<string, { em: number; resultado: { tenor: Gif[] | null; klipy: Gif[] | null } }>();
 
   // null: a fonte não respondeu como esperado. Nada da resposta vai para o terminal.
   async function pedir(url: string, ler: (corpo: unknown) => Gif[]): Promise<Gif[] | null> {
@@ -120,6 +124,9 @@ export function registrarRotasGifs(
       const q = typeof requisicao.query.q === "string" ? requisicao.query.q.trim() : "";
       if (q === "" || [...q].length > PESQUISA_GIF_MAXIMO)
         return resposta.code(400).send({ erro: `Pesquise com 1 a ${PESQUISA_GIF_MAXIMO} caracteres.` });
+      const chave = q.toLowerCase();
+      const guardada = cache.get(chave);
+      if (guardada && agora() - guardada.em < CACHE_MS) return resposta.code(200).send(guardada.resultado);
       const busca = encodeURIComponent(q);
       // O Klipy pede um id estável por pessoa: um resumo do id, sem nada que a identifique.
       const cliente = createHash("sha256").update(`sapazana:${idConta}`).digest("hex").slice(0, 32);
@@ -137,6 +144,11 @@ export function registrarRotasGifs(
             )
           : null,
       ]);
+      // Só guarda resposta completa: uma fonte fora do ar é tentada de novo na próxima.
+      if ((tenor !== null || !opcoes.tenor) && (klipy !== null || !opcoes.klipy)) {
+        if (cache.size >= CACHE_MAXIMO) cache.delete(cache.keys().next().value as string);
+        cache.set(chave, { em: agora(), resultado: { tenor, klipy } });
+      }
       return resposta.code(200).send({ tenor, klipy });
     },
   );

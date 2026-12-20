@@ -22,6 +22,7 @@ import {
   type ComandoWs,
   FORMATO_UUID,
   lerDescricaoSessao,
+  idsAssistidos,
   midiaJuntosValida,
   posicaoJuntosValida,
   problemaNoTextoDaMensagem,
@@ -103,12 +104,12 @@ export function esperaReconexao(tentativa: number, aleatorio: number): number {
 
 // Os avisos têm menos de 200 bytes; o repasse de uma chamada (2.1) leva a
 // descrição de conexão, de até SDP_MAXIMO_CARACTERES, com as quebras escapadas.
-const EVENTO_MAXIMO_BYTES = 24 * 1024;
+const EVENTO_MAXIMO_BYTES = 96 * 1024;
 
 // 2.1: eventos que vão para o motor da chamada.
 export type EventoChamada = Extract<
   EventoWs,
-  { type: "calls.state" | "call.joined" | "call.error" | "call.left" | "call.signal" | "call.chat" | "call.together" }
+  { type: "calls.state" | "call.joined" | "call.error" | "call.left" | "call.signal" | "call.chat" | "call.together" | "call.watching" }
 >;
 const ids = (valor: unknown): valor is string[] => Array.isArray(valor) && valor.every(uuid);
 
@@ -196,14 +197,19 @@ export function lerEventoWs(dados: unknown): EventoWs | null {
         ? { type: o.type, from: o.from, description }
         : null;
     }
-    case "call.together":
-      return exatas(o, ["type", "from", "media", "playing", "position"]) &&
+    case "call.together": {
+      const comDono = Object.hasOwn(o, "owner");
+      return exatas(o, ["type", "from", "media", "playing", "position", ...(comDono ? ["owner"] : [])]) &&
         uuid(o.from) &&
+        (!comDono || uuid(o.owner)) &&
         (o.media === null || midiaJuntosValida(o.media)) &&
         typeof o.playing === "boolean" &&
         posicaoJuntosValida(o.position)
-        ? { type: o.type, from: o.from, media: o.media, playing: o.playing, position: o.position }
+        ? { type: o.type, from: o.from, media: o.media, playing: o.playing, position: o.position, ...(comDono ? { owner: o.owner as string } : {}) }
         : null;
+    }
+    case "call.watching":
+      return exatas(o, ["type", "from", "ids"]) && uuid(o.from) && idsAssistidos(o.ids) ? { type: o.type, from: o.from, ids: o.ids } : null;
     case "call.chat":
       return exatas(o, ["type", "from", "text", "sentAt"]) &&
         uuid(o.from) &&
@@ -274,7 +280,7 @@ export class ClienteTempoReal {
   enviarChamada(
     comando: Extract<
       ComandoWs,
-      { type: "calls.get" | "call.join" | "call.leave" | "call.signal" | "call.chat" | "call.chat.enable" | "call.together" }
+      { type: "calls.get" | "call.join" | "call.leave" | "call.signal" | "call.chat" | "call.chat.enable" | "call.together" | "call.watching" }
     >,
   ): boolean {
     const agora = this.#porta.relogio.agora();
@@ -429,6 +435,7 @@ export class ClienteTempoReal {
       case "call.signal":
       case "call.chat":
       case "call.together":
+      case "call.watching":
         this.#porta.chamada?.(evento);
         return;
       case "call.message":

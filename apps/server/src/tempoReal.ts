@@ -47,7 +47,8 @@ export interface OpcoesTempoReal {
   comandos: { maximo: number; janelaMs: number };
   conexoesPorConta: number;
   conexoesTotais: number;
-  // Por IP, já antes de autenticar: um só endereço não esgota o teto total.
+  // Por IP, só das conexões ainda não autenticadas: um só endereço não esgota o
+  // teto total, e uma casa ou operadora (CGNAT) com várias contas logadas não é barrada.
   conexoesPorIp: number;
   // Origens exatas aceitas no upgrade (as do app mais as extras da configuração).
   origens: readonly string[];
@@ -60,7 +61,7 @@ export const TEMPO_REAL_PADRAO: OpcoesTempoReal = {
   comandos: { maximo: 20, janelaMs: 10_000 },
   conexoesPorConta: 5,
   conexoesTotais: 200,
-  conexoesPorIp: 20,
+  conexoesPorIp: 10,
   origens: ORIGENS_DO_APP,
 };
 
@@ -84,6 +85,9 @@ interface Conexao {
   chatDaChamada: boolean;
   // Entende "chat.new" e "call.message" (mandou "notices.enable").
   avisos: boolean;
+  // De quem assiste a Live na chamada atual. null: ainda não mandou
+  // "call.watching" (versão antiga): não recebe "call.watching" nem "owner".
+  assistindo: string[] | null;
   // Comandos e entregas em ordem.
   fila: Promise<void>;
   comandos: number[];
@@ -93,6 +97,18 @@ interface Conexao {
 }
 
 const chave = (serverId: string, channelId: string) => `${serverId}/${channelId}`;
+
+interface Juntos {
+  from: string;
+  dono: string;
+  media: MidiaJuntos;
+  playing: boolean;
+  position: number;
+  em: number;
+}
+
+const mesmaMidia = (a: MidiaJuntos, b: MidiaJuntos) =>
+  a.tipo === "youtube" ? b.tipo === "youtube" && a.id === b.id : b.tipo === "soundcloud" && a.caminho === b.caminho;
 
 // Registra o plugin e /ws. Os avisos são emitidos após a gravação.
 export async function registrarTempoReal(
@@ -106,7 +122,8 @@ export async function registrarTempoReal(
   const porChamada = new Map<string, Set<Conexao>>();
   // 2.7: a atividade "Juntos" de cada chamada, só na memória; some quando a
   // chamada esvazia. "em": Date.now() de quando "position" valia.
-  const juntosPorChamada = new Map<string, { from: string; media: MidiaJuntos; playing: boolean; position: number; em: number }>();
+  // "dono": quem colocou a mídia; só essa conta troca ou encerra para todos.
+  const juntosPorChamada = new Map<string, Juntos>();
 
   await app.register(websocket, {
     options: { maxPayload: WS_QUADRO_MAXIMO_BYTES },
@@ -192,7 +209,8 @@ export async function registrarTempoReal(
           return resposta.code(503).send({ erro: "Muitas conexões. Tente mais tarde." });
         }
         let doIp = 0;
-        for (const c of conexoes) if (c.ip === requisicao.ip) doIp++;
+        // "" é um auth em andamento: ainda conta.
+        for (const c of conexoes) if (c.ip === requisicao.ip && !c.conta) doIp++;
         if (doIp >= opcoes.conexoesPorIp) {
           return resposta.code(429).send({ erro: "Muitas conexões deste endereço. Tente mais tarde." });
         }
@@ -209,6 +227,7 @@ export async function registrarTempoReal(
         chamada: null,
         chatDaChamada: false,
         avisos: false,
+        assistindo: null,
         fila: Promise.resolve(),
         comandos: [],
         vivo: true,
@@ -299,6 +318,10 @@ export async function registrarTempoReal(
         }
         if (comando.type === "call.together") {
           enfileirar(conexao, async () => repassarJuntos(conexao, comando.media, comando.playing, comando.position));
+          return;
+        }
+        if (comando.type === "call.watching") {
+          enfileirar(conexao, async () => repassarAssistindo(conexao, comando.ids));
           return;
         }
         if (comando.type === "call.chat") {
@@ -440,7 +463,7 @@ export async function registrarTempoReal(
     conexao.chamada = { serverId, channelId };
     enviar(conexao, { type: "call.joined", serverId, channelId, participants: outras.map((c) => c.conta as string) });
     const juntos = juntosPorChamada.get(id);
-    if (juntos && conexao.chatDaChamada) enviar(conexao, eventoJuntos(juntos));
+    if (juntos && conexao.chatDaChamada) enviar(conexao, eventoJuntos(juntos, conexao));
     avisarChamadas(serverId);
   }
 
@@ -455,6 +478,8 @@ export async function registrarTempoReal(
       juntosPorChamada.delete(id);
     }
     conexao.chamada = null;
+    // Na próxima chamada a janela manda "call.watching" de novo.
+    conexao.assistindo = null;
     avisarChamadas(atual.serverId);
   }
 
@@ -486,23 +511,55 @@ export async function registrarTempoReal(
     }
   }
 
-  function eventoJuntos(j: { from: string; media: MidiaJuntos; playing: boolean; position: number; em: number }) {
+  // "owner" só para quem entende (mandou "call.watching"): as versões antigas recusam chaves a mais.
+  function eventoJuntos(j: Juntos, alvo: Conexao): EventoWs {
     const position = j.playing ? Math.min(POSICAO_JUNTOS_MAXIMA, j.position + (Date.now() - j.em) / 1000) : j.position;
-    return { type: "call.together", from: j.from, media: j.media, playing: j.playing, position } as const;
+    const evento = { type: "call.together", from: j.from, media: j.media, playing: j.playing, position } as const;
+    return alvo.assistindo === null ? evento : { ...evento, owner: j.dono };
   }
 
-  // 2.7: para as outras janelas da mesma chamada que entendem o evento.
+  // 2.7: para as outras janelas da mesma chamada que entendem o evento. Com a
+  // dona da mídia na chamada, só ela troca ou encerra; os outros pausam e avançam.
   function repassarJuntos(conexao: Conexao, media: MidiaJuntos | null, playing: boolean, position: number): void {
     const atual = conexao.chamada;
     if (atual === null) return;
     const id = chave(atual.serverId, atual.channelId);
     const from = conexao.conta as string;
-    if (media === null) juntosPorChamada.delete(id);
-    else juntosPorChamada.set(id, { from, media, playing, position, em: Date.now() });
-    const evento = media === null ? ({ type: "call.together", from, media: null, playing: false, position: 0 } as const) : { type: "call.together" as const, from, media, playing, position };
-    for (const alvo of porChamada.get(id) ?? []) {
-      if (alvo !== conexao && alvo.chatDaChamada) enfileirar(alvo, async () => enviar(alvo, evento));
+    const janelas = porChamada.get(id) ?? new Set<Conexao>();
+    const antes = juntosPorChamada.get(id);
+    const donoPresente = antes !== undefined && [...janelas].some((c) => c.conta === antes.dono);
+    const mesma = antes !== undefined && media !== null && mesmaMidia(antes.media, media);
+    if (antes && donoPresente && antes.dono !== from && !mesma) {
+      // Recusado: devolve o estado certo para a tela de quem tentou voltar a ele.
+      if (conexao.chatDaChamada) enviar(conexao, eventoJuntos(antes, conexao));
+      return;
     }
+    if (media === null) juntosPorChamada.delete(id);
+    else juntosPorChamada.set(id, { from, dono: mesma && donoPresente && antes ? antes.dono : from, media, playing, position, em: Date.now() });
+    const depois = juntosPorChamada.get(id);
+    for (const alvo of janelas) {
+      if (alvo === conexao || !alvo.chatDaChamada) continue;
+      const evento: EventoWs = depois ? eventoJuntos(depois, alvo) : { type: "call.together", from, media: null, playing: false, position: 0 };
+      enfileirar(alvo, async () => enviar(alvo, evento));
+    }
+  }
+
+  // Quem assiste a Live de quem. A primeira vez (logo depois de entrar) também
+  // recebe o que os outros assistem e o Juntos com a dona.
+  function repassarAssistindo(conexao: Conexao, ids: string[]): void {
+    const atual = conexao.chamada;
+    if (atual === null) return;
+    const id = chave(atual.serverId, atual.channelId);
+    const primeira = conexao.assistindo === null;
+    conexao.assistindo = ids;
+    const from = conexao.conta as string;
+    for (const alvo of porChamada.get(id) ?? []) {
+      if (alvo === conexao || alvo.assistindo === null) continue;
+      enfileirar(alvo, async () => enviar(alvo, { type: "call.watching", from, ids }));
+      if (primeira) enviar(conexao, { type: "call.watching", from: alvo.conta as string, ids: alvo.assistindo });
+    }
+    const juntos = juntosPorChamada.get(id);
+    if (primeira && juntos && conexao.chatDaChamada) enviar(conexao, eventoJuntos(juntos, conexao));
   }
 
   function desinscrever(conexao: Conexao): void {

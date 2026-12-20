@@ -162,10 +162,12 @@ describe("2.1 · motor da chamada", () => {
     await tick();
     const [conexao] = ConexaoFalsa.todas;
     assert.deepEqual(conexao.trilhas, [trilha], "manda o microfone");
-    assert.equal(enviados.length, 2, "ainda juntando candidatos");
+    // Ao entrar, diz que entende "call.watching" (ainda sem assistir ninguém).
+    assert.deepEqual(enviados[2], { type: "call.watching", ids: [] });
+    assert.equal(enviados.length, 3, "ainda juntando candidatos");
     conexao.juntou();
     await tick();
-    assert.deepEqual(enviados[2], { type: "call.signal", to: ANA, description: { type: "offer", sdp: "oferta" } });
+    assert.deepEqual(enviados[3], { type: "call.signal", to: ANA, description: { type: "offer", sdp: "oferta" } });
 
     chamada.receber({ type: "call.signal", from: ANA, description: { type: "answer", sdp: "r" } });
     await tick();
@@ -429,6 +431,38 @@ describe("2.1 · motor da chamada", () => {
     assert.equal(chamada.juntos, null);
   });
 
+  it("assistir a Live avisa o servidor; quem assiste; o Juntos só a dona encerra", async () => {
+    const { chamada, enviados } = montar();
+    await chamada.entrar(S, C);
+    chamada.receber({ type: "call.joined", serverId: S, channelId: C, participants: [ANA] });
+    await tick();
+    chamada.assistirLive(ANA, true);
+    assert.deepEqual(enviados.at(-1), { type: "call.watching", ids: [ANA] });
+    chamada.receber({ type: "call.watching", from: ANA, ids: [BIA] });
+    assert.deepEqual(chamada.espectadoresDe(BIA), [ANA]);
+    assert.deepEqual(chamada.espectadoresDe(ANA), []);
+
+    const video = { tipo: "youtube", id: "dQw4w9WgXcQ" } as const;
+    chamada.receber({ type: "call.together", from: ANA, media: video, playing: true, position: 0, owner: ANA });
+    assert.deepEqual([chamada.juntosEhMeu, chamada.assistindoJuntos], [false, false], "da Ana; ainda cinza");
+    chamada.assistirJuntos(true);
+    assert.equal(chamada.assistindoJuntos, true);
+    chamada.definirJuntos(video, false, 3);
+    assert.equal(chamada.juntosEhMeu, false, "pausar não torna minha");
+
+    // A Ana saiu: qualquer um encerra, e quem ela assistia some.
+    chamada.receber({ type: "calls.state", serverId: S, calls: [{ channelId: C, participants: [] }] });
+    assert.equal(chamada.juntosEhMeu, true);
+    assert.deepEqual(chamada.espectadoresDe(BIA), []);
+    assert.equal(chamada.assistindoLive(ANA), false);
+
+    // Começar outra mídia: é minha e já assisto.
+    chamada.definirJuntos({ tipo: "youtube", id: "aaaaaaaaaaa" }, true, 0);
+    assert.deepEqual([chamada.juntosEhMeu, chamada.assistindoJuntos], [true, true]);
+    chamada.receber({ type: "call.together", from: BIA, media: { tipo: "youtube", id: "aaaaaaaaaaa" }, playing: false, position: 9, owner: BIA });
+    assert.equal(chamada.juntosEhMeu, true, "a mesma mídia que coloquei continua minha");
+  });
+
   it("2.5b · som de um aplicativo entra na Live com a tela pedida sem som, e sai junto", async () => {
     const { chamada, telas } = montar();
     await chamada.entrar(S, C);
@@ -485,12 +519,12 @@ describe("2.1 · motor da chamada", () => {
     assert.equal(m.chamada.volumeDe("a"), 0.4);
     assert.equal(m.chamada.volumeDe("b"), 1);
 
+    m.chamada.assistirLive("a", true);
     m.chamada.focarTela("a-live");
-    m.chamada.fecharTela("a-live");
-    assert.equal(m.chamada.telaEmFoco, null);
-    assert.deepEqual([...m.chamada.telasFechadas], ["a-live"]);
-    m.chamada.reabrirTelas();
-    assert.equal(m.chamada.telasFechadas.size, 0);
+    assert.equal(m.chamada.assistindoLive("a"), true);
+    m.chamada.assistirLive("a", false);
+    assert.equal(m.chamada.telaEmFoco, null, "parar de assistir tira do foco");
+    assert.equal(m.chamada.assistindoLive("a"), false);
 
     const sdp = "m=audio 9 UDP/TLS/RTP/SAVPF 111\r\na=rtpmap:111 opus/48000/2\r\na=fmtp:111 minptime=10;useinbandfec=1\r\na=sendrecv\r\n";
     const novo = vozMaisClara(sdp);

@@ -80,8 +80,10 @@ const LIMITE_SOLICITACOES_AMIZADE_PADRAO: LimiteTentativas = { maximo: 20, janel
 
 // Prazos HTTP (ms) do servidor real. A API local só troca JSON pequeno.
 // requestTimeout: tempo máximo para o cliente enviar a requisição inteira
-// (cabeçalhos e corpo). Cobre também o headersTimeout padrão do Node (60 s).
-export const PRAZO_REQUISICAO_MS = 30_000;
+// (cabeçalhos e corpo). Um anexo de 25 MB em 30 s pedia mais de 6,7 Mbps de
+// subida; 5 minutos cabem ~0,7 Mbps. Os cabeçalhos seguem no headersTimeout do
+// Node (60 s) e um socket parado cai pelo connectionTimeout.
+export const PRAZO_REQUISICAO_MS = 300_000;
 // connectionTimeout: tempo máximo de inatividade do socket durante uma
 // requisição. Entre requisições, quem manda é o keepAliveTimeout (72 s do Fastify).
 // Proxy e conexões persistentes serão reavaliados na 1.5. O WebSocket (1.3.4a)

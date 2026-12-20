@@ -11,7 +11,7 @@
 //   a pessoa entra de novo.
 // - Sem servidor de retransmissão (TURN): algumas redes não conectam direto.
 //   O par fica "falhou" e a tela avisa.
-import { type DescricaoSessao, type EstadoChamada, type MidiaJuntos, POSICAO_JUNTOS_MAXIMA } from "@sapazana/shared";
+import { type DescricaoSessao, type EstadoChamada, type MidiaJuntos, POSICAO_JUNTOS_MAXIMA, SDP_MAXIMO_CARACTERES } from "@sapazana/shared";
 import type { EventoChamada } from "./tempoReal";
 
 // STUN só descobre o endereço público de quem chama; não passa áudio.
@@ -47,7 +47,8 @@ export interface PortaChamada {
       | { type: "call.signal"; to: string; description: DescricaoSessao }
       | { type: "call.chat"; text: string }
       | { type: "call.chat.enable" }
-      | { type: "call.together"; media: MidiaJuntos | null; playing: boolean; position: number },
+      | { type: "call.together"; media: MidiaJuntos | null; playing: boolean; position: number }
+      | { type: "call.watching"; ids: string[] },
   ): boolean;
   criarConexao(config: RTCConfiguration): Conexao;
   // false: este navegador ou WebView não tem WebRTC (ex.: WebKitGTK do Ubuntu no AppImage).
@@ -84,7 +85,12 @@ export interface EstadoJuntos {
   tocando: boolean;
   posicao: number;
   em: number;
+  // Quem colocou (null: esta janela; undefined: servidor antigo, não diz).
+  dono?: string | null;
 }
+
+const chaveMidia = (m: MidiaJuntos) => (m.tipo === "youtube" ? `yt:${m.id}` : `sc:${m.caminho}`);
+const mesmaMidia = (a: MidiaJuntos, b: MidiaJuntos) => chaveMidia(a) === chaveMidia(b);
 
 // 2.3 · Chat da chamada: só existe enquanto a pessoa está nela.
 export interface MensagemDaChamada {
@@ -181,8 +187,13 @@ export class Chamada {
   #volumes = new Map<string, number>();
   // Volume da Live de cada pessoa, à parte da voz (0 a 1).
   #volumesLive = new Map<string, number>();
-  // Telas (chaves "<id>-live" ou "<id>-camera") que esta pessoa fechou, e a que está em foco.
-  #fechadas = new Set<string>();
+  // Como no Discord, a Live de outra pessoa só chega à tela depois de "Assistir".
+  #assistindo = new Set<string>();
+  // De quem cada pessoa da chamada assiste a Live (o que ela mandou por último).
+  #espectadores = new Map<string, readonly string[]>();
+  // A mídia do Juntos que esta pessoa abriu (chave da mídia).
+  #juntosAberto: string | null = null;
+  // Chave do quadro em foco ("<id>", "<id>-live", "eu-live" ou "juntos").
   #foco: string | null = null;
   #pares = new Map<string, Par>();
   // Quem está em cada chamada, por servidor (para a lista de canais).
@@ -252,21 +263,42 @@ export class Chamada {
     this.#avisar();
   }
 
-  get telasFechadas(): ReadonlySet<string> {
-    return this.#fechadas;
-  }
   get telaEmFoco(): string | null {
     return this.#foco;
   }
-  // Fechar é só para quem fecha: a tela deixa de ser baixada e tocada aqui.
-  fecharTela(chave: string): void {
-    this.#fechadas.add(chave);
-    if (this.#foco === chave) this.#foco = null;
+
+  assistindoLive(id: string): boolean {
+    return this.#assistindo.has(id);
+  }
+  // Assistir é só para quem assiste; as outras pessoas veem quem está assistindo.
+  assistirLive(id: string, sim: boolean): void {
+    if (sim === this.#assistindo.has(id)) return;
+    if (sim) this.#assistindo.add(id);
+    else this.#assistindo.delete(id);
+    if (!sim && this.#foco === `${id}-live`) this.#foco = null;
+    this.#contarAssistindo();
     this.#avisar();
   }
-  reabrirTelas(): void {
-    this.#fechadas.clear();
+  // Outras pessoas da chamada que assistem a Live da conta id (a própria inclusive).
+  espectadoresDe(id: string): string[] {
+    return [...this.#espectadores].filter(([de, ids]) => de !== id && this.#pares.has(de) && ids.includes(id)).map(([de]) => de);
+  }
+  #contarAssistindo(): void {
+    if (this.#fase.fase === "dentro") this.#porta.enviar({ type: "call.watching", ids: [...this.#assistindo] });
+  }
+
+  get assistindoJuntos(): boolean {
+    return this.#juntos !== null && this.#juntosAberto === chaveMidia(this.#juntos.midia);
+  }
+  assistirJuntos(sim: boolean): void {
+    this.#juntosAberto = sim && this.#juntos ? chaveMidia(this.#juntos.midia) : null;
+    if (!sim && this.#foco === "juntos") this.#foco = null;
     this.#avisar();
+  }
+  // Só quem colocou troca ou encerra para todos; se ela saiu da chamada, qualquer um.
+  get juntosEhMeu(): boolean {
+    const dono = this.#juntos?.dono;
+    return dono == null || !this.#pares.has(dono);
   }
   // null: volta a mostrar todas lado a lado.
   focarTela(chave: string | null): void {
@@ -290,7 +322,13 @@ export class Chamada {
     if (this.#fase.fase !== "dentro") return false;
     const p = Math.min(POSICAO_JUNTOS_MAXIMA, Math.max(0, posicao));
     if (!this.#porta.enviar({ type: "call.together", media: midia, playing: tocando, position: p })) return false;
-    this.#juntos = midia === null ? null : { de: null, midia, tocando, posicao: p, em: Date.now() };
+    const antes = this.#juntos;
+    const mesma = antes !== null && midia !== null && mesmaMidia(antes.midia, midia);
+    // Pausar ou avançar a mídia de outra pessoa não a torna sua.
+    const dono = mesma && !this.juntosEhMeu ? antes?.dono : null;
+    this.#juntos = midia === null ? null : { de: null, midia, tocando, posicao: p, em: Date.now(), dono };
+    // Quem coloca já assiste.
+    if (midia !== null && !mesma) this.#juntosAberto = chaveMidia(midia);
     this.#avisar();
     return true;
   }
@@ -604,7 +642,10 @@ export class Chamada {
         if (fase.fase === "dentro" && fase.serverId === evento.serverId) {
           const daqui = evento.calls.find((c) => c.channelId === fase.channelId)?.participants ?? [];
           for (const id of [...this.#pares.keys()]) {
-            if (!daqui.includes(id)) this.#fechar(id);
+            if (daqui.includes(id)) continue;
+            this.#fechar(id);
+            this.#espectadores.delete(id);
+            this.#assistindo.delete(id);
           }
         }
         this.#avisar();
@@ -613,6 +654,8 @@ export class Chamada {
       case "call.joined":
         if (fase.fase !== "entrando" || fase.serverId !== evento.serverId || fase.channelId !== evento.channelId) return;
         this.#mudar({ fase: "dentro", serverId: evento.serverId, channelId: evento.channelId });
+        // Diz ao servidor que esta janela entende "call.watching" e o dono do Juntos.
+        this.#contarAssistindo();
         for (const id of evento.participants) void this.#oferecer(id, 0);
         return;
       case "call.error":
@@ -623,12 +666,21 @@ export class Chamada {
       case "call.left":
         if (fase.fase !== "fora") this.#sairCom(evento.reason === "elsewhere" ? "outra-janela" : evento.reason === "removed" ? "sem-acesso" : undefined);
         return;
-      case "call.together":
+      case "call.together": {
         if (fase.fase !== "dentro") return;
+        const antes = this.#juntos;
+        // A mídia que esta janela colocou continua dela enquanto for a mesma.
+        const minha = antes !== null && antes.dono === null && evento.media !== null && mesmaMidia(antes.midia, evento.media);
         this.#juntos =
           evento.media === null
             ? null
-            : { de: evento.from, midia: evento.media, tocando: evento.playing, posicao: evento.position, em: Date.now() };
+            : { de: evento.from, midia: evento.media, tocando: evento.playing, posicao: evento.position, em: Date.now(), dono: minha ? null : evento.owner };
+        this.#avisar();
+        return;
+      }
+      case "call.watching":
+        if (fase.fase !== "dentro") return;
+        this.#espectadores.set(evento.from, evento.ids);
         this.#avisar();
         return;
       case "call.chat":
@@ -682,6 +734,11 @@ export class Chamada {
       fluxo.addEventListener("removetrack", () => {
         if (this.#pares.get(id) !== par || fluxo.getVideoTracks().length > 0) return;
         par.pessoa = fluxo.id === par.vozDela ? { ...par.pessoa, camera: null } : { ...par.pessoa, live: null };
+        // A Live acabou: uma nova pede "Assistir" de novo, como no Discord.
+        if (fluxo.id !== par.vozDela && this.#assistindo.delete(id)) {
+          if (this.#foco === `${id}-live`) this.#foco = null;
+          this.#contarAssistindo();
+        }
         this.#avisar();
       });
       this.#avisar();
@@ -765,6 +822,12 @@ export class Chamada {
       await this.#descrever(par.conexao, "offer");
       const descricao = await this.#descricaoCompleta(par.conexao);
       if (!this.#valido(geracao, id, par)) return;
+      // Câmera e Live ligadas e desligadas muitas vezes deixam linhas velhas:
+      // uma conexão nova só leva o que está ligado agora.
+      if (descricao.sdp.length > SDP_MAXIMO_CARACTERES) {
+        void this.#oferecer(id, 0);
+        return;
+      }
       this.#porta.enviar({ type: "call.signal", to: id, description: descricao });
     } catch {
       // Sem a negociação o vídeo não chega, mas a voz continua.
@@ -842,7 +905,9 @@ export class Chamada {
     this.#somDaLive = null;
     this.#chat = [];
     this.#juntos = null;
-    this.#fechadas.clear();
+    this.#juntosAberto = null;
+    this.#assistindo.clear();
+    this.#espectadores.clear();
     this.#foco = null;
     this.#microfone = null;
     this.#camera = null;

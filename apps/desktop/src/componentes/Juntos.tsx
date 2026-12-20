@@ -3,7 +3,7 @@
 // e SoundCloud) rodam em iframes e são comandados por postMessage, sem
 // scripts de fora (a CSP só libera os iframes).
 import { type FormEvent, useEffect, useRef, useState } from "react";
-import { ExternalLink, LogOut, Play, Square, Users } from "lucide-react";
+import { ExternalLink, LogOut, Play, Square, Users, Volume2 } from "lucide-react";
 import { lerLinkJuntos, type LinkJuntos, type MidiaJuntos } from "@sapazana/shared";
 import type { Chamada } from "../chamada";
 import { CARENCIA_MS, decidir, enderecoExterno, nomeDoLink, type Relato } from "../juntos";
@@ -65,7 +65,10 @@ export function BotaoJuntos({ chamada }: { chamada: Chamada }) {
           {texto.trim() !== "" && link === null && (
             <p className="chamada__nota">Esse link não é de um vídeo do YouTube, faixa do SoundCloud ou do Spotify.</p>
           )}
-          {link !== null && link.tipo !== "spotify" && (
+          {link !== null && link.tipo !== "spotify" && chamada.juntos !== null && !chamada.juntosEhMeu && (
+            <p className="chamada__nota">Já tem algo tocando no Juntos. Só quem colocou pode trocar ou encerrar.</p>
+          )}
+          {link !== null && link.tipo !== "spotify" && (chamada.juntos === null || chamada.juntosEhMeu) && (
             <>
               <p className="chamada__nota">
                 {nomeDoLink(link)}. Todo mundo na chamada vai ver o convite e escolher se entra.
@@ -94,72 +97,75 @@ export function BotaoJuntos({ chamada }: { chamada: Chamada }) {
   );
 }
 
-export function PainelJuntos({ chamada, nomes }: { chamada: Chamada; nomes: Map<string, string> | null }) {
+// 2.7 · O Juntos é um quadro da tela da chamada, como uma Live: cinza com
+// "Assistir junto" até a pessoa entrar; dentro, o player e os botões dele.
+// Só quem colocou encerra para todos (o servidor também confere).
+export function ConteudoJuntos({ chamada, nomes, volume }: { chamada: Chamada; nomes: Map<string, string> | null; volume: number }) {
   const juntos = chamada.juntos;
-  const chave = juntos ? chaveDa(juntos.midia) : null;
-  // Quem começou já entra; os outros escolhem. Vale até a atividade mudar.
-  const [aderiu, setAderiu] = useState<string | null>(null);
-  const [volume, setVolume] = useState(80);
-  const [erro, setErro] = useState<number | null>(null);
-  const comecouAqui = juntos?.de === null;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: reage só à troca de atividade.
-  useEffect(() => {
-    setErro(null);
-    if (chave !== null && comecouAqui) setAderiu(chave);
-  }, [chave]);
-  if (juntos === null || chave === null) return null;
-  const quem = juntos.de === null ? "Você" : (nomes?.get(juntos.de) ?? "Alguém");
-  const dentro = aderiu === chave;
-
-  return (
-    <section className="chamada__juntos" aria-label="Juntos">
-      <p className="chamada__barra-texto">
-        <Users aria-hidden="true" focusable="false" size={16} />
-        {quem} colocou para a chamada: {nomeDoLink(juntos.midia)}
-        {!juntos.tocando && " (pausado)"}
-      </p>
-      {dentro ? (
-        <>
-          {erro === null ? (
-            <Player chamada={chamada} midia={juntos.midia} volume={volume} aoErrar={setErro} />
-          ) : (
-            <p role="alert" className="chamada__nota chamada__nota--erro">
-              Este conteúdo não pode tocar dentro do app (código {erro}). Abra no{" "}
-              {juntos.midia.tipo === "youtube" ? "YouTube" : "SoundCloud"}.
-            </p>
-          )}
-          <label className="chamada__campo chamada__campo--linha">
-            Volume (só para você)
-            <input type="range" min={0} max={100} value={volume} onChange={(e) => setVolume(Number(e.target.value))} />
-          </label>
-        </>
-      ) : (
-        <button type="button" className="botao-conta" onClick={() => setAderiu(chave)}>
+  const [erro, setErro] = useState<{ chave: string; codigo: number } | null>(null);
+  if (juntos === null) return null;
+  const chave = chaveDa(juntos.midia);
+  const servico = juntos.midia.tipo === "youtube" ? "YouTube" : "SoundCloud";
+  if (!chamada.assistindoJuntos) {
+    const dono = juntos.dono;
+    const quem = dono === null ? "Você" : dono === undefined ? null : (nomes?.get(dono) ?? "Alguém");
+    return (
+      <div className="chamada__parada">
+        <Users aria-hidden="true" focusable="false" size={28} />
+        <p>
+          {quem ? `${quem} colocou: ` : ""}
+          {nomeDoLink(juntos.midia)}
+          {!juntos.tocando && " (pausado)"}
+        </p>
+        <button type="button" className="botao-conta" onClick={() => chamada.assistirJuntos(true)}>
           <Play aria-hidden="true" focusable="false" size={16} />
           {juntos.midia.tipo === "youtube" ? "Assistir junto" : "Ouvir junto"}
         </button>
+      </div>
+    );
+  }
+  if (erro?.chave === chave)
+    return (
+      <p role="alert" className="chamada__nota chamada__nota--erro chamada__parada">
+        Este conteúdo não pode tocar dentro do app (código {erro.codigo}). Abra no {servico}.
+      </p>
+    );
+  return <Player key={chave} chamada={chamada} midia={juntos.midia} volume={volume} aoErrar={(codigo) => setErro({ chave, codigo })} />;
+}
+
+// Botões do quadro do Juntos (os de foco e tela cheia vêm do quadro).
+export function AcoesJuntos({ chamada, volume, aoMudarVolume }: { chamada: Chamada; volume: number; aoMudarVolume: (v: number) => void }) {
+  const juntos = chamada.juntos;
+  if (juntos === null) return null;
+  const servico = juntos.midia.tipo === "youtube" ? "YouTube" : "SoundCloud";
+  return (
+    <>
+      {chamada.assistindoJuntos && (
+        <label className="chamada__quadro-volume" title={`Volume (só para você): ${volume}%`}>
+          <Volume2 aria-hidden="true" size={16} />
+          <input type="range" min={0} max={100} value={volume} aria-label="Volume do Juntos (só para você)" onChange={(e) => aoMudarVolume(Number(e.target.value))} />
+        </label>
       )}
-      <div className="chamada__juntos-acoes">
-        {dentro && (
-          <button type="button" className="botao-conta" onClick={() => setAderiu(null)}>
-            <LogOut aria-hidden="true" focusable="false" size={16} />
-            Sair da atividade
-          </button>
-        )}
-        <button type="button" className="botao-conta" onClick={() => void abrirFora(juntos.midia)}>
-          <ExternalLink aria-hidden="true" focusable="false" size={16} />
-          Abrir no {juntos.midia.tipo === "youtube" ? "YouTube" : "SoundCloud"}
+      <button type="button" className="chamada__quadro-botao" title={`Abrir no ${servico}`} aria-label={`Abrir no ${servico}`} onClick={() => void abrirFora(juntos.midia)}>
+        <ExternalLink aria-hidden="true" size={16} />
+      </button>
+      {chamada.assistindoJuntos && (
+        <button type="button" className="chamada__quadro-botao" title="Sair (só para você)" aria-label="Sair do Juntos (só para você)" onClick={() => chamada.assistirJuntos(false)}>
+          <LogOut aria-hidden="true" size={16} />
         </button>
+      )}
+      {chamada.juntosEhMeu && (
         <button
           type="button"
-          className="botao-conta chamada__sair"
+          className="chamada__quadro-botao chamada__quadro-botao--perigo"
+          title="Encerrar para todos"
+          aria-label="Encerrar o Juntos para todos"
           onClick={() => chamada.definirJuntos(null, false, 0)}
         >
-          <Square aria-hidden="true" focusable="false" size={16} />
-          Encerrar para todos
+          <Square aria-hidden="true" size={16} />
         </button>
-      </div>
-    </section>
+      )}
+    </>
   );
 }
 
