@@ -4,6 +4,12 @@
 // Quem aplica isto é traducaoDoDom.ts.
 export const EN: Record<string, string> = {
   // Soundboard
+  "Começar em (segundos)": "Start at (seconds)",
+  "Tirando o áudio do vídeo…": "Extracting the audio from the video…",
+  "O vídeo pode ter no máximo 25 MB.": "The video can be 25 MB at most.",
+  "O trecho ficou grande demais. Tente outro começo.": "The clip came out too big. Try another start.",
+  "O vídeo é mais curto que esse começo.": "The video is shorter than that start.",
+  "Não deu para tirar o áudio desse vídeo.": "Could not get the audio from this video.",
   "Soundboard": "Soundboard",
   "Volume da Soundboard": "Soundboard volume",
   "Carregando os sons…": "Loading sounds…",
@@ -16,8 +22,8 @@ export const EN: Record<string, string> = {
   "Volume da Soundboard: {}%": "Soundboard volume: {}%",
   "Adicionar som": "Add sound",
   "Limite de 24 sons": "Limit of 24 sounds",
-  "Áudio OGG, MP3 ou M4A, até 7 segundos e 256 KB.": "OGG, MP3 or M4A audio, up to 7 seconds and 256 KB.",
-  "Arquivo de áudio": "Audio file",
+  "Áudio OGG, MP3 ou M4A, até 7 segundos e 256 KB. Também dá para escolher um vídeo MP4: o app tira os primeiros 7 segundos do áudio.": "OGG, MP3 or M4A audio, up to 7 seconds and 256 KB. You can also pick an MP4 video: the app takes the first 7 seconds of its audio.",
+  "Arquivo de áudio ou vídeo": "Audio or video file",
   "Emoji (opcional)": "Emoji (optional)",
   "Nome do som": "Sound name",
   "Adicionar": "Add",

@@ -1122,3 +1122,13 @@ img.mensagem__foto {
     opacity: 1;
   }
 }
+
+.sons__inicio {
+  display: grid;
+  gap: 4px;
+  font-size: 0.8rem;
+}
+
+.sons__inicio input {
+  width: 100%;
+}
