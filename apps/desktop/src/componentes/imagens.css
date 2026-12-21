@@ -1123,9 +1123,22 @@ img.mensagem__foto {
   }
 }
 
+.sons__recorte {
+  display: grid;
+  gap: 6px;
+}
+
+.sons__onda {
+  width: 100%;
+  height: 64px;
+  border-radius: 6px;
+  background: var(--campo-fundo);
+  color: var(--destaque);
+}
+
 .sons__inicio {
   display: grid;
-  gap: 4px;
+  gap: 2px;
   font-size: 0.8rem;
 }
 

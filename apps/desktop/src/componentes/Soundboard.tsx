@@ -2,8 +2,10 @@
 // (carregados só ao abrir), volume próprio e, para dono e admins, adicionar e apagar.
 // O som toca para todos pelo servidor (Chamada.tocarSom); aqui só a tela.
 import { type FormEvent, useEffect, useRef, useState } from "react";
-import { Music, Plus, Trash2, Volume2, VolumeX } from "lucide-react";
-import { extrairSomDoVideo, InicioDepoisDoFim } from "../audioDeVideo.ts";
+import { Music, Plus, SmilePlus, Trash2, Volume2, VolumeX } from "lucide-react";
+import { codificarMp3, decodificarAudio, TRECHO_MAXIMO_S } from "../cortarAudio.ts";
+import PainelEmoji from "./PainelEmoji";
+import RecorteDeSom from "./RecorteDeSom";
 import { ANEXO_MAXIMO_BYTES, SOM_DURACAO_MAXIMA_MS, SOM_INTERVALO_MS, SOM_MAXIMO_BYTES, SOM_NOME_MAXIMO, SONS_POR_SERVIDOR, type SomDoServidor } from "@sapazana/shared";
 import type { Falha } from "../api";
 import type { Chamada } from "../chamada";
@@ -72,11 +74,13 @@ export function BotaoSoundboard({ chamada, sons }: { chamada: Chamada; sons: Dad
   const [nome, setNome] = useState("");
   const [emoji, setEmoji] = useState("");
   const [arquivo, setArquivo] = useState<File | null>(null);
-  // Vídeo escolhido: o áudio dele vira o MP3 de "arquivo", a partir de "inicio" segundos.
-  const [video, setVideo] = useState<File | null>(null);
-  const [inicio, setInicio] = useState(0);
-  const [extraindo, setExtraindo] = useState(false);
-  const pedidoDeVideo = useRef(0);
+  // Áudio ou vídeo escolhido, já lido, e o trecho (em segundos) que vira o som.
+  const [original, setOriginal] = useState<File | null>(null);
+  const [buffer, setBuffer] = useState<AudioBuffer | null>(null);
+  const [trecho, setTrecho] = useState<[number, number]>([0, 0]);
+  const [lendo, setLendo] = useState(false);
+  const [escolhendoEmoji, setEscolhendoEmoji] = useState(false);
+  const pedidoDeLeitura = useRef(0);
   const raiz = useRef<HTMLDivElement>(null);
   const gatilho = useRef<HTMLButtonElement>(null);
   const serverId = fase.fase === "dentro" ? fase.serverId : "";
@@ -134,61 +138,68 @@ export function BotaoSoundboard({ chamada, sons }: { chamada: Chamada; sons: Dad
     guardarPreferencias({ volumeSons: v / 100 });
   }
 
-  async function prepararVideo(f: File, de: number) {
-    const pedido = ++pedidoDeVideo.current;
-    setErro("");
+  function limparEscolha() {
+    pedidoDeLeitura.current++;
     setArquivo(null);
-    setExtraindo(true);
-    try {
-      const mp3 = await extrairSomDoVideo(f, de);
-      if (pedido !== pedidoDeVideo.current) return;
-      if (mp3.size > SOM_MAXIMO_BYTES) return setErro("O trecho ficou grande demais. Tente outro começo.");
-      setArquivo(mp3);
-      if (nome === "") setNome(nomeDoArquivo(f.name));
-    } catch (e) {
-      if (pedido === pedidoDeVideo.current)
-        setErro(e instanceof InicioDepoisDoFim ? "O vídeo é mais curto que esse começo." : "Não deu para tirar o áudio desse vídeo.");
-    } finally {
-      if (pedido === pedidoDeVideo.current) setExtraindo(false);
-    }
+    setOriginal(null);
+    setBuffer(null);
+    setLendo(false);
   }
 
   async function escolherArquivo(f: File | null) {
     setErro("");
-    setArquivo(null);
-    pedidoDeVideo.current++;
-    setExtraindo(false);
-    setVideo(null);
+    limparEscolha();
     if (f === null) return;
-    if (f.type === "video/mp4" || /\.mp4$/i.test(f.name)) {
-      if (f.size > ANEXO_MAXIMO_BYTES) return setErro("O vídeo pode ter no máximo 25 MB.");
-      setVideo(f);
-      setInicio(0);
-      return void prepararVideo(f, 0);
+    if (f.size > ANEXO_MAXIMO_BYTES) return setErro("O arquivo pode ter no máximo 25 MB.");
+    const pedido = pedidoDeLeitura.current;
+    setLendo(true);
+    try {
+      const lido = await decodificarAudio(f);
+      if (pedido !== pedidoDeLeitura.current) return;
+      setOriginal(f);
+      setBuffer(lido);
+      setTrecho([0, Math.min(lido.duration, TRECHO_MAXIMO_S)]);
+    } catch {
+      if (pedido !== pedidoDeLeitura.current) return;
+      // O navegador não leu o arquivo: só serve se já couber como está (o servidor confere de novo).
+      const ms = f.size <= SOM_MAXIMO_BYTES ? await duracaoNoNavegador(f) : null;
+      if (pedido !== pedidoDeLeitura.current) return;
+      if (ms === null || ms > SOM_DURACAO_MAXIMA_MS + 50) return setErro("Não deu para ler esse arquivo.");
+      setArquivo(f);
+    } finally {
+      if (pedido === pedidoDeLeitura.current) setLendo(false);
     }
-    if (f.size > SOM_MAXIMO_BYTES) return setErro("O som pode ter no máximo 256 KB.");
-    const ms = await duracaoNoNavegador(f);
-    if (ms !== null && ms > SOM_DURACAO_MAXIMA_MS + 50) return setErro("O som pode ter no máximo 7 segundos.");
-    setArquivo(f);
     if (nome === "") setNome(nomeDoArquivo(f.name));
   }
 
   async function adicionar(e: FormEvent) {
     e.preventDefault();
-    if (arquivo === null || nome.trim() === "" || enviando) return;
+    if ((arquivo === null && buffer === null) || nome.trim() === "" || enviando) return;
     setEnviando(true);
     setErro("");
-    const r = await sons.acoes.enviarSom(serverId, arquivo, nome.trim(), emoji.trim());
+    let enviar = arquivo;
+    if (buffer !== null && original !== null) {
+      const [ini, fim] = trecho;
+      // Áudio inteiro que já cabe: vai como veio, sem recodificar.
+      const comoVeio = original.type.startsWith("audio/") && ini === 0 && fim >= buffer.duration - 0.01 && original.size <= SOM_MAXIMO_BYTES && buffer.duration <= TRECHO_MAXIMO_S + 0.2;
+      try {
+        enviar = comoVeio ? original : await codificarMp3(buffer, ini, fim);
+      } catch {
+        setEnviando(false);
+        return setErro("Não deu para cortar esse áudio.");
+      }
+    }
+    if (enviar === null) return setEnviando(false);
+    const r = await sons.acoes.enviarSom(serverId, enviar, nome.trim(), emoji.trim());
     setEnviando(false);
     if (!r?.ok) return setErro(r ? textoDaFalha(r.falha) : "Não foi possível fazer isso agora. Tente de novo.");
     const atual = Array.isArray(lista) ? lista : [];
     setLista([...atual, r.som]);
     chamada.conhecerSons([r.som]);
     setNovo(false);
-    setVideo(null);
     setNome("");
     setEmoji("");
-    setArquivo(null);
+    limparEscolha();
   }
 
   async function apagar(som: SomDoServidor) {
@@ -273,35 +284,26 @@ export function BotaoSoundboard({ chamada, sons }: { chamada: Chamada; sons: Dad
           )}
           {sons.administra && novo && (
             <form className="sons__form" onSubmit={(e) => void adicionar(e)}>
-              <p className="chamada__nota">Áudio OGG, MP3 ou M4A, até 7 segundos e 256 KB. Também dá para escolher um vídeo MP4: o app tira os primeiros 7 segundos do áudio.</p>
+              <p className="chamada__nota">Áudio OGG, MP3 ou M4A, ou um vídeo MP4. Escolha o trecho de até 7 segundos que vira o som.</p>
               <input type="file" accept={TIPOS} aria-label="Arquivo de áudio ou vídeo" onChange={(e) => void escolherArquivo(e.target.files?.[0] ?? null)} />
-              {video && (
-                <label className="sons__inicio">
-                  Começar em (segundos)
-                  <input
-                    type="number"
-                    min={0}
-                    step={1}
-                    value={inicio}
-                    onChange={(e) => {
-                      const v = Math.max(0, Number(e.target.value) || 0);
-                      setInicio(v);
-                      void prepararVideo(video, v);
-                    }}
-                  />
-                </label>
-              )}
-              {extraindo && <p className="chamada__nota">Tirando o áudio do vídeo…</p>}
+              {lendo && <p className="chamada__nota">Lendo o áudio…</p>}
+              {buffer && <RecorteDeSom buffer={buffer} ini={trecho[0]} fim={trecho[1]} aoMudar={(i, f) => setTrecho([i, f])} />}
               <div className="sons__linha">
-                <input
-                  type="text"
-                  value={emoji}
-                  onChange={(e) => setEmoji(e.target.value)}
-                  maxLength={8}
-                  placeholder="🔔"
-                  aria-label="Emoji (opcional)"
-                  className="sons__emoji"
-                />
+                <button
+                  type="button"
+                  className="botao-conta sons__emoji"
+                  aria-expanded={escolhendoEmoji}
+                  aria-label={emoji === "" ? "Escolher um emoji" : "Trocar o emoji"}
+                  title={emoji === "" ? "Escolher um emoji" : "Trocar o emoji"}
+                  onClick={() => setEscolhendoEmoji(!escolhendoEmoji)}
+                >
+                  {emoji === "" ? <SmilePlus aria-hidden="true" focusable="false" size={18} /> : <span aria-hidden="true">{emoji}</span>}
+                </button>
+                {emoji !== "" && (
+                  <button type="button" className="botao-conta" onClick={() => setEmoji("")}>
+                    Sem emoji
+                  </button>
+                )}
                 <input
                   type="text"
                   value={nome}
@@ -312,11 +314,21 @@ export function BotaoSoundboard({ chamada, sons }: { chamada: Chamada; sons: Dad
                   className="sons__nome-campo"
                 />
               </div>
+              {escolhendoEmoji && (
+                <PainelEmoji
+                  titulo="Emoji do som"
+                  fechar={() => setEscolhendoEmoji(false)}
+                  aoEscolher={(e) => {
+                    setEmoji(e);
+                    setEscolhendoEmoji(false);
+                  }}
+                />
+              )}
               <div className="sons__linha">
-                <button type="submit" className="botao-conta" disabled={arquivo === null || nome.trim() === "" || enviando || extraindo}>
+                <button type="submit" className="botao-conta" disabled={(arquivo === null && buffer === null) || nome.trim() === "" || enviando || lendo}>
                   {enviando ? "Enviando…" : "Adicionar"}
                 </button>
-                <button type="button" className="botao-conta" onClick={() => { setNovo(false); setErro(""); setArquivo(null); setVideo(null); pedidoDeVideo.current++; setExtraindo(false); }}>
+                <button type="button" className="botao-conta" onClick={() => { setNovo(false); setErro(""); setEscolhendoEmoji(false); limparEscolha(); }}>
                   Cancelar
                 </button>
               </div>
