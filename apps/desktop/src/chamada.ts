@@ -179,6 +179,9 @@ export function usuarioIce(sdp: string | undefined): string | null {
   return sdp?.match(/^a=ice-ufrag:(\S+)/m)?.[1] ?? null;
 }
 
+// Acima de 1 o som é amplificado pela tela (Web Audio); o elemento <audio> só vai até 100%.
+export const VOLUME_MAXIMO = 2;
+
 export class Chamada {
   readonly #porta: PortaChamada;
   #ice = SERVIDORES_ICE;
@@ -206,7 +209,7 @@ export class Chamada {
   #chat: MensagemDaChamada[] = [];
   #juntos: EstadoJuntos | null = null;
   #erroMidia: ErroMidia | null = null;
-  // Volume de cada pessoa só para quem ouve (0 a 1); vale até fechar o app.
+  // Volume de cada pessoa só para quem ouve (0 a 2, ou seja, até 200%); vale até fechar o app.
   #volumes = new Map<string, number>();
   // Volume da Live de cada pessoa, à parte da voz (0 a 1).
   #volumesLive = new Map<string, number>();
@@ -313,7 +316,7 @@ export class Chamada {
     return this.#volumes.get(id) ?? 1;
   }
   definirVolume(id: string, volume: number): void {
-    this.#volumes.set(id, Math.min(1, Math.max(0, volume)));
+    this.#volumes.set(id, Math.min(VOLUME_MAXIMO, Math.max(0, volume)));
     this.#avisar();
   }
 

@@ -573,7 +573,7 @@ describe("2.1 · motor da chamada", () => {
     m.chamada.definirVolume("a", 0.4);
     m.chamada.definirVolume("b", 7);
     assert.equal(m.chamada.volumeDe("a"), 0.4);
-    assert.equal(m.chamada.volumeDe("b"), 1);
+    assert.equal(m.chamada.volumeDe("b"), 2);
 
     m.chamada.assistirLive("a", true);
     m.chamada.focarTela("a-live");

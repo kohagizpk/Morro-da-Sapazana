@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
+import { VOLUME_MAXIMO } from "../chamada";
 
 export interface PosicaoMenu {
   x: number;
@@ -35,7 +36,7 @@ function ItemVolume({ item }: { item: ItemMenu & { volume: NonNullable<ItemMenu[
       <input
         type="range"
         min={0}
-        max={100}
+        max={VOLUME_MAXIMO * 100}
         step={5}
         value={Math.round(valor * 100)}
         onChange={(e) => {

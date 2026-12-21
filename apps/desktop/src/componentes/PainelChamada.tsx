@@ -22,7 +22,7 @@ import {
 import { AjustesDeAudio, aplicarSaida, MenuDaLive } from "./ControlesDaChamada";
 import { urlDaImagem, type Canal, type Moderacao, type PessoaAmizade, type Servidor } from "../api";
 import { podeAgirSobre } from "../moderacao";
-import type { Chamada } from "../chamada";
+import { VOLUME_MAXIMO, type Chamada } from "../chamada";
 import { inicialDoNome, MENSAGENS_DA_CHAMADA } from "../mensagens";
 import { tocarSom } from "../sons";
 import type { GerenciadorSessao } from "../sessao";
@@ -66,7 +66,7 @@ function useMembros(serverId: string, acoes: AcoesMembros, naChamada: string[]):
   return mapa;
 }
 
-// Botão direito numa pessoa da chamada: volume só para quem ouve (0 a 100%).
+// Botão direito numa pessoa da chamada: volume só para quem ouve (0 a 200%).
 export function MenuDeVolume({ nome, volume, posicao, aoMudar, aoFechar }: {
   nome: string;
   volume: number;
@@ -98,7 +98,7 @@ export function MenuDeVolume({ nome, volume, posicao, aoMudar, aoFechar }: {
     >
       <label>
         Volume de {nome}: {Math.round(volume * 100)}%
-        <input type="range" min={0} max={100} step={5} value={Math.round(volume * 100)} onChange={(e) => aoMudar(Number(e.target.value) / 100)} />
+        <input type="range" min={0} max={VOLUME_MAXIMO * 100} step={5} value={Math.round(volume * 100)} onChange={(e) => aoMudar(Number(e.target.value) / 100)} />
       </label>
       <button type="button" className="botao-conta" onClick={() => aoMudar(1)} disabled={volume === 1}>
         Voltar a 100%
@@ -186,7 +186,7 @@ function Participante({ id, idConta, membros, chamada, falando, aoAbrir, moderac
           />
         </span>
       )}
-      {volume < 1 && !voce && (
+      {volume !== 1 && !voce && (
         <span className="chamada__estado" title={`Volume de ${nome}: ${Math.round(volume * 100)}%`}>
           <Volume2 aria-hidden="true" focusable="false" size={14} />
           {Math.round(volume * 100)}%
@@ -484,13 +484,38 @@ export function CenaDaChamada({ chamada }: { chamada: Chamada }) {
 
 function SomDaPessoa({ audio, saida, surdo, volume }: { audio: MediaStream; saida: string | null; surdo: boolean; volume: number }) {
   const elemento = useRef<HTMLAudioElement>(null);
+  const ganho = useRef<GainNode | null>(null);
+  const contexto = useRef<AudioContext | null>(null);
+  const amplificar = volume > 1;
   useEffect(() => {
     if (elemento.current) elemento.current.srcObject = audio;
   }, [audio]);
+  // Acima de 100% o <audio> não basta: o som passa por um ganho do Web Audio (o <audio> segue ligado, sem volume,
+  // porque o Chromium só entrega a voz remota se houver um elemento tocando).
   useEffect(() => {
-    if (elemento.current) elemento.current.volume = volume;
-  }, [volume]);
+    if (!amplificar) return;
+    const c = new AudioContext();
+    const g = c.createGain();
+    c.createMediaStreamSource(audio).connect(g);
+    g.connect(c.destination);
+    contexto.current = c;
+    ganho.current = g;
+    return () => {
+      ganho.current = null;
+      contexto.current = null;
+      void c.close();
+    };
+  }, [audio, amplificar]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: "audio" recria o ganho, que precisa do volume de novo.
+  useEffect(() => {
+    if (elemento.current) elemento.current.volume = amplificar ? 0 : volume;
+    if (ganho.current) ganho.current.gain.value = surdo ? 0 : volume;
+  }, [volume, amplificar, surdo, audio]);
   useEffect(() => aplicarSaida(elemento.current, saida), [saida]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: "amplificar" recria o contexto, que precisa da saída de novo.
+  useEffect(() => {
+    void (contexto.current as (AudioContext & { setSinkId?: (id: string) => Promise<void> }) | null)?.setSinkId?.(saida ?? "").catch(() => {});
+  }, [saida, amplificar, audio]);
   // biome-ignore lint/a11y/useMediaCaption: voz ao vivo de outra pessoa, não há legenda.
   return <audio ref={elemento} autoPlay muted={surdo} />;
 }
