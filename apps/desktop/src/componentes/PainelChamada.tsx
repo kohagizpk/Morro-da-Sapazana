@@ -19,7 +19,7 @@ import {
   X,
   Volume2,
 } from "lucide-react";
-import { AjustesDeAudio, aplicarSaida, MenuDaLive } from "./ControlesDaChamada";
+import { AjustesDeAudio, MenuDaLive } from "./ControlesDaChamada";
 import { urlDaImagem, type Canal, type Moderacao, type PessoaAmizade, type Servidor } from "../api";
 import { podeAgirSobre } from "../moderacao";
 import { VOLUME_MAXIMO, type Chamada } from "../chamada";
@@ -482,22 +482,32 @@ export function CenaDaChamada({ chamada }: { chamada: Chamada }) {
   );
 }
 
+// A voz chega baixa (microfone sem ganho automático): todo mundo é ouvido com este ganho a mais, que o volume
+// de cada pessoa (100% = normal) multiplica. O limitador evita estourar quando alguém grita.
+const GANHO_BASE_DA_VOZ = 2;
+
 function SomDaPessoa({ audio, saida, surdo, volume }: { audio: MediaStream; saida: string | null; surdo: boolean; volume: number }) {
   const elemento = useRef<HTMLAudioElement>(null);
   const ganho = useRef<GainNode | null>(null);
-  const contexto = useRef<AudioContext | null>(null);
-  const amplificar = volume > 1;
+  const contexto = useRef<(AudioContext & { setSinkId?: (id: string) => Promise<void> }) | null>(null);
   useEffect(() => {
     if (elemento.current) elemento.current.srcObject = audio;
   }, [audio]);
-  // Acima de 100% o <audio> não basta: o som passa por um ganho do Web Audio (o <audio> segue ligado, sem volume,
-  // porque o Chromium só entrega a voz remota se houver um elemento tocando).
+  // O <audio> segue ligado, sem volume, porque o Chromium só entrega a voz remota se houver um elemento tocando;
+  // quem soa é o ganho do Web Audio.
   useEffect(() => {
-    if (!amplificar) return;
     const c = new AudioContext();
     const g = c.createGain();
+    const limitador = c.createDynamicsCompressor();
+    limitador.threshold.value = -6;
+    limitador.knee.value = 0;
+    limitador.ratio.value = 20;
+    limitador.attack.value = 0.003;
+    limitador.release.value = 0.1;
     c.createMediaStreamSource(audio).connect(g);
-    g.connect(c.destination);
+    g.connect(limitador);
+    limitador.connect(c.destination);
+    void c.resume().catch(() => {});
     contexto.current = c;
     ganho.current = g;
     return () => {
@@ -505,17 +515,16 @@ function SomDaPessoa({ audio, saida, surdo, volume }: { audio: MediaStream; said
       contexto.current = null;
       void c.close();
     };
-  }, [audio, amplificar]);
+  }, [audio]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: "audio" recria o ganho, que precisa do volume de novo.
   useEffect(() => {
-    if (elemento.current) elemento.current.volume = amplificar ? 0 : volume;
-    if (ganho.current) ganho.current.gain.value = surdo ? 0 : volume;
-  }, [volume, amplificar, surdo, audio]);
-  useEffect(() => aplicarSaida(elemento.current, saida), [saida]);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: "amplificar" recria o contexto, que precisa da saída de novo.
+    if (elemento.current) elemento.current.volume = 0;
+    if (ganho.current) ganho.current.gain.value = surdo ? 0 : volume * GANHO_BASE_DA_VOZ;
+  }, [volume, surdo, audio]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: "audio" recria o contexto, que precisa da saída de novo.
   useEffect(() => {
-    void (contexto.current as (AudioContext & { setSinkId?: (id: string) => Promise<void> }) | null)?.setSinkId?.(saida ?? "").catch(() => {});
-  }, [saida, amplificar, audio]);
+    void contexto.current?.setSinkId?.(saida ?? "").catch(() => {});
+  }, [saida, audio]);
   // biome-ignore lint/a11y/useMediaCaption: voz ao vivo de outra pessoa, não há legenda.
   return <audio ref={elemento} autoPlay muted={surdo} />;
 }
