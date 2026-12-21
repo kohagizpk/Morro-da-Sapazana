@@ -1,6 +1,6 @@
 // 2.2d · Preferências de áudio da chamada, lembradas só neste computador
 // (localStorage da WebView). Nada disso vai para o servidor.
-import { NIVEIS_RUIDO, type NivelRuido } from "./chamada.ts";
+import { ALTURAS_DA_LIVE, FPS_DA_LIVE, NIVEIS_RUIDO, type AlturaDaLive, type FpsDaLive, type NivelRuido } from "./chamada.ts";
 
 const CHAVE = "sapazana.chamada";
 
@@ -11,15 +11,18 @@ export interface PreferenciasChamada {
   ruido: NivelRuido;
   // Volume da Soundboard, de 0 a 1.
   volumeSons: number;
+  // Qualidade e quadros por segundo da Live.
+  liveAltura: AlturaDaLive;
+  liveFps: FpsDaLive;
 }
 
-export const PADRAO: PreferenciasChamada = { microfone: null, saida: null, ruido: "baixa", volumeSons: 1 };
+export const PADRAO: PreferenciasChamada = { microfone: null, saida: null, ruido: "baixa", volumeSons: 1, liveAltura: 1080, liveFps: 30 };
 
 export function lerPreferencias(): PreferenciasChamada {
   try {
     const bruto: unknown = JSON.parse(window.localStorage.getItem(CHAVE) ?? "null");
     if (typeof bruto !== "object" || bruto === null) return PADRAO;
-    const { microfone, saida, ruido, volumeSons } = bruto as Record<string, unknown>;
+    const { microfone, saida, ruido, volumeSons, liveAltura, liveFps } = bruto as Record<string, unknown>;
     return {
       microfone: typeof microfone === "string" ? microfone : null,
       saida: typeof saida === "string" ? saida : null,
@@ -27,6 +30,8 @@ export function lerPreferencias(): PreferenciasChamada {
       ruido:
         ruido === false ? "desligada" : NIVEIS_RUIDO.includes(ruido as NivelRuido) ? (ruido as NivelRuido) : "baixa",
       volumeSons: typeof volumeSons === "number" && volumeSons >= 0 && volumeSons <= 1 ? volumeSons : 1,
+      liveAltura: ALTURAS_DA_LIVE.includes(liveAltura as AlturaDaLive) ? (liveAltura as AlturaDaLive) : 1080,
+      liveFps: FPS_DA_LIVE.includes(liveFps as FpsDaLive) ? (liveFps as FpsDaLive) : 30,
     };
   } catch {
     return PADRAO;

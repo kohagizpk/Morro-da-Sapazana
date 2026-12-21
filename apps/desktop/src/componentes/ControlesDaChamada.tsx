@@ -11,11 +11,11 @@ import {
   Volume2,
   VolumeX,
 } from "lucide-react";
-import type { Chamada, NivelRuido, OpcoesLive } from "../chamada";
+import { ALTURAS_DA_LIVE, FPS_DA_LIVE, type AlturaDaLive, type Chamada, type FpsDaLive, type NivelRuido, type OpcoesLive } from "../chamada";
 import { nivelDoSom } from "../falando";
 import Selecao from "./Selecao";
 import { appElectron, nativo } from "../nativo";
-import { guardarPreferencias } from "../preferenciasChamada";
+import { guardarPreferencias, lerPreferencias } from "../preferenciasChamada";
 import {
   type AplicativoComSom,
   capturarAplicativo,
@@ -288,8 +288,19 @@ function ListaDeAplicativos({
   );
 }
 
+const OPCOES_QUALIDADE = ALTURAS_DA_LIVE.map((a) => ({ valor: String(a), rotulo: `${a}p` }));
+const OPCOES_FPS = FPS_DA_LIVE.map((f) => ({ valor: String(f), rotulo: `${f} FPS` }));
+
 export function MenuDaLive({ chamada }: { chamada: Chamada }) {
   const [escolha, setEscolha] = useState<Escolha>({ passo: "fechado" });
+  const [qualidade, setQualidade] = useState(() => {
+    const { liveAltura, liveFps } = lerPreferencias();
+    return { altura: liveAltura, fps: liveFps };
+  });
+  function mudarQualidade(parcial: { altura?: AlturaDaLive; fps?: FpsDaLive }) {
+    setQualidade((q) => ({ ...q, ...parcial }));
+    guardarPreferencias({ ...(parcial.altura ? { liveAltura: parcial.altura } : {}), ...(parcial.fps ? { liveFps: parcial.fps } : {}) });
+  }
 
   function carregar(opcoes: OpcoesLive) {
     setEscolha({ passo: "aplicativo", opcoes, lista: "carregando" });
@@ -299,7 +310,8 @@ export function MenuDaLive({ chamada }: { chamada: Chamada }) {
     );
   }
 
-  function escolherModo(opcoes: OpcoesLive) {
+  function escolherModo(base: OpcoesLive) {
+    const opcoes = { ...base, ...qualidade };
     if (opcoes.som && SOM_POR_APLICATIVO) {
       carregar(opcoes);
       return;
@@ -331,6 +343,14 @@ export function MenuDaLive({ chamada }: { chamada: Chamada }) {
       </button>
       {escolha.passo === "modo" && (
         <div className="chamada__menu" role="menu" aria-label="Transmitir a tela">
+          <div className="chamada__campo">
+            <span id="live-qualidade">Qualidade da imagem</span>
+            <Selecao rotuloDe="live-qualidade" valor={String(qualidade.altura)} aoMudar={(v) => mudarQualidade({ altura: Number(v) as AlturaDaLive })} opcoes={OPCOES_QUALIDADE} />
+          </div>
+          <div className="chamada__campo">
+            <span id="live-fps">Quadros por segundo</span>
+            <Selecao rotuloDe="live-fps" valor={String(qualidade.fps)} aoMudar={(v) => mudarQualidade({ fps: Number(v) as FpsDaLive })} opcoes={OPCOES_FPS} />
+          </div>
           {OPCOES_AQUI.map(({ rotulo, opcoes, icone: Icone }) => (
             <button
               key={rotulo}

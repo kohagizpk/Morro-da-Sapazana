@@ -3,6 +3,8 @@
 // volta no inglês na mesma ordem, ou como {1}, {2} quando a ordem muda.
 // Quem aplica isto é traducaoDoDom.ts.
 export const EN: Record<string, string> = {
+  "Qualidade da imagem": "Picture quality",
+  "Quadros por segundo": "Frames per second",
   // Soundboard
   "Áudio OGG, MP3 ou M4A, ou um vídeo MP4. Escolha o trecho de até 7 segundos que vira o som.": "OGG, MP3 or M4A audio, or an MP4 video. Pick the clip of up to 7 seconds that becomes the sound.",
   "Arquivo de áudio ou vídeo": "Audio or video file",

@@ -78,10 +78,22 @@ export interface PortaChamada {
   avisar(): void;
 }
 
+export const ALTURAS_DA_LIVE = [480, 720, 1080, 1440] as const;
+export const FPS_DA_LIVE = [30, 60] as const;
+export type AlturaDaLive = (typeof ALTURAS_DA_LIVE)[number];
+export type FpsDaLive = (typeof FPS_DA_LIVE)[number];
+
 export interface OpcoesLive {
   superficie: "monitor" | "window";
   som: boolean;
+  // Qualidade da imagem (altura em pixels) e quadros por segundo; sem isso, a tela como ela é, a 30.
+  altura?: AlturaDaLive;
+  fps?: FpsDaLive;
 }
+
+// Taxa máxima de envio por qualidade (bits/s): sem teto o navegador escolhe baixo demais para texto e jogos.
+const MBPS_A_30: Record<AlturaDaLive, number> = { 480: 1, 720: 2.5, 1080: 4.5, 1440: 7 };
+export const bitrateDaLive = (altura: AlturaDaLive, fps: FpsDaLive): number => Math.round(MBPS_A_30[altura] * (fps === 60 ? 1.5 : 1) * 1_000_000);
 
 // 2.2c · desligada: sem supressão. baixa: a do navegador. media/alta: mais
 // corte de graves e portão entre as falas (filtroDoMicrofone.ts).
@@ -205,6 +217,8 @@ export class Chamada {
   #camera: MediaStream | null = null;
   #live: MediaStream | null = null;
   #pedidoLive: AbortController | null = null;
+  // Qualidade da Live em andamento, para limitar a taxa de envio a cada pessoa que assiste.
+  #qualidadeLive: { altura: AlturaDaLive; fps: FpsDaLive } | null = null;
   #somDaLive: SomExterno | null = null;
   #chat: MensagemDaChamada[] = [];
   #juntos: EstadoJuntos | null = null;
@@ -671,6 +685,7 @@ export class Chamada {
       }
       tela = fluxo;
       const video = fluxo.getVideoTracks()[0];
+      if (video) video.contentHint = opcoes.fps === 60 ? "motion" : "detail";
       video?.addEventListener("ended", () => {
         if (this.#pedidoLive === pedido || this.#live === fluxo) this.pararLive();
       });
@@ -685,6 +700,7 @@ export class Chamada {
         this.#somDaLive = som;
       } else if (somExterno) this.#erroMidia = "som-live";
       this.#live = fluxo;
+      this.#qualidadeLive = opcoes.altura && opcoes.fps ? { altura: opcoes.altura, fps: opcoes.fps } : null;
       this.#pedidoLive = null;
       this.#contarAssistindo();
       this.#avisar();
@@ -707,6 +723,7 @@ export class Chamada {
     const fluxo = this.#live;
     if (fluxo === null) return;
     this.#live = null;
+    this.#qualidadeLive = null;
     for (const [id, ids] of this.#espectadores) this.#espectadores.set(id, ids.filter((alvo) => alvo !== this.#idConta));
     for (const trilha of fluxo.getTracks()) trilha.stop();
     this.#somDaLive?.parar();
@@ -740,7 +757,25 @@ export class Chamada {
     if (junto === null) return;
     const trilhas = tipo === "camera" ? fluxo.getVideoTracks() : fluxo.getTracks();
     for (const trilha of trilhas) {
-      par[tipo].push(par.conexao.addTrack(trilha, junto));
+      const enviador = par.conexao.addTrack(trilha, junto);
+      par[tipo].push(enviador);
+      if (tipo === "live" && trilha.kind === "video") void this.#limitarEnvio(enviador, true);
+    }
+  }
+
+  // Taxa e quadros por segundo da Live. Logo depois do addTrack alguns navegadores ainda não têm
+  // "encodings"; nesse caso tenta de novo uma vez, já com a negociação andando.
+  async #limitarEnvio(enviador: RTCRtpSender, repetir: boolean): Promise<void> {
+    const q = this.#qualidadeLive;
+    if (q === null) return;
+    try {
+      const parametros = enviador.getParameters();
+      if (!parametros.encodings?.length) throw new Error("sem encodings");
+      parametros.encodings[0] = { ...parametros.encodings[0], maxBitrate: bitrateDaLive(q.altura, q.fps), maxFramerate: q.fps };
+      parametros.degradationPreference = "maintain-resolution";
+      await enviador.setParameters(parametros);
+    } catch {
+      if (repetir) this.#porta.agendar(() => void this.#limitarEnvio(enviador, false), 1000);
     }
   }
 

@@ -573,9 +573,14 @@ export class GerenciadorSessao {
                 video: { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } },
               }),
             // O seletor do sistema deixa a pessoa escolher; "displaySurface" só indica o que mostrar primeiro.
-            tela: ({ superficie, som }) =>
+            tela: ({ superficie, som, altura, fps }) =>
               navigator.mediaDevices.getDisplayMedia({
-                video: { displaySurface: superficie, frameRate: { ideal: 30 } },
+                video: {
+                  displaySurface: superficie,
+                  frameRate: { ideal: fps ?? 30 },
+                  // 16:9 como base; tela de outra proporção encolhe até caber nos dois limites.
+                  ...(altura ? { height: { ideal: altura, max: altura }, width: { ideal: Math.round((altura * 16) / 9), max: Math.round((altura * 16) / 9) } } : {}),
+                },
                 // 2.5b: restrictOwnAudio tira do som capturado o que esta página
                 // toca (as vozes da chamada), para quem assiste não se ouvir de volta.
                 audio: som
