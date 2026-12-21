@@ -2,13 +2,15 @@
 // O estado vem de conversa.ts (memória). Texto sempre como texto React: nada de
 // HTML, Markdown, links automáticos ou prévias. GIFs e anexos só pelo campo
 // media da mensagem, já conferido (domínio do GIF, tipo do anexo).
-import { formatoDeData, localeAtual } from "../idioma";
+import { formatoDeData, lerIdioma, localeAtual } from "../idioma";
 import { menuDaPessoa, type AbrirPessoa } from "./CartaoPerfil";
 import {
   createContext,
+  Fragment,
   useContext,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type DragEvent,
@@ -17,18 +19,21 @@ import {
   type MouseEvent,
   type ReactNode,
 } from "react";
-import { ArrowDown, CircleAlert, LoaderCircle, Paperclip, RotateCw, Send, Trash2, Unplug, X } from "lucide-react";
+import { ArrowDown, CircleAlert, LoaderCircle, Paperclip, Pin, PinOff, Reply, RotateCw, Send, SmilePlus, Star, Trash2, Unplug, X } from "lucide-react";
 import {
   ANEXO_MAXIMO_BYTES,
   MENSAGEM_MAXIMO,
+  type Gif,
   type MidiaMensagem,
   type NovaMidia,
   problemaNoTextoDaMensagem,
   tamanhoDaMensagem,
   type ProblemaTextoMensagem,
 } from "@sapazana/shared";
-import { DIRETA, urlDaImagem, type Canal, type Mensagem } from "../api";
+import { DIRETA, urlDaImagem, type AcaoMensagem, type Canal, type Mensagem } from "../api";
+import PainelEmoji from "./PainelEmoji";
 import PainelGif, { type AcoesMidia } from "./PainelGif";
+import { BotaoSilenciar } from "./Silenciar";
 import Foto from "./Foto";
 import VisualizadorImagem from "./VisualizadorImagem";
 import type {
@@ -43,11 +48,13 @@ import { useEspera } from "./Convites";
 
 export type AcoesConversa = Pick<
   GerenciadorConversa,
-  "atualizar" | "recarregar" | "carregarAnteriores" | "enviar" | "repetir" | "descartar"
+  "atualizar" | "recarregar" | "carregarAnteriores" | "enviar" | "repetir" | "descartar" | "agir" | "fixadas"
 >;
 
 const HORA = formatoDeData({ hour: "2-digit", minute: "2-digit" });
 const DATA_COMPLETA = formatoDeData({ dateStyle: "full", timeStyle: "short" });
+const DIA = formatoDeData({ dateStyle: "long" });
+const REACOES_RAPIDAS = ["👍", "❤️", "😂"];
 // Distância do fim que ainda conta como "lendo as últimas".
 const PERTO_DO_FIM_PX = 48;
 
@@ -103,7 +110,10 @@ export default function Conversa({
   privada = false,
   aoAbrirPessoa,
   midia,
+  administra = false,
 }: {
+  // Dono ou admin do servidor: fixa e apaga mensagens de todos.
+  administra?: boolean;
   // GIFs e anexos (sem isto, os botões não aparecem).
   midia?: AcoesMidia;
   privada?: boolean;
@@ -125,9 +135,14 @@ export default function Conversa({
   const [anuncio, setAnuncio] = useState("");
   const [enviando, setEnviando] = useState(false);
   const [painelGif, setPainelGif] = useState(false);
+  const favoritosGif = useFavoritosGif(midia);
+  // Painel de emojis: para o texto ou para reagir a uma mensagem.
+  const [painelEmoji, setPainelEmoji] = useState<"texto" | Mensagem | null>(null);
+  const [verFixadas, setVerFixadas] = useState(false);
+  const [respondendo, setRespondendo] = useState<Mensagem | null>(null);
   const [anexando, setAnexando] = useState(false);
   // Anexo já enviado ao servidor, esperando o texto e o botão Enviar.
-  const [anexo, setAnexo] = useState<{ id: string; nome: string; previa: string | null } | null>(null);
+  const [anexo, setAnexo] = useState<{ id: string; nome: string; previa: string | null; levaLocal: boolean } | null>(null);
   const previaDoAnexo = anexo?.previa ?? null;
   useEffect(() => () => (previaDoAnexo !== null ? URL.revokeObjectURL(previaDoAnexo) : undefined), [previaDoAnexo]);
   const seletorArquivo = useRef<HTMLInputElement>(null);
@@ -157,7 +172,8 @@ export default function Conversa({
     const caixa = historico.current;
     if (caixa === null || lendo !== null || deste?.fase !== "pronta") return;
     const fim = deste.mensagens.at(-1)?.id ?? null;
-    const chegou = ultima.current !== null && fim !== ultima.current;
+    // Se a última sumiu (foi apagada), nada chegou.
+    const chegou = fim !== ultima.current && deste.mensagens.some((m) => m.id === ultima.current);
     ultima.current = fim;
     const alvo = ancora.current ?? (perto.current ? { tipo: "fim" as const } : null);
     if (alvo === null) {
@@ -226,6 +242,49 @@ export default function Conversa({
     acoes.carregarAnteriores();
   }
 
+  async function agir(mensagem: Mensagem, acao: AcaoMensagem) {
+    if (acao.tipo === "apagar" && !window.confirm(lerIdioma() === "en" ? "Delete this message? This can't be undone." : "Apagar esta mensagem? Não dá para desfazer.")) return;
+    setErro(null);
+    const falha = await acoes.agir(mensagem.id, acao);
+    if (falha !== null) setErro(falha);
+    else if (acao.tipo === "apagar") {
+      setRespondendo((atual) => (atual?.id === mensagem.id ? null : atual));
+      setAnuncio("Mensagem apagada.");
+    } else if (acao.tipo === "fixar") setAnuncio(acao.ligar ? "Mensagem fixada." : "Mensagem desafixada.");
+  }
+
+  function responder(mensagem: Mensagem) {
+    setRespondendo(mensagem);
+    campo.current?.focus();
+  }
+
+  function irPara(id: string) {
+    const alvo = historico.current?.querySelector<HTMLElement>(`[data-mensagem="${id}"]`);
+    if (!alvo) {
+      setErro("Essa mensagem está mais acima no histórico. Use Carregar anteriores até chegar nela.");
+      return;
+    }
+    alvo.scrollIntoView({ block: "center" });
+    alvo.focus({ preventScroll: true });
+    // Recomeça o destaque mesmo se for a mesma mensagem.
+    alvo.classList.remove("mensagem--destaque");
+    void alvo.offsetWidth;
+    alvo.classList.add("mensagem--destaque");
+  }
+
+  // Põe o emoji onde está o cursor (ou no lugar do trecho selecionado).
+  function escreverEmoji(emoji: string) {
+    const el = campo.current;
+    const inicio = el?.selectionStart ?? rascunho.length;
+    setRascunho(rascunho.slice(0, inicio) + emoji + rascunho.slice(el?.selectionEnd ?? inicio));
+    requestAnimationFrame(() => el?.setSelectionRange(inicio + emoji.length, inicio + emoji.length));
+  }
+
+  function fecharEmojis() {
+    setPainelEmoji(null);
+    campo.current?.focus();
+  }
+
   async function chamar(envio: () => Promise<ResultadoEnviarMensagem>, texto: string | null, anexoId?: string) {
     if (ocupado.current || upload.current) return;
     ocupado.current = true;
@@ -239,6 +298,10 @@ export default function Conversa({
     // Só apaga o que foi enviado: o que for digitado depois do início fica.
     if (texto !== null && (resultado.tipo === "enviada" || resultado.tipo === "incerto")) {
       setRascunho((atual) => (atual === texto ? "" : atual));
+    }
+    // A resposta vai junto do envio; escolher outra enquanto envia a mantém.
+    if (texto !== null && (resultado.tipo === "enviada" || resultado.tipo === "incerto")) {
+      setRespondendo((atual) => (atual?.id === respondendo?.id ? null : atual));
     }
     if (anexoId !== undefined && (resultado.tipo === "enviada" || resultado.tipo === "incerto")) {
       setAnexo((atual) => (atual?.id === anexoId ? null : atual));
@@ -263,7 +326,7 @@ export default function Conversa({
       campo.current?.focus();
       return;
     }
-    void chamar(() => acoes.enviar(texto), texto);
+    void chamar(() => acoes.enviar(texto, undefined, respondendo?.id), texto);
   }
 
   // O texto digitado vai junto como legenda (vazio também vale com mídia).
@@ -275,7 +338,7 @@ export default function Conversa({
       setErro(textoDoProblema(problema));
       return false;
     }
-    void chamar(() => acoes.enviar(texto, nova), rascunho, anexoId);
+    void chamar(() => acoes.enviar(texto, nova, respondendo?.id), rascunho, anexoId);
     return true;
   }
 
@@ -304,13 +367,13 @@ export default function Conversa({
     if (pedido.signal.aborted) return;
     // Fica esperando: a pessoa pode escrever um texto e só então enviar.
     if (r?.ok) {
-      setAnexo({ id: r.anexo.id, nome: arquivo.name, previa: arquivo.type.startsWith("image/") && arquivo.type !== "image/heic" ? URL.createObjectURL(arquivo) : null });
+      setAnexo({ id: r.anexo.id, nome: arquivo.name, previa: arquivo.type.startsWith("image/") && arquivo.type !== "image/heic" ? URL.createObjectURL(arquivo) : null, levaLocal: r.anexo.type.startsWith("video/") || r.anexo.type === "image/heic" });
       campo.current?.focus();
     } else if (r !== null) {
       const tipo = r.falha.tipo;
       setErro(
         tipo === "formato-recusado"
-          ? "Formato não aceito. Envie imagem (JPG, PNG, WebP, GIF, AVIF, HEIC), vídeo (MP4, WebM, MOV) ou áudio (MP3, OGG, Opus, WAV, M4A, FLAC)."
+          ? "Formato não aceito. Envie imagem (JPG, PNG, WebP, GIF, HEIC; até 40 megapixels, ou 12 em WebP), vídeo (MP4, WebM, MOV) ou áudio (MP3, OGG, Opus, WAV, M4A, FLAC)."
           : tipo === "grande-demais"
             ? "O arquivo é grande demais ou você chegou ao limite de anexos."
             : tipo === "limite"
@@ -324,6 +387,11 @@ export default function Conversa({
   const comArquivos = (e: DragEvent) => midia !== undefined && e.dataTransfer.types.includes("Files");
 
   function aoTecla(evento: KeyboardEvent<HTMLTextAreaElement>) {
+    if (evento.key === "Escape" && respondendo !== null) {
+      evento.preventDefault();
+      setRespondendo(null);
+      return;
+    }
     // Enter envia; Shift+Enter quebra a linha; nada durante a composição (IME).
     if (evento.key !== "Enter" || evento.shiftKey || evento.nativeEvent.isComposing || evento.keyCode === 229) return;
     evento.preventDefault();
@@ -335,6 +403,7 @@ export default function Conversa({
   const semAcesso = deste?.fase === "sem-acesso";
 
   return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: soltar arquivo é um atalho; o botão de anexar faz o mesmo pelo teclado.
     <div
       className={arrastando ? "conversa conversa--arrastando" : "conversa"}
       onDragOver={(e) => {
@@ -352,7 +421,29 @@ export default function Conversa({
         if (!semAcesso && !anexando && !enviando && espera === null) void anexar([...e.dataTransfer.files].find((f) => /^(image|video|audio)\//.test(f.type) || /\.(heic|mov|opus|m4a|flac)$/i.test(f.name)));
       }}
     >
-      {barra(atualizar, lendo !== null)}
+      <div className="conversa__topo">
+        <div>{barra(atualizar, lendo !== null)}</div>
+        <button type="button" className="conversa__ferramenta" aria-pressed={verFixadas} aria-label="Mensagens fixadas" title="Mensagens fixadas"
+          disabled={semAcesso} onClick={() => setVerFixadas((aberta) => !aberta)}>
+          <Pin aria-hidden="true" focusable="false" size={17} />
+        </button>
+        <BotaoSilenciar id={canal.id} />
+      </div>
+      {verFixadas && !semAcesso && (
+        <LeitorAnexo.Provider value={midia?.baixarAnexo}>
+        <FavoritosGifCtx.Provider value={favoritosGif}>
+        <Fixadas
+          acoes={acoes}
+          // Relê quando muda o que está fixado na parte carregada.
+          revisao={deste?.mensagens.filter((m) => m.pinnedAt).map((m) => m.id).join() ?? ""}
+          podeFixar={privada || administra}
+          aoIr={irPara}
+          aoDesafixar={(m) => agir(m, { tipo: "fixar", ligar: false })}
+          fechar={() => setVerFixadas(false)}
+        />
+        </FavoritosGifCtx.Provider>
+        </LeitorAnexo.Provider>
+      )}
       {/* Só para leitores de tela: um texto visível aqui deslocaria o histórico. */}
       <p role="status" className="sr-only">
         {anuncio}
@@ -380,6 +471,7 @@ export default function Conversa({
       )}
       <div className="conversa__historico" ref={historico} onScroll={aoRolar}>
         <LeitorAnexo.Provider value={midia?.baixarAnexo}>
+          <FavoritosGifCtx.Provider value={favoritosGif}>
           <Historico
             deste={deste}
             idConta={idConta}
@@ -388,7 +480,16 @@ export default function Conversa({
             aoAtualizar={atualizar}
             aoRecarregar={recarregar}
             aoAbrirPessoa={aoAbrirPessoa}
+            opcoes={{
+              podeFixar: privada || administra,
+              podeApagarTodas: administra && !privada,
+              agir: (m, acao) => void agir(m, acao),
+              responder,
+              escolherReacao: setPainelEmoji,
+              irPara,
+            }}
           />
+          </FavoritosGifCtx.Provider>
         </LeitorAnexo.Provider>
         {pendente && envio !== null && (
           <div className="conversa__pendente">
@@ -438,6 +539,18 @@ export default function Conversa({
         )}
       </div>
 
+      {painelEmoji !== null && (
+        <PainelEmoji
+          key={painelEmoji === "texto" ? "texto" : painelEmoji.id}
+          titulo={painelEmoji === "texto" ? "Emojis" : "Reagir à mensagem"}
+          fechar={fecharEmojis}
+          aoEscolher={(emoji) => {
+            if (painelEmoji === "texto") return escreverEmoji(emoji);
+            void agir(painelEmoji, { tipo: "reagir", emoji, ligar: true });
+            fecharEmojis();
+          }}
+        />
+      )}
       {midia && painelGif && (
         <PainelGif
           acoes={midia}
@@ -450,11 +563,24 @@ export default function Conversa({
         <label className="sr-only" htmlFor="campo-mensagem">
           Mensagem para <span data-nao-traduzir>{canal.name}</span>
         </label>
+        {respondendo !== null && (
+          <div className="conversa__respondendo">
+            <Reply aria-hidden="true" focusable="false" size={15} />
+            <p>
+              <span>Respondendo a</span> <strong data-nao-traduzir>{respondendo.author.displayName}</strong>
+              <span className="mensagem__trecho" data-nao-traduzir>{respondendo.text}</span>
+            </p>
+            <button type="button" className="conversa__ferramenta" aria-label="Cancelar resposta" title="Cancelar resposta" onClick={() => { setRespondendo(null); campo.current?.focus(); }}>
+              <X aria-hidden="true" focusable="false" size={15} />
+            </button>
+          </div>
+        )}
         <div className="conversa__caixa">
         {anexo !== null && (
           <div className="conversa__anexo">
             {anexo.previa !== null && <img src={anexo.previa} alt="" />}
             <span title={anexo.nome}>{anexo.nome}</span>
+            {anexo.levaLocal && <small>Pode levar junto o local onde foi gravado.</small>}
             <button type="button" className="conversa__anexo-tirar" aria-label={`Tirar o anexo ${anexo.nome}`} title="Tirar o anexo" onClick={() => setAnexo(null)}>
               <X aria-hidden="true" focusable="false" size={14} />
             </button>
@@ -492,6 +618,10 @@ export default function Conversa({
           >
             {contador >= MENSAGEM_MAXIMO * 0.9 && `${contador} de ${MENSAGEM_MAXIMO}`}
           </p>
+          <button type="button" className="botao-conta conversa__midia-botao" aria-pressed={painelEmoji === "texto"} aria-label="Emojis" title="Emojis"
+            disabled={semAcesso} onClick={() => { setPainelGif(false); setPainelEmoji(painelEmoji === "texto" ? null : "texto"); }}>
+            <SmilePlus aria-hidden="true" focusable="false" size={15} />
+          </button>
           {midia && (
             <>
               <button
@@ -500,7 +630,7 @@ export default function Conversa({
                 aria-pressed={painelGif}
                 aria-label="GIFs"
                 disabled={semAcesso || anexando || enviando}
-                onClick={() => setPainelGif((aberto) => !aberto)}
+                onClick={() => { setPainelEmoji(null); setPainelGif((aberto) => !aberto); }}
               >
                 GIF
               </button>
@@ -522,7 +652,7 @@ export default function Conversa({
                 ref={seletorArquivo}
                 type="file"
                 hidden
-                accept="image/jpeg,image/png,image/webp,image/gif,image/avif,image/heic,.heic,video/mp4,video/webm,video/quicktime,.mov,audio/mpeg,audio/ogg,.opus,audio/wav,audio/mp4,.m4a,audio/flac,.flac"
+                accept="image/jpeg,image/png,image/webp,image/gif,image/heic,.heic,video/mp4,video/webm,video/quicktime,.mov,audio/mpeg,audio/ogg,.opus,audio/wav,audio/mp4,.m4a,audio/flac,.flac"
                 onChange={(e) => void anexar(e.target.files?.[0])}
               />
             </>
@@ -555,7 +685,80 @@ export default function Conversa({
   );
 }
 
+// Lista das fixadas do canal, lida ao abrir e a cada mudança.
+function Fixadas({ acoes, revisao, podeFixar, aoIr, aoDesafixar, fechar }: {
+  acoes: AcoesConversa;
+  revisao: string;
+  podeFixar: boolean;
+  aoIr: (id: string) => void;
+  aoDesafixar: (mensagem: Mensagem) => Promise<void>;
+  fechar: () => void;
+}) {
+  const [lista, setLista] = useState<Mensagem[] | "carregando" | "falha">("carregando");
+  const [releituras, setReleituras] = useState(0);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: "revisao" e "releituras" só pedem uma nova leitura.
+  useEffect(() => {
+    const controle = new AbortController();
+    void acoes.fixadas(controle.signal).then((lidas) => {
+      if (!controle.signal.aborted) setLista(lidas ?? "falha");
+    });
+    return () => controle.abort();
+  }, [acoes, revisao, releituras]);
+  return (
+    <section className="fixadas" aria-label="Mensagens fixadas">
+      <div className="painel-emoji__cabeca">
+        <h2>Mensagens fixadas</h2>
+        <button type="button" className="conversa__ferramenta" aria-label="Fechar as fixadas" title="Fechar" onClick={fechar}>
+          <X aria-hidden="true" focusable="false" size={16} />
+        </button>
+      </div>
+      {lista === "carregando" ? (
+        <p role="status" className="painel-gif__vazio">Carregando mensagens…</p>
+      ) : lista === "falha" ? (
+        <p role="alert" className="painel-gif__vazio">Não foi possível carregar as fixadas. Feche e abra de novo.</p>
+      ) : lista.length === 0 ? (
+        <p className="painel-gif__vazio">Nenhuma mensagem fixada aqui ainda.</p>
+      ) : (
+        <ul>
+          {lista.map((m) => (
+            <li key={m.id}>
+              <p className="mensagem__cabeca">
+                <strong className="mensagem__nome">{m.author.displayName}</strong>
+                <time className="mensagem__hora" dateTime={m.createdAt}>{DATA_COMPLETA.format(new Date(m.createdAt))}</time>
+              </p>
+              {m.text !== "" && <p className="mensagem__texto">{m.text}</p>}
+              {m.media && <MidiaDaMensagem midia={m.media} />}
+              <div className="conversa__acoes">
+                <button type="button" className="botao-conta" onClick={() => aoIr(m.id)}>Ir para a mensagem</button>
+                {podeFixar && (
+                  <button type="button" className="botao-conta" onClick={() => void aoDesafixar(m).then(() => setReleituras((n) => n + 1))}>
+                    <PinOff aria-hidden="true" focusable="false" size={15} />
+                    Desafixar
+                  </button>
+                )}
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+// O que dá para fazer com uma mensagem do histórico.
+interface OpcoesDaMensagem {
+  podeFixar: boolean;
+  podeApagarTodas: boolean;
+  agir: (mensagem: Mensagem, acao: AcaoMensagem) => void;
+  responder: (mensagem: Mensagem) => void;
+  escolherReacao: (mensagem: Mensagem) => void;
+  irPara: (id: string) => void;
+}
+
+const diaDe = (mensagem: Mensagem | undefined) => mensagem && new Date(mensagem.createdAt).toDateString();
+
 function Historico({
+  opcoes,
   deste,
   idConta,
   canal,
@@ -564,6 +767,7 @@ function Historico({
   aoRecarregar,
   aoAbrirPessoa,
 }: {
+  opcoes: OpcoesDaMensagem;
   aoAbrirPessoa?: AbrirPessoa;
   deste: EstadoAberto | null;
   idConta: string;
@@ -643,8 +847,15 @@ function Historico({
         <p className="conversa__vazia">Nenhuma mensagem nos últimos 30 dias. Escreva a primeira.</p>
       ) : (
         <ol className="conversa__lista" aria-label={`Mensagens de ${canal.name}`}>
-          {mensagens.map((m) => (
-            <ItemMensagem key={m.id} mensagem={m} propria={m.author.id === idConta} aoAbrirPessoa={aoAbrirPessoa} />
+          {mensagens.map((m, i) => (
+            <Fragment key={m.id}>
+              {diaDe(m) !== diaDe(mensagens[i - 1]) && (
+                <li className="conversa__dia">
+                  <time dateTime={m.createdAt}>{DIA.format(new Date(m.createdAt))}</time>
+                </li>
+              )}
+              <ItemMensagem mensagem={m} propria={m.author.id === idConta} aoAbrirPessoa={aoAbrirPessoa} opcoes={opcoes} />
+            </Fragment>
           ))}
         </ol>
       )}
@@ -657,7 +868,7 @@ function Historico({
           </p>
           <ol className="conversa__lista" aria-label="Enviadas agora">
             {confirmadas.map((m) => (
-              <ItemMensagem key={m.id} mensagem={m} propria aoAbrirPessoa={aoAbrirPessoa} />
+              <ItemMensagem key={m.id} mensagem={m} propria aoAbrirPessoa={aoAbrirPessoa} opcoes={opcoes} />
             ))}
           </ol>
         </>
@@ -666,7 +877,10 @@ function Historico({
   );
 }
 
-function ItemMensagem({ mensagem, propria, aoAbrirPessoa }: { mensagem: Mensagem; propria: boolean; aoAbrirPessoa?: AbrirPessoa }) {
+function ItemMensagem({ mensagem, propria, aoAbrirPessoa, opcoes }: { mensagem: Mensagem; propria: boolean; aoAbrirPessoa?: AbrirPessoa; opcoes: OpcoesDaMensagem }) {
+  const { reply, reactions = [], pinnedAt } = mensagem;
+  const reagir = (emoji: string) =>
+    opcoes.agir(mensagem, { tipo: "reagir", emoji, ligar: !reactions.some((r) => r.emoji === emoji && r.me) });
   const data = new Date(mensagem.createdAt);
   const { displayName } = mensagem.author;
   const abrir = aoAbrirPessoa ? (e: MouseEvent<HTMLElement>) => aoAbrirPessoa(mensagem.author, e.currentTarget) : undefined;
@@ -683,7 +897,21 @@ function ItemMensagem({ mensagem, propria, aoAbrirPessoa }: { mensagem: Mensagem
     />
   );
   return (
-    <li className="mensagem">
+    // tabIndex: no celular, tocar na mensagem mostra as ações.
+    <li className="mensagem" data-mensagem={mensagem.id} tabIndex={-1}>
+      {reply && (
+        <p className="mensagem__citada">
+          <Reply aria-hidden="true" focusable="false" size={13} />
+          {reply.author === null ? (
+            <span>Mensagem apagada</span>
+          ) : (
+            <button type="button" onClick={() => opcoes.irPara(reply.id)}>
+              <span className="sr-only">Em resposta a</span> <strong data-nao-traduzir>{reply.author.displayName}</strong>{" "}
+              {reply.text === "" ? <span>GIF ou anexo</span> : <span data-nao-traduzir>{reply.text}</span>}
+            </button>
+          )}
+        </p>
+      )}
       {abrir ? (
         <button type="button" className="mensagem__abrir" onClick={abrir} onContextMenu={menu} aria-label={`Ver perfil de ${displayName}`}>{foto}</button>
       ) : foto}
@@ -700,9 +928,41 @@ function ItemMensagem({ mensagem, propria, aoAbrirPessoa }: { mensagem: Mensagem
             <span aria-hidden="true">{HORA.format(data)}</span>
             <span className="sr-only">{DATA_COMPLETA.format(data)}</span>
           </time>
+          {pinnedAt && <Pin className="mensagem__fixada" role="img" aria-label="Fixada" size={12} />}
         </p>
         {mensagem.text !== "" && <p className="mensagem__texto">{mensagem.text}</p>}
         {mensagem.media && <MidiaDaMensagem midia={mensagem.media} />}
+        {reactions.length > 0 && (
+          <div className="mensagem__reacoes">
+            {reactions.map((r) => (
+              <button key={r.emoji} type="button" aria-pressed={r.me} aria-label={`${r.emoji} ${r.count}`} title={r.me ? "Tirar a minha reação" : "Reagir também"} onClick={() => reagir(r.emoji)}>
+                <span>{r.emoji}</span> {r.count}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+      <div className="mensagem__ferramentas">
+        {REACOES_RAPIDAS.map((emoji) => (
+          <button key={emoji} type="button" className="conversa__ferramenta" aria-label={`Reagir com ${emoji}`} title={`Reagir com ${emoji}`} onClick={() => reagir(emoji)}>{emoji}</button>
+        ))}
+        <button type="button" className="conversa__ferramenta" aria-label="Reagir com outro emoji" title="Reagir com outro emoji" onClick={() => opcoes.escolherReacao(mensagem)}>
+          <SmilePlus aria-hidden="true" focusable="false" size={16} />
+        </button>
+        <button type="button" className="conversa__ferramenta" aria-label="Responder" title="Responder" onClick={() => opcoes.responder(mensagem)}>
+          <Reply aria-hidden="true" focusable="false" size={16} />
+        </button>
+        {opcoes.podeFixar && (
+          <button type="button" className="conversa__ferramenta" aria-label={pinnedAt ? "Desafixar" : "Fixar"} title={pinnedAt ? "Desafixar" : "Fixar"}
+            onClick={() => opcoes.agir(mensagem, { tipo: "fixar", ligar: !pinnedAt })}>
+            {pinnedAt ? <PinOff aria-hidden="true" focusable="false" size={16} /> : <Pin aria-hidden="true" focusable="false" size={16} />}
+          </button>
+        )}
+        {(propria || opcoes.podeApagarTodas) && (
+          <button type="button" className="conversa__ferramenta conversa__ferramenta--perigo" aria-label="Apagar mensagem" title="Apagar mensagem" onClick={() => opcoes.agir(mensagem, { tipo: "apagar" })}>
+            <Trash2 aria-hidden="true" focusable="false" size={16} />
+          </button>
+        )}
       </div>
     </li>
   );
@@ -727,17 +987,68 @@ function ImagemAmpliavel({ url, nome, children }: { url: string; nome: string; c
 
 // GIF (direto do Tenor/Klipy) ou anexo (da nossa API). HEIC só como link: quase nenhum navegador mostra.
 function MidiaDaMensagem({ midia }: { midia: MidiaMensagem }) {
+  const favoritos = useContext(FavoritosGifCtx);
   if (midia.kind === "gif") {
+    const favorito = favoritos?.favoritos.some((f) => f.url === midia.url) ?? false;
     return (
-      <ImagemAmpliavel url={midia.url} nome="GIF">
-        <img className="mensagem__midia" src={midia.url} width={midia.width} height={midia.height} alt="GIF" loading="lazy" referrerPolicy="no-referrer" />
-      </ImagemAmpliavel>
+      <span className="mensagem__gif">
+        <ImagemAmpliavel url={midia.url} nome="GIF">
+          <img className="mensagem__midia" src={midia.url} width={midia.width} height={midia.height} alt="GIF" loading="lazy" referrerPolicy="no-referrer" />
+        </ImagemAmpliavel>
+        {favoritos && (
+          <button
+            type="button"
+            className={favorito ? "mensagem__estrela mensagem__estrela--ativa" : "mensagem__estrela"}
+            aria-pressed={favorito}
+            aria-label={favorito ? "Tirar dos favoritos" : "Favoritar"}
+            title={favorito ? "Tirar dos favoritos" : "Favoritar"}
+            onClick={() => favoritos.alternar(midia)}
+          >
+            <Star aria-hidden="true" focusable="false" size={16} />
+          </button>
+        )}
+      </span>
     );
   }
   return <ArquivoPrivado key={midia.id} midia={midia} />;
 }
 
 const LeitorAnexo = createContext<AcoesMidia["baixarAnexo"] | undefined>(undefined);
+
+// Favoritos de GIF para a estrela sobre o GIF enviado. Casa pela URL: o GIF da mensagem não guarda o id.
+interface FavoritosDeGif {
+  favoritos: Gif[];
+  alternar(gif: { url: string; width: number; height: number }): void;
+}
+const FavoritosGifCtx = createContext<FavoritosDeGif | undefined>(undefined);
+
+function useFavoritosGif(midia: AcoesMidia | undefined): FavoritosDeGif | undefined {
+  const [favoritos, setFavoritos] = useState<Gif[] | null>(null);
+  useEffect(() => {
+    if (!midia) return;
+    const sinal = new AbortController();
+    void midia.favoritosGif(sinal.signal).then((r) => r?.ok && setFavoritos(r.favoritos));
+    return () => sinal.abort();
+  }, [midia]);
+  const valor = useMemo<FavoritosDeGif | undefined>(() => {
+    if (!midia || favoritos === null) return undefined;
+    return {
+      favoritos,
+      alternar: async (g) => {
+        const atual = favoritos.find((f) => f.url === g.url);
+        if (atual) {
+          if ((await midia.desfavoritarGif(atual.id))?.ok) setFavoritos((l) => l?.filter((f) => f.id !== atual.id) ?? l);
+          return;
+        }
+        // O GIF da mensagem não traz o id do Tenor/Klipy: monta um a partir do endereço.
+        const prefixo = new URL(g.url).hostname.endsWith("klipy.com") ? "klipy" : "tenor";
+        const novo: Gif = { id: `${prefixo}:${g.url.replace(/^https:\/\/[^/]+\//, "").replace(/[^A-Za-z0-9_-]/g, "").slice(-90)}`, url: g.url, preview: g.url, width: g.width, height: g.height };
+        if ((await midia.favoritarGif(novo))?.ok) setFavoritos((l) => [novo, ...(l ?? [])]);
+      },
+    };
+  }, [midia, favoritos]);
+  return valor;
+}
 
 function ArquivoPrivado({ midia }: { midia: Extract<MidiaMensagem, { kind: "file" }> }) {
   const baixar = useContext(LeitorAnexo);
@@ -746,6 +1057,7 @@ function ArquivoPrivado({ midia }: { midia: Extract<MidiaMensagem, { kind: "file
   const [falha, setFalha] = useState(false);
   const marcador = useRef<HTMLDivElement>(null);
   const { id, name, size, type } = midia;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: "tentativa" só serve para tentar de novo.
   useEffect(() => {
     const el = marcador.current;
     if (!el || !baixar) return;

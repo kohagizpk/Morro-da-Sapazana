@@ -40,7 +40,7 @@ describe("API de convites", () => {
     assert.equal((await listarConvites("t", id, resposta(200, { invites: [{ ...convite, expiresAt: "ontem" }] }))).ok, false);
   });
   it("valida código e status da geração", async () => {
-    for (const invalido of ["", code.slice(1), code + "x", "!".repeat(32)]) {
+    for (const invalido of ["", code.slice(1), `${code}x`, "!".repeat(32)]) {
       assert.equal((await gerarConvite("t", id, resposta(201, { invite: { ...convite, code: invalido } }))).ok, false);
     }
     assert.equal((await gerarConvite("t", id, resposta(200, { invite: { ...convite, code } }))).ok, false);

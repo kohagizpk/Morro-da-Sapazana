@@ -1,5 +1,4 @@
 import { useEffect, useState } from "react";
-import { isTauri } from "@tauri-apps/api/core";
 import { Download, LoaderCircle } from "lucide-react";
 import { useIdioma } from "../idioma";
 import { appElectron } from "../nativo";
@@ -9,7 +8,7 @@ import { appElectron } from "../nativo";
 const INTERVALO_MS = 60 * 60 * 1000;
 const RELEASES = "https://github.com/kohagizpk/Morro-da-Sapazana/releases/latest";
 
-// O que os dois apps (Electron e o Tauri antigo) contam da versão nova.
+// O que o app Electron conta da versão nova.
 // instalar null: este app não se troca sozinho (pacote do sistema ou AppImage).
 interface Versao {
   atual: string;
@@ -26,30 +25,6 @@ async function procurarElectron(): Promise<Versao | null> {
   return { atual: r.atual, nova: r.nova, pacote: r.modo === "pacote", instalar: umClique ? (p) => app.instalarAtualizacao(p) : null };
 }
 
-async function procurarTauri(): Promise<Versao | null> {
-  const { check } = await import("@tauri-apps/plugin-updater");
-  const versao = await check();
-  if (!versao) return null;
-  return {
-    atual: versao.currentVersion,
-    nova: versao.version,
-    pacote: false,
-    async instalar(aoProgresso) {
-      let total = 0;
-      let baixado = 0;
-      await versao.downloadAndInstall((evento) => {
-        if (evento.event === "Started") total = evento.data.contentLength ?? 0;
-        if (evento.event === "Progress") {
-          baixado += evento.data.chunkLength;
-          aoProgresso(total > 0 ? Math.min(100, Math.round((baixado / total) * 100)) : null);
-        }
-      });
-      const { relaunch } = await import("@tauri-apps/plugin-process");
-      await relaunch();
-    },
-  };
-}
-
 type Estado =
   | { fase: "nada" }
   | { fase: "disponivel" | "erro"; versao: Versao }
@@ -62,7 +37,7 @@ export default function AvisoAtualizacao() {
   const { t } = useIdioma();
 
   useEffect(() => {
-    const procurar = appElectron ? procurarElectron : isTauri() ? procurarTauri : null;
+    const procurar = appElectron ? procurarElectron : null;
     if (!procurar) return;
     let ativo = true;
     async function verificar(buscar: () => Promise<Versao | null>) {

@@ -27,7 +27,7 @@ esac
     const rodar = () => execFileSync(process.execPath, [
       fileURLToPath(new URL("../../../scripts/baixar-backups-square.mjs", import.meta.url)), "0".repeat(32), destino,
     ], {
-      env: { PATH: temp.pasta + ":/usr/bin:/bin", ORIGEM: temp.caminhoBanco },
+      env: { PATH: `${temp.pasta}:/usr/bin:/bin`, ORIGEM: temp.caminhoBanco },
       stdio: "pipe", encoding: "utf8",
     });
     assert.match(rodar(), /1 nova.*Restauração/);

@@ -5,7 +5,7 @@
 // embaixo) ou para a tela cheia; a Live de outra pessoa tem volume próprio.
 // Clicar na bolha abre o cartão da pessoa; o botão direito, o menu dela (com Volume).
 import { type MouseEvent, type ReactNode, useEffect, useRef, useState } from "react";
-import { Expand, Eye, Maximize2, Minimize2, MonitorPlay, Volume2, VolumeX, X } from "lucide-react";
+import { Expand, Eye, Maximize2, Minimize2, MessageSquare, MonitorPlay, Volume2, VolumeX, X } from "lucide-react";
 import { type PessoaAmizade, urlDaImagem } from "../api";
 import type { Chamada } from "../chamada";
 import { nomeDoLink } from "../juntos";
@@ -15,7 +15,9 @@ import { aplicarSaida } from "./ControlesDaChamada";
 import Foto from "./Foto";
 import IconesDeEstado from "./IconesDeEstado";
 import { AcoesJuntos, ConteudoJuntos } from "./Juntos";
+import Contagem from "./Contagem";
 import { BotoesDaChamada, MenuDeVolume } from "./PainelChamada";
+import type { DadosDeSons } from "./Soundboard";
 
 function Video({ fluxo, mudo, saida, rotulo, volume }: {
   fluxo: MediaStream;
@@ -183,7 +185,7 @@ function QuadroDaChamada({ quadro, chamada, emFoco, falando, mudo, surdo, mudoSe
   );
 }
 
-export default function TelaDaChamada({ chamada, nomes, membros, idConta, falando, nomeDoCanal, chatAberto, aoAlternarChat, aoAbrirPessoa }: {
+export default function TelaDaChamada({ chamada, nomes, membros, idConta, falando, nomeDoCanal, chatAberto, aoAlternarChat, aoAbrirPessoa, sons }: {
   chamada: Chamada;
   nomes: Map<string, string> | null;
   membros: Map<string, PessoaAmizade> | null;
@@ -193,6 +195,7 @@ export default function TelaDaChamada({ chamada, nomes, membros, idConta, faland
   chatAberto: boolean;
   aoAlternarChat: () => void;
   aoAbrirPessoa?: AbrirPessoa;
+  sons?: DadosDeSons;
 }) {
   const [volumeJuntos, setVolumeJuntos] = useState(80);
   const [menuVolume, setMenuVolume] = useState<{ id: string; x: number; y: number } | null>(null);
@@ -236,6 +239,12 @@ export default function TelaDaChamada({ chamada, nomes, membros, idConta, faland
         <span>
           {pessoas.length} {pessoas.length === 1 ? "pessoa" : "pessoas"}
         </span>
+        {/* O chat da chamada fica no canto de cima, à direita (abre a coluna lateral). */}
+        <button type="button" className="botao-conta chamada__chat-topo" aria-pressed={chatAberto} title="Chat da chamada" onClick={aoAlternarChat}>
+          <MessageSquare aria-hidden="true" focusable="false" size={16} />
+          Chat
+          {chamada.fase.fase === "dentro" && <Contagem chave={`${chamada.fase.serverId}/${chamada.fase.channelId}`} />}
+        </button>
       </p>
       <div className={`chamada__grade${foco ? " chamada__grade--foco" : ""}`} data-quadros={Math.min(quadros.length, 9)}>
         {quadros.map((quadro) => {
@@ -293,7 +302,7 @@ export default function TelaDaChamada({ chamada, nomes, membros, idConta, faland
         />
       )}
       <div className="chamada__tela-botoes">
-        <BotoesDaChamada chamada={chamada} chatAberto={chatAberto} aoAlternarChat={aoAlternarChat} />
+        <BotoesDaChamada chamada={chamada} sons={sons} />
       </div>
     </section>
   );

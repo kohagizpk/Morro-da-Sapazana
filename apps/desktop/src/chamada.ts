@@ -11,15 +11,18 @@
 //   a pessoa entra de novo.
 // - TURN opcional por chamada quando a conexão direta não funciona.
 //   O par fica "falhou" e a tela avisa.
-import { type DescricaoSessao, type EstadoChamada, type MidiaJuntos, POSICAO_JUNTOS_MAXIMA, SDP_MAXIMO_CARACTERES } from "@sapazana/shared";
+import { type DescricaoSessao, type EstadoChamada, type MidiaJuntos, POSICAO_JUNTOS_MAXIMA, SDP_MAXIMO_CARACTERES, type SomDoServidor } from "@sapazana/shared";
 import type { Moderacao } from "./api";
 import type { EventoChamada } from "./tempoReal";
+import { type AvisoDeSom, Soundboard, type PortaSoundboard } from "./soundboard.ts";
 
 // STUN só descobre o endereço público de quem chama; não passa áudio.
 export const SERVIDORES_ICE: RTCIceServer[] = [{ urls: "stun:stun.cloudflare.com:3478" }];
 export const ESPERA_CANDIDATOS_MS = 3000;
 // Uma nova tentativa com quem falhou; depois fica "falhou".
 export const TENTATIVAS_POR_PESSOA = 2;
+// Quanto tempo o aviso "fulano tocou tal som" fica na tela.
+export const DURACAO_AVISO_SOM_MS = 4000;
 
 type Conexao = Pick<
   RTCPeerConnection,
@@ -48,11 +51,15 @@ export interface PortaChamada {
       | { type: "call.signal"; to: string; description: DescricaoSessao }
       | { type: "call.chat"; text: string }
       | { type: "call.chat.enable" }
+      | { type: "call.sound.enable" }
+      | { type: "call.sound"; serverId: string; channelId: string; soundId: string }
       | { type: "call.together"; media: MidiaJuntos | null; playing: boolean; position: number }
       | { type: "call.watching"; ids: string[] }
       | { type: "call.move"; userId: string; channelId: string }
       | { type: "call.status"; muted: boolean; deafened: boolean },
   ): boolean;
+  // Soundboard (opcional): baixar, listar e tocar os sons do servidor.
+  sons?: PortaSoundboard;
   turn?(serverId: string, channelId: string): Promise<RTCIceServer | null>;
   criarConexao(config: RTCConfiguration): Conexao;
   // false: este navegador ou WebView não tem WebRTC (ex.: WebKitGTK do Ubuntu no AppImage).
@@ -162,7 +169,7 @@ export function vozMaisClara(sdp: string): string {
   const linha = new RegExp(`^(a=fmtp:${opus} .*?)\\r?$`, "m");
   return sdp.replace(linha, (inteira, base: string) => {
     const extras = ["maxaveragebitrate=96000", "usedtx=0", "stereo=0", "useinbandfec=1"].filter(
-      (p) => !base.includes(p.split("=")[0] + "="),
+      (p) => !base.includes(`${p.split("=")[0]}=`),
     );
     return base + (extras.length ? `;${extras.join(";")}` : "") + (inteira.endsWith("\r") ? "\r" : "");
   });
@@ -189,6 +196,9 @@ export class Chamada {
   #microfoneId: string | null = null;
   #ruido: NivelRuido = "baixa";
   #saidaId: string | null = null;
+  // Soundboard: volume próprio e avisos de quem tocou o quê (somem sozinhos).
+  #soundboard: Soundboard | null = null;
+  #avisosDeSom: AvisoDeSom[] = [];
   #camera: MediaStream | null = null;
   #live: MediaStream | null = null;
   #pedidoLive: AbortController | null = null;
@@ -221,6 +231,7 @@ export class Chamada {
 
   constructor(porta: PortaChamada) {
     this.#porta = porta;
+    this.#soundboard = porta.sons ? new Soundboard(porta.sons, 1, () => this.#saidaId) : null;
   }
 
   readonly versao = (): number => this.#versao;
@@ -449,6 +460,7 @@ export class Chamada {
     }
     // 2.3: avisa que esta janela entende o chat; versões antigas não mandam e não o recebem.
     this.#porta.enviar({ type: "call.chat.enable" });
+    if (this.#soundboard) this.#porta.enviar({ type: "call.sound.enable" });
     if (!this.#porta.enviar({ type: "call.join", serverId, channelId })) this.#sairCom("sem-conexao");
   }
 
@@ -554,6 +566,34 @@ export class Chamada {
   definirSaida(id: string | null): void {
     this.#saidaId = id;
     this.#avisar();
+  }
+
+  // Soundboard · volume só de quem ouve (0 a 1); a tela guarda como preferência.
+  get volumeSons(): number {
+    return this.#soundboard?.volume ?? 1;
+  }
+  definirVolumeSons(v: number): void {
+    this.#soundboard?.definirVolume(v);
+    this.#avisar();
+  }
+  get temSoundboard(): boolean {
+    return this.#soundboard !== null;
+  }
+  get avisosDeSom(): readonly AvisoDeSom[] {
+    return this.#avisosDeSom;
+  }
+  // A lista do servidor chegou (ou mudou): guarda nomes para o aviso e tira os apagados.
+  conhecerSons(sons: readonly SomDoServidor[]): void {
+    this.#soundboard?.conhecer(sons);
+  }
+  esquecerSom(soundId: string): void {
+    this.#soundboard?.esquecer(soundId);
+  }
+  // Pede ao servidor para tocar o som na chamada (todos ouvem, inclusive quem pediu).
+  // false: fora da chamada ou sem conexão agora.
+  tocarSom(soundId: string): boolean {
+    if (this.#fase.fase !== "dentro") return false;
+    return this.#porta.enviar({ type: "call.sound", serverId: this.#fase.serverId, channelId: this.#fase.channelId, soundId });
   }
 
   // 2.4 · Câmera.
@@ -798,6 +838,22 @@ export class Chamada {
             ? null
             : { de: evento.from, midia: evento.media, tocando: evento.playing, posicao: evento.position, em: Date.now(), dono: minha ? null : evento.owner };
         this.#avisar();
+        return;
+      }
+      case "call.sound": {
+        if (fase.fase !== "dentro" || fase.serverId !== evento.serverId || fase.channelId !== evento.channelId || !this.#soundboard) return;
+        // Quem está silenciada no servidor não fala, nem por som.
+        if (this.silenciadoNoServidor(evento.userId)) return;
+        const geracao = this.#geracao;
+        void this.#soundboard.receber(evento.serverId, evento.soundId, evento.userId, this.surdo).then((aviso) => {
+          if (aviso === null || geracao !== this.#geracao) return;
+          this.#avisosDeSom = [...this.#avisosDeSom, aviso].slice(-3);
+          this.#avisar();
+          this.#porta.agendar(() => {
+            this.#avisosDeSom = this.#avisosDeSom.filter((a) => a !== aviso);
+            this.#avisar();
+          }, DURACAO_AVISO_SOM_MS);
+        });
         return;
       }
       case "call.status":
@@ -1047,6 +1103,8 @@ export class Chamada {
     this.#somDaLive?.parar();
     this.#somDaLive = null;
     this.#chat = [];
+    this.#soundboard?.limpar();
+    this.#avisosDeSom = [];
     this.#juntos = null;
     this.#juntosAberto = null;
     this.#assistindo.clear();

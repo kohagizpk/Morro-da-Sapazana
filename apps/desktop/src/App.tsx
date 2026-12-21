@@ -1,20 +1,13 @@
 import { lazy, Suspense, useEffect, useState, useSyncExternalStore } from "react";
 import { CHAVE_RENOVACAO, cofreDoNavegador, exclusivoEntreAbas } from "./cofre";
-import { renovarSessao, sairDaSessao, URL_TEMPO_REAL, listarAmigos, listarSolicitacoesAmizade, enviarSolicitacaoAmizade, responderSolicitacaoAmizade, enviarMensagem, listarMensagens, excluirConta, aceitarConvite, gerarConvite, listarConvites, revogarConvite, alterarPerfil, criarCanal, renomearCanal, listarCanais, consultarConta, consultarPerfil, criarServidor, listarServidores } from "./api";
+import { renovarSessao, sairDaSessao, URL_TEMPO_REAL, listarAmigos, listarSolicitacoesAmizade, enviarSolicitacaoAmizade, responderSolicitacaoAmizade, enviarMensagem, listarMensagens, excluirConta, listarSilenciados, aceitarConvite, gerarConvite, listarConvites, revogarConvite, alterarPerfil, criarCanal, renomearCanal, listarCanais, consultarConta, consultarPerfil, criarServidor, listarServidores } from "./api";
 import FormularioCredenciais, { TELAS, type Aviso, type Modo } from "./componentes/FormularioCredenciais";
-import TelaServidores from "./componentes/TelaServidores";
+// A tela principal só baixa depois do login: a tela de entrada fica leve.
+const TelaServidores = lazy(() => import("./componentes/TelaServidores"));
 import TelaEntrada from "./componentes/TelaEntrada";
 import { avisoDeFim } from "./mensagens";
 import { GerenciadorSessao } from "./sessao";
 import { aplicarTema, lerTemaSalvo, salvarTema, type Tema } from "./tema";
-
-// Diagnóstico de mídia (1.1e): só em desenvolvimento ou no ZIP de teste do
-// Windows (vite build --mode diagnostico). Na compilação de produção as duas
-// condições viram false e o Vite descarta estes módulos (código, textos e
-// estilos). O atalho ainda confere se está no Tauri.
-const COM_DIAGNOSTICO = import.meta.env.DEV || import.meta.env.MODE === "diagnostico";
-const TelaDiagnostico = COM_DIAGNOSTICO ? lazy(() => import("./diagnostico/TelaDiagnostico")) : null;
-const AtalhoDiagnostico = COM_DIAGNOSTICO ? lazy(() => import("./diagnostico/AtalhoDiagnostico")) : null;
 
 // Qual formulário está aberto. "versao" muda a cada troca e vira a key do
 // formulário: assim ele é recriado limpo, mesmo voltando para o mesmo modo.
@@ -40,6 +33,7 @@ export default function App() {
     () =>
       new GerenciadorSessao({
         excluirConta,
+        listarSilenciados,
         consultar: (token, { sinal }) => consultarConta(token, { sinal }),
         consultarPerfil: (token, { sinal }) => consultarPerfil(token, { sinal }),
         alterarPerfil: (token, campos, { sinal }) => alterarPerfil(token, campos, { sinal }),
@@ -73,13 +67,13 @@ export default function App() {
   const bloqueioEnvio = useSyncExternalStore(gerenciador.assinar, gerenciador.conversas.bloqueio);
   const conversaDaChamada = useSyncExternalStore(gerenciador.assinar, gerenciador.conversaDaChamada.estado);
   const naoLidas = useSyncExternalStore(gerenciador.assinar, gerenciador.naoLidas);
+  const silenciados = useSyncExternalStore(gerenciador.assinar, gerenciador.silenciados);
   const tempoReal = useSyncExternalStore(gerenciador.assinar, gerenciador.tempoReal);
   const amizades = useSyncExternalStore(gerenciador.assinar, gerenciador.amizades.estado);
   const bloqueioAmizade = useSyncExternalStore(gerenciador.assinar, gerenciador.amizades.bloqueio);
   // Sem usar o valor: só faz esta tela redesenhar a cada novidade da chamada.
   useSyncExternalStore(gerenciador.assinar, gerenciador.versaoDaChamada);
   // Diagnóstico de mídia aberto? A cada retorno, o foco volta ao atalho.
-  const [diagnostico, setDiagnostico] = useState({ aberto: false, retornos: 0 });
   const { modo } = entrada;
 
   // Conferir o prazo ao retomar, mesmo nos 30 s após uma confirmação.
@@ -137,8 +131,10 @@ export default function App() {
 
   if (sessao.fase !== "fora") {
     return (
+      <Suspense fallback={null}>
       <TelaServidores
         aoExcluir={(senha) => gerenciador.excluirConta(senha)}
+        aoTrocarSenha={(atual, nova) => gerenciador.trocarSenha(atual, nova)}
         convites={gerenciador}
         acoesCanais={gerenciador}
         canais={canais}
@@ -146,6 +142,8 @@ export default function App() {
         conversa={conversa}
         chatDaChamada={{ estado: conversaDaChamada, acoes: gerenciador.conversaDaChamada }}
         naoLidas={naoLidas}
+        silenciados={silenciados}
+        silenciar={gerenciador.silenciar}
         marcarLido={gerenciador.marcarLido}
         bloqueioEnvio={bloqueioEnvio}
         definirPresenca={gerenciador.definirPresenca}
@@ -169,21 +167,16 @@ export default function App() {
         imagens={gerenciador}
         chamada={gerenciador.chamada}
       />
+      </Suspense>
     );
   }
 
-  // Com o diagnóstico aberto, a entrada só fica escondida: o que já foi
-  // digitado continua lá ao voltar.
-  const diagnosticoAberto = TelaDiagnostico !== null && diagnostico.aberto;
-
   return (
-    <>
       <TelaEntrada
         titulo={TELAS[modo].titulo}
         subtitulo={TELAS[modo].subtitulo}
         tema={tema}
         aoMudarTema={mudarTema}
-        oculta={diagnosticoAberto}
       >
         <FormularioCredenciais
           key={entrada.versao}
@@ -197,24 +190,6 @@ export default function App() {
           nomeInicial={entrada.nomeInicial}
           avisoInicial={entrada.avisoInicial}
         />
-        {AtalhoDiagnostico !== null && (
-          <Suspense fallback={null}>
-            <AtalhoDiagnostico
-              retornos={diagnostico.retornos}
-              aoAbrir={() => setDiagnostico((atual) => ({ ...atual, aberto: true }))}
-            />
-          </Suspense>
-        )}
       </TelaEntrada>
-      {diagnosticoAberto && (
-        <Suspense fallback={null}>
-          <TelaDiagnostico
-            tema={tema}
-            aoMudarTema={mudarTema}
-            aoVoltar={() => setDiagnostico((atual) => ({ aberto: false, retornos: atual.retornos + 1 }))}
-          />
-        </Suspense>
-      )}
-    </>
   );
 }

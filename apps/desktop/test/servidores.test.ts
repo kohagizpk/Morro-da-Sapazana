@@ -65,10 +65,10 @@ describe("servidores: ordem, cor e homônimos", () => {
 
 describe("servidores: nome na tela", () => {
   it("o contador ignora espaços externos e mantém os internos como a API", () => {
-    const limite = "  " + "🐸".repeat(62) + " a  ";
+    const limite = `  ${"🐸".repeat(62)} a  `;
     assert.equal(contarCaracteres(limite), 64);
     assert.equal(problemaDoNomeDoServidor(limite), null);
-    assert.equal(contarCaracteres(limite.trim() + "b "), 65);
+    assert.equal(contarCaracteres(`${limite.trim()}b `), 65);
   });
   it("aceita 64 pontos de código, emoji e acentos; recusa 65, vazio e invisível", () => {
     assert.equal(problemaDoNomeDoServidor("a".repeat(64)), null);

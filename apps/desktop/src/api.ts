@@ -27,6 +27,8 @@ import {
   problemaNoNomeDoServidor,
   problemaNoTextoDaMensagem,
   WS_CAMINHO,
+  SOM_MAXIMO_BYTES,
+  type SomDoServidor,
   gifValido,
   midiaValida,
   type Anexo,
@@ -35,6 +37,7 @@ import {
   presencaValida,
   type Amizade,
   type PessoaAmizade,
+  type Reacao,
   type SolicitacaoAmizade,
   type SolicitacoesAmizade,
   type Canal,
@@ -63,6 +66,7 @@ export type {
   PaginaMensagens,
   Perfil,
   PessoaAmizade,
+  Reacao,
   Servidor,
   SolicitacaoAmizade,
   SolicitacoesAmizade,
@@ -483,7 +487,7 @@ export function listarMensagens(
   });
 }
 
-// POST .../messages com exatamente { text, clientMessageId }. A resposta só é
+// POST .../messages com { text, clientMessageId } e, se houver, media e replyTo. A resposta só é
 // aceita se for deste canal e trouxer o mesmo texto. Não repete sozinho.
 export function enviarMensagem(
   token: string,
@@ -497,6 +501,7 @@ export function enviarMensagem(
   }
   const corpo: NovaMensagem = { text: nova.text, clientMessageId: nova.clientMessageId };
   if (nova.media) corpo.media = nova.media;
+  if (nova.replyTo) corpo.replyTo = nova.replyTo;
   const caminho = serverId === DIRETA ? `/friends/${channelId}/messages` as const : `/servers/${serverId}/channels/${channelId}/messages` as const;
   return requisitar({ metodo: "POST", caminho, token, corpo }, opcoes, (status, resposta) => {
     if (status === 201 || status === 200) {
@@ -507,6 +512,67 @@ export function enviarMensagem(
     if (status === 401) return SESSAO_INVALIDA;
     if (status === 404) return NAO_ENCONTRADO;
     if (status === 409) return { ok: false, falha: { tipo: "conflito" } };
+    return null;
+  });
+}
+
+// ── Fixar, reagir, apagar e silenciar ────────────────────────────────────
+export type AcaoMensagem = { tipo: "apagar" } | { tipo: "fixar"; ligar: boolean } | { tipo: "reagir"; emoji: string; ligar: boolean };
+// mensagem null: foi apagada.
+export type ResultadoAcaoMensagem = { ok: true; mensagem: Mensagem | null } | Falhou;
+export type ResultadoFixadas = { ok: true; mensagens: Mensagem[] } | Falhou;
+
+const caminhoDaConversa = (serverId: string, channelId: string) =>
+  serverId === DIRETA ? (`/friends/${channelId}` as const) : (`/servers/${serverId}/channels/${channelId}` as const);
+const conversaValida = (serverId: string, channelId: string) => (serverId === DIRETA || FORMATO_UUID.test(serverId)) && FORMATO_UUID.test(channelId);
+
+export function agirNaMensagem(token: string, serverId: string, channelId: string, messageId: string, acao: AcaoMensagem, opcoes: Opcoes = {}): Promise<ResultadoAcaoMensagem> {
+  if (!conversaValida(serverId, channelId) || !FORMATO_UUID.test(messageId)) return Promise.resolve(ID_INVALIDO);
+  const base = `${caminhoDaConversa(serverId, channelId)}/messages/${messageId}` as const;
+  const caminho = acao.tipo === "apagar" ? base : acao.tipo === "fixar" ? (`${base}/pin` as const) : (`${base}/reactions/${encodeURIComponent(acao.emoji)}` as const);
+  const metodo = acao.tipo !== "apagar" && acao.ligar ? "PUT" : "DELETE";
+  return requisitar<{ ok: true; mensagem: Mensagem | null }>({ metodo, caminho, token }, opcoes, (status, corpo) => {
+    if (status === 204 && acao.tipo === "apagar") return { ok: true, mensagem: null };
+    if (status === 200) {
+      const mensagem = ehObjeto(corpo) ? mensagemValida(corpo.message, channelId) : null;
+      return mensagem?.id === messageId ? { ok: true, mensagem } : INESPERADA;
+    }
+    if (status === 401) return SESSAO_INVALIDA;
+    if (status === 404) return NAO_ENCONTRADO;
+    if (status === 409) return { ok: false, falha: { tipo: "cota" } };
+    return null;
+  });
+}
+
+export function listarFixadas(token: string, serverId: string, channelId: string, opcoes: Opcoes = {}): Promise<ResultadoFixadas> {
+  if (!conversaValida(serverId, channelId)) return Promise.resolve(ID_INVALIDO);
+  return requisitar({ metodo: "GET", caminho: `${caminhoDaConversa(serverId, channelId)}/pins`, token }, opcoes, (status, corpo) => {
+    if (status === 200) {
+      const mensagens = ehObjeto(corpo) ? listaValida(corpo.messages, (m) => mensagemValida(m, channelId)) : null;
+      return mensagens === null ? INESPERADA : { ok: true, mensagens };
+    }
+    if (status === 401) return SESSAO_INVALIDA;
+    if (status === 404) return NAO_ENCONTRADO;
+    return null;
+  });
+}
+
+// Ids dos servidores, canais e amizades que a conta silenciou.
+export function listarSilenciados(token: string, opcoes: Opcoes = {}): Promise<{ ok: true; ids: string[] } | Falhou> {
+  return requisitar({ metodo: "GET", caminho: "/mutes", token }, opcoes, (status, corpo) => {
+    if (status === 401) return SESSAO_INVALIDA;
+    if (status !== 200) return null;
+    const ids = ehObjeto(corpo) && Array.isArray(corpo.muted) ? corpo.muted : null;
+    return ids?.every((id): id is string => typeof id === "string" && FORMATO_UUID.test(id)) ? { ok: true, ids } : INESPERADA;
+  });
+}
+
+export function silenciar(token: string, id: string, ligar: boolean, opcoes: Opcoes = {}): Promise<ResultadoRevogacao> {
+  if (!FORMATO_UUID.test(id)) return Promise.resolve(ID_INVALIDO);
+  return requisitar({ metodo: ligar ? "PUT" : "DELETE", caminho: `/mutes/${id}`, token }, opcoes, (status) => {
+    if (status === 204) return { ok: true };
+    if (status === 401) return SESSAO_INVALIDA;
+    if (status === 404) return NAO_ENCONTRADO;
     return null;
   });
 }
@@ -738,6 +804,73 @@ export async function baixarAnexo(token: string, anexo: Anexo, opcoes: Opcoes = 
   }
 }
 
+// Soundboard. Lista (membros leem), envio (dono e admin) e exclusão (dono, admin e autor).
+export type ResultadoSons = { ok: true; sons: SomDoServidor[] } | Falhou;
+
+const somValido = (v: unknown): SomDoServidor | null =>
+  ehObjeto(v) && typeof v.id === "string" && FORMATO_UUID.test(v.id) && typeof v.name === "string" && (v.emoji === null || typeof v.emoji === "string") &&
+  typeof v.type === "string" && typeof v.size === "number" && typeof v.durationMs === "number" && typeof v.createdBy === "string" && typeof v.createdAt === "string"
+    ? { id: v.id, name: v.name, emoji: v.emoji, type: v.type, size: v.size, durationMs: v.durationMs, createdBy: v.createdBy, createdAt: v.createdAt }
+    : null;
+
+export function listarSons(token: string, serverId: string, opcoes: Opcoes = {}): Promise<ResultadoSons> {
+  if (!FORMATO_UUID.test(serverId)) return Promise.resolve(ID_INVALIDO);
+  return requisitar({ metodo: "GET", caminho: `/servers/${serverId}/sounds`, token }, opcoes, (status, corpo) => {
+    if (status === 401) return SESSAO_INVALIDA;
+    if (status === 404) return NAO_ENCONTRADO;
+    if (status !== 200) return null;
+    const sons = ehObjeto(corpo) ? listaValida(corpo.sounds, somValido) : null;
+    return sons === null ? INESPERADA : { ok: true, sons };
+  });
+}
+
+// 403: sem permissão (propriedade); 409: já tem 24 sons (cota).
+export function enviarSom(token: string, serverId: string, arquivo: Blob, nome: string, emoji: string, opcoes: Opcoes = {}): Promise<{ ok: true; som: SomDoServidor } | Falhou> {
+  if (!FORMATO_UUID.test(serverId)) return Promise.resolve(ID_INVALIDO);
+  const caminho = `/servers/${serverId}/sounds?name=${encodeURIComponent(nome)}${emoji === "" ? "" : `&emoji=${encodeURIComponent(emoji)}`}` as const;
+  return requisitar({ metodo: "POST", caminho, token, arquivo }, opcoes, (status, corpo) => {
+    if (status === 201) {
+      const som = ehObjeto(corpo) ? somValido(corpo.sound) : null;
+      return som === null ? INESPERADA : { ok: true, som };
+    }
+    if (status === 401) return SESSAO_INVALIDA;
+    if (status === 403) return { ok: false, falha: { tipo: "propriedade" } };
+    if (status === 404) return NAO_ENCONTRADO;
+    if (status === 409) return { ok: false, falha: { tipo: "cota" } };
+    return null;
+  });
+}
+
+export function apagarSom(token: string, serverId: string, soundId: string, opcoes: Opcoes = {}): Promise<{ ok: true } | Falhou> {
+  if (!FORMATO_UUID.test(serverId) || !FORMATO_UUID.test(soundId)) return Promise.resolve(ID_INVALIDO);
+  return requisitar({ metodo: "DELETE", caminho: `/servers/${serverId}/sounds/${soundId}`, token }, opcoes, (status) => {
+    if (status === 204) return { ok: true };
+    if (status === 401) return SESSAO_INVALIDA;
+    if (status === 403) return { ok: false, falha: { tipo: "propriedade" } };
+    if (status === 404) return NAO_ENCONTRADO;
+    return null;
+  });
+}
+
+// O áudio do som (a resposta traz Cache-Control de um dia, mas o app guarda só na memória).
+export async function baixarSom(token: string, serverId: string, soundId: string, opcoes: Opcoes = {}): Promise<{ ok: true; arquivo: Blob } | Falhou> {
+  if (!FORMATO_UUID.test(serverId) || !FORMATO_UUID.test(soundId)) return ID_INVALIDO;
+  const prazo = AbortSignal.timeout(opcoes.prazoMs ?? PRAZO_MS);
+  try {
+    const resposta = await (opcoes.buscar ?? fetch)(`${BASE_API}/servers/${serverId}/sounds/${soundId}`, {
+      headers: { Authorization: `Bearer ${token}` }, credentials: "omit", redirect: "error", referrerPolicy: "no-referrer",
+      signal: opcoes.sinal ? AbortSignal.any([prazo, opcoes.sinal]) : prazo,
+    });
+    if (resposta.status === 401) return SESSAO_INVALIDA;
+    if (resposta.status === 404) return NAO_ENCONTRADO;
+    if (resposta.status !== 200) return INESPERADA;
+    const arquivo = await resposta.blob();
+    return arquivo.size > 0 && arquivo.size <= SOM_MAXIMO_BYTES ? { ok: true, arquivo } : INESPERADA;
+  } catch {
+    return { ok: false, falha: { tipo: opcoes.sinal?.aborted ? "cancelado" : prazo.aborted ? "tempo-esgotado" : "sem-conexao" } };
+  }
+}
+
 export function urlDoAnexo(id: string): string | null {
   return FORMATO_UUID.test(id) ? `${BASE_API}/attachments/${id}` : null;
 }
@@ -842,7 +975,23 @@ export function excluirConta(token: string, password: string, opcoes: Opcoes = {
   });
 }
 
+// Troca a senha e encerra os outros logins. Devolve a sessão nova deste aparelho.
+export function trocarSenha(token: string, currentPassword: string, newPassword: string, opcoes: Opcoes = {}): Promise<ResultadoLogin> {
+  const enviadoEm = Date.now();
+  return requisitar({ metodo: "POST", caminho: "/auth/me/password", token, corpo: { currentPassword, newPassword } }, opcoes, (status, corpo) => {
+    if (status === 200) {
+      const sessao = loginConfirmado(corpo, enviadoEm);
+      return sessao === null ? INESPERADA : { ok: true, sessao };
+    }
+    if (status === 401) return SESSAO_INVALIDA;
+    if (status === 403) return { ok: false, falha: { tipo: "credenciais" } };
+    if (status === 409) return { ok: false, falha: { tipo: "conflito" } };
+    return null;
+  });
+}
+
 type Pedido =
+  | { metodo: "POST"; caminho: "/auth/me/password"; token: string; corpo: { currentPassword: string; newPassword: string } }
   | { metodo: "POST"; caminho: "/auth/me/delete"; token: string; corpo: { password: string; confirmation: "EXCLUIR" } }
   | { metodo: "POST"; caminho: "/auth/register" | "/auth/login"; credenciais: Credenciais }
   | { metodo: "POST"; caminho: "/auth/renovar" | "/auth/sair"; renovacao: string }
@@ -883,12 +1032,22 @@ type Pedido =
         | `/friends/${string}/messages${string}`
         | `/servers/${string}/channels/${string}/messages${string}`
         | `/gifs/search?q=${string}`
-        | "/gifs/favorites";
+        | "/gifs/favorites"
+        | "/mutes"
+        | `/friends/${string}/pins`
+        | `/servers/${string}/channels/${string}/pins`
+        | `/servers/${string}/sounds`;
+      token: string;
+    }
+  // Sem corpo: fixar, reagir, apagar e silenciar.
+  | {
+      metodo: "PUT" | "DELETE";
+      caminho: `/friends/${string}/messages/${string}` | `/servers/${string}/channels/${string}/messages/${string}` | `/mutes/${string}` | `/servers/${string}/sounds/${string}`;
       token: string;
     }
   | { metodo: "PUT"; caminho: "/gifs/favorites"; token: string; corpo: Gif }
   | { metodo: "DELETE"; caminho: `/gifs/favorites/${string}`; token: string }
-  | { metodo: "POST"; caminho: `/attachments?name=${string}`; token: string; arquivo: Blob }
+  | { metodo: "POST"; caminho: `/attachments?name=${string}` | `/servers/${string}/sounds?name=${string}`; token: string; arquivo: Blob }
   | { metodo: "PATCH"; caminho: "/auth/me/profile"; token: string; campos: AlteracaoPerfil }
   | { metodo: "PATCH"; caminho: `/servers/${string}/channels/${string}`; token: string; corpo: { name: string } }
   | { metodo: "PATCH"; caminho: `/servers/${string}/members/${string}`; token: string; mudanca: MudancaDeMembro }
@@ -983,6 +1142,7 @@ function montarCorpo(pedido: Pedido): { headers: Record<string, string>; body?: 
           body: JSON.stringify({ id, url, preview, width, height }),
         };
       }
+      if (!("imagem" in pedido)) return { headers: { Authorization: `Bearer ${pedido.token}` } };
       // Os bytes da imagem como estão; o servidor refaz e confere tudo.
       return { headers: { Authorization: `Bearer ${pedido.token}`, "Content-Type": pedido.imagem.type }, body: pedido.imagem };
     case "PATCH": {
@@ -1112,7 +1272,32 @@ function mensagemValida(valor: unknown, channelIdPedido: string): Mensagem | nul
   if (limparNomeDeExibicao(displayName) !== displayName) return null;
   const mensagem: Mensagem = { id, channelId: channelIdPedido, createdAt, text, author: { id: autorId, username, displayName } };
   if (media) mensagem.media = media;
+  if (valor.pinnedAt !== undefined) {
+    if (!dataValida(valor.pinnedAt)) return null;
+    mensagem.pinnedAt = valor.pinnedAt;
+  }
+  if (valor.reply !== undefined) {
+    const { reply } = valor;
+    if (!ehObjeto(reply) || typeof reply.id !== "string" || !FORMATO_UUID.test(reply.id) || typeof reply.text !== "string") return null;
+    const citado = reply.author === null ? null : pessoaValida(reply.author);
+    if (citado === null && reply.author !== null) return null;
+    mensagem.reply = { id: reply.id, author: citado, text: reply.text };
+  }
+  if (valor.reactions !== undefined) {
+    if (!Array.isArray(valor.reactions)) return null;
+    const reacoes = valor.reactions.map(reacaoValida);
+    if (reacoes.some((r) => r === null)) return null;
+    mensagem.reactions = reacoes as Reacao[];
+  }
   return mensagem;
+}
+
+function reacaoValida(valor: unknown): Reacao | null {
+  if (!ehObjeto(valor)) return null;
+  const { emoji, count, me } = valor;
+  if (typeof emoji !== "string" || emoji === "" || emoji.length > 40 || typeof me !== "boolean") return null;
+  if (typeof count !== "number" || !Number.isInteger(count) || count < 1) return null;
+  return { emoji, count, me };
 }
 
 // { messages, nextCursor }: todas válidas, IDs únicos e o cursor igual ao id

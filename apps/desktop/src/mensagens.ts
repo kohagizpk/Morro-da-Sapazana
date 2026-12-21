@@ -62,8 +62,8 @@ export function mensagemDeFalha(operacao: Operacao, falha: Falha): string {
         : "O servidor demorou demais para responder. Tente de novo.";
     case "sem-conexao":
       return cadastro
-        ? `Não foi possível falar com o servidor local. Confira se ele está ligado. ${CONFIRA_ANTES}`
-        : "Não foi possível falar com o servidor local. Confira se ele está ligado e tente de novo.";
+        ? `Não foi possível falar com o servidor. Confira se ele está ligado. ${CONFIRA_ANTES}`
+        : "Não foi possível falar com o servidor. Confira se ele está ligado e tente de novo.";
     case "cancelado":
       return "O envio foi cancelado.";
     case "nao-encontrado":
@@ -101,7 +101,7 @@ export function avisoDeFim(motivo: MotivoFim): AvisoDeTela | null {
 // Falha temporária ao confirmar a sessão. Nunca fala em senha errada.
 export function mensagemDeFalhaDaSessao(falha: FalhaTemporaria): string {
   const inicio = {
-    "sem-conexao": "Não foi possível falar com o servidor local para confirmar a sessão.",
+    "sem-conexao": "Não foi possível falar com o servidor para confirmar a sessão.",
     "tempo-esgotado": "O servidor demorou demais para confirmar a sessão.",
     "erro-servidor": "O servidor teve um problema ao confirmar a sessão.",
   }[falha];
@@ -124,7 +124,7 @@ export function inicialDoNome(username: string): string {
 // ── Perfil (1.1d.2) ──────────────────────────────────────────────────────
 
 export const PERFIL_CARREGANDO = "Carregando perfil…";
-export const PERFIL_FALHOU = "Não foi possível carregar o perfil. Confira se o servidor local está ligado e tente novamente.";
+export const PERFIL_FALHOU = "Não foi possível carregar o perfil. Confira se o servidor está ligado e tente novamente.";
 export const PERFIL_SALVO = "Perfil salvo.";
 export const PERFIL_SEM_ALTERACAO = "Nenhuma alteração para salvar.";
 export const PERFIL_CANCELADO = "Edição cancelada. Nada foi alterado.";

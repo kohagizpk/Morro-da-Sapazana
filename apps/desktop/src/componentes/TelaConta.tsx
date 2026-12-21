@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { CircleAlert, ImagePlus, LoaderCircle, LogOut, Pencil, RotateCw, ShieldCheck, Trash2 } from "lucide-react";
 import { urlDaImagem, type AlteracaoPerfil } from "../api";
-import gatoPet from "../assets/gato-pet-v3.png";
+import gatoPet from "../assets/gato-pet-v3.webp";
 import {
   formatarDataDaConta,
   inicialDoNome,
@@ -13,6 +13,7 @@ import {
   VERIFICANDO_SESSAO,
 } from "../mensagens";
 import Privacidade from "./Privacidade";
+import TrocarSenha from "./TrocarSenha";
 import type { EstadoServidores, EstadoPerfil, EstadoSessao, GerenciadorSessao, ResultadoSalvar } from "../sessao";
 import { atualizarRascunho } from "../validacao";
 import EdicaoPerfil, { type Edicao } from "./EdicaoPerfil";
@@ -27,6 +28,7 @@ const NOME_DA_IMAGEM: Record<ImagemDoPerfil, string> = { avatar: "Foto de perfil
 interface Props {
   servidores: EstadoServidores;
   aoExcluir: (senha: string) => Promise<string>;
+  aoTrocarSenha: (atual: string, nova: string) => Promise<string>;
   // Qualquer estado com sessão (nunca "fora": aí o App mostra o login).
   sessao: Exclude<EstadoSessao, { fase: "fora" }>;
   perfil: EstadoPerfil;
@@ -46,7 +48,7 @@ interface Props {
 // o servidor confirmou: @ e data em GET /auth/me, nome de exibição e bio em
 // GET /auth/me/profile (1.1d.2). O id interno e o token nunca aparecem.
 export default function TelaConta({
-  servidores, aoExcluir,
+  servidores, aoExcluir, aoTrocarSenha,
   sessao,
   perfil,
   aoTentarNovamente,
@@ -199,6 +201,7 @@ export default function TelaConta({
                       )}
                     </p>
                   </section>
+                  <TrocarSenha usuario={usuario.username} aoTrocar={aoTrocarSenha} />
                   <Privacidade conta={{ usuario, perfil, servidores, aoExcluir }} />
                 </>
               )}
@@ -387,7 +390,7 @@ function FaixaArte() {
         <span className="faixa-arte__linha">Morro da</span>
         <span className="faixa-arte__linha faixa-arte__linha--destaque">Sapazana</span>
       </p>
-      <img className="faixa-arte__gato" src={gatoPet} alt="" width={1254} height={1254} decoding="async" draggable={false} />
+      <img className="faixa-arte__gato" src={gatoPet} alt="" width={1000} height={1000} decoding="async" draggable={false} />
     </div>
   );
 }

@@ -20,7 +20,7 @@ try {
   app = await construirApp({ caminhoBanco: join(pasta, "teste.sqlite") });
   // Só inject na instância acima. Nunca enviar pedidos a uma porta já ocupada.
   const pedir = async (url, payload, token) => {
-    const r = await app.inject({ method: "POST", url, payload, headers: token ? { authorization: "Bearer " + token } : {} });
+    const r = await app.inject({ method: "POST", url, payload, headers: token ? { authorization: `Bearer ${token}` } : {} });
     if (r.statusCode !== (url === "/auth/login" ? 200 : 201)) throw Error("Falha ao preparar dados fictícios.");
     return r.json();
   };

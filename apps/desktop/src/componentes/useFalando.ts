@@ -37,6 +37,8 @@ export function useFalando(chamada: Chamada | null, idConta: string): ReadonlySe
     });
     let anterior = "";
     const relogio = setInterval(() => {
+      // Janela escondida: ninguém vê o indicador, então não gasta CPU medindo.
+      if (document.hidden) return;
       const agora = Date.now();
       const quem: string[] = [];
       for (const m of medidores) {

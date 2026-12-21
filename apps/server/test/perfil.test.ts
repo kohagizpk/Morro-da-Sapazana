@@ -213,8 +213,8 @@ describe("GET e PATCH /auth/me/profile", () => {
       await patch400({ displayName }, "nome sem conteúdo visível");
     }
     for (const marca of ["\u061C", "\u200E", "\u200F"]) {
-      await patch400({ displayName: "Ana" + marca }, "controle de direção no nome");
-      await patch400({ bio: "Oi" + marca }, "controle de direção na bio");
+      await patch400({ displayName: `Ana${marca}` }, "controle de direção no nome");
+      await patch400({ bio: `Oi${marca}` }, "controle de direção na bio");
     }
     assert.equal((await patchOk({ displayName: "آنا 👩‍💻" })).displayName, "آنا 👩‍💻");
   });

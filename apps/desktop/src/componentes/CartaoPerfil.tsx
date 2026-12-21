@@ -70,6 +70,7 @@ export default function CartaoPerfil({ pessoa, relacao, acoes, aoConversar, aoAd
   }, [acoes, pessoa.id]);
 
   return (
+    // biome-ignore lint/a11y/useKeyWithClickEvents: Esc fecha o diálogo; o clique no fundo é só um atalho do mouse.
     <dialog
       ref={caixa}
       className="cartao-perfil"

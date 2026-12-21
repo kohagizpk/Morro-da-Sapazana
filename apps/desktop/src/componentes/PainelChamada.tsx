@@ -5,10 +5,10 @@ import type { AbrirPessoa } from "./CartaoPerfil";
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import {
   CircleAlert,
+  MessageSquare,
   Headphones,
   HeadphoneOff,
   LoaderCircle,
-  MessageSquare,
   Mic,
   MicOff,
   Phone,
@@ -27,9 +27,11 @@ import { inicialDoNome, MENSAGENS_DA_CHAMADA } from "../mensagens";
 import { tocarSom } from "../sons";
 import type { GerenciadorSessao } from "../sessao";
 import Contagem from "./Contagem";
+import { MarcaSilenciado } from "./Silenciar";
 import Foto from "./Foto";
 import IconesDeEstado from "./IconesDeEstado";
 import { BotaoJuntos } from "./Juntos";
+import { BotaoSoundboard, type DadosDeSons } from "./Soundboard";
 
 // Tipo do dado arrastado ao mover alguém de chamada.
 const TIPO_ARRASTE = "application/x-sapazana-pessoa";
@@ -214,11 +216,14 @@ export default function PainelChamada({
   falando,
   aoAbrirPessoa,
   aoAbrirChamada,
+  aoVerChat,
   moderacao,
 }: {
   moderacao: Moderacao | null;
   // Clicar no canal de voz (entrando ou já dentro) abre a tela da chamada.
   aoAbrirChamada: () => void;
+  // Ícone que aparece ao passar o mouse no canal: abre o chat dele, mesmo sem estar na chamada.
+  aoVerChat?: (canal: Canal) => void;
   falando: ReadonlySet<string>;
   aoAbrirPessoa?: AbrirPessoa;
   // Só o dono: o + ao lado do título e o botão direito num canal de voz.
@@ -316,6 +321,7 @@ export default function PainelChamada({
                 >
                   <Volume2 aria-hidden="true" focusable="false" size={16} />
                   <span className="canais__nome">{canal.name}</span>
+                  <MarcaSilenciado id={canal.id} />
                   <Contagem chave={`${servidor.id}/${canal.id}`} />
                   {participantes.length > 0 && (
                     <span className="chamada__contagem">
@@ -324,6 +330,11 @@ export default function PainelChamada({
                     </span>
                   )}
                 </button>
+                {aoVerChat && (
+                  <button type="button" className="chamada__ver-chat" aria-label={`Ver o chat de ${canal.name}`} title="Ver o chat" onClick={() => aoVerChat(canal)}>
+                    <MessageSquare aria-hidden="true" focusable="false" size={15} />
+                  </button>
+                )}
                 {participantes.length > 0 && (
                   <ul className="chamada__pessoas" aria-label={`Pessoas na chamada de ${canal.name}`}>
                     {participantes.map((id) => (
@@ -357,16 +368,7 @@ export function useMembrosDaChamada(
 // leitor de tela). Ficam no pé da coluna de canais, como no Discord.
 // Os botões da chamada, só ícones (o nome de cada um vai no title e para o
 // leitor de tela). No pé da coluna de canais e embaixo da tela da chamada.
-export function BotoesDaChamada({
-  chamada,
-  chatAberto,
-  aoAlternarChat,
-}: {
-  chamada: Chamada;
-  // O chat do canal de voz abre na coluna da direita, como no Discord.
-  chatAberto: boolean;
-  aoAlternarChat: () => void;
-}) {
+export function BotoesDaChamada({ chamada, sons }: { chamada: Chamada; sons?: DadosDeSons }) {
   const entrando = chamada.fase.fase === "entrando";
   const mudo = chamada.mudo || chamada.surdo;
   const camera = chamada.cameraLocal ? "Desligar câmera" : "Câmera";
@@ -416,11 +418,7 @@ export function BotoesDaChamada({
           </button>
           <MenuDaLive chamada={chamada} />
           <BotaoJuntos chamada={chamada} />
-          <button type="button" className="botao-conta" aria-pressed={chatAberto} title="Chat da chamada" onClick={aoAlternarChat}>
-            <MessageSquare aria-hidden="true" focusable="false" size={16} />
-            Chat
-            {chamada.fase.fase === "dentro" && <Contagem chave={`${chamada.fase.serverId}/${chamada.fase.channelId}`} />}
-          </button>
+          {sons && <BotaoSoundboard chamada={chamada} sons={sons} />}
         </>
       )}
       <AjustesDeAudio chamada={chamada} />
@@ -437,14 +435,12 @@ export function BotoesDaChamada({
 export function BarraDaChamada({
   chamada,
   onde,
-  chatAberto,
-  aoAlternarChat,
+  sons,
   aoAbrir,
 }: {
   chamada: Chamada;
   onde: string;
-  chatAberto: boolean;
-  aoAlternarChat: () => void;
+  sons?: DadosDeSons;
   aoAbrir: () => void;
 }) {
   const fase = chamada.fase;
@@ -466,7 +462,7 @@ export function BarraDaChamada({
           </button>
         )}
       </p>
-      <BotoesDaChamada chamada={chamada} chatAberto={chatAberto} aoAlternarChat={aoAlternarChat} />
+      <BotoesDaChamada chamada={chamada} sons={sons} />
     </section>
   );
 }

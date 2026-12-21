@@ -212,7 +212,32 @@ export interface Mensagem {
   text: string;
   author: AutorMensagem;
   media?: MidiaMensagem;
+  // Mensagem respondida. author null: apagada ou vencida (text vem "").
+  reply?: RespostaCitada;
+  // Só quando há alguma.
+  reactions?: Reacao[];
+  // Só enquanto fixada: quando foi fixada.
+  pinnedAt?: string;
 }
+
+export interface RespostaCitada {
+  id: string;
+  author: AutorMensagem | null;
+  // Começo do texto (até CITACAO_MAXIMO). "" com autor: só GIF ou anexo.
+  text: string;
+}
+
+export interface Reacao {
+  emoji: string;
+  count: number;
+  // A conta que está lendo reagiu com este emoji.
+  me: boolean;
+}
+
+export const CITACAO_MAXIMO = 200;
+// Emojis diferentes por mensagem.
+export const REACOES_MAXIMO = 20;
+export const FIXADAS_MAXIMO = 50;
 
 // ── GIFs e anexos ───────────────────────────────────────────────────────────
 // GIFs: a pesquisa passa pela API (as chaves ficam no servidor), mas a imagem
@@ -246,6 +271,31 @@ export const PESQUISA_GIF_MAXIMO = 100;
 export const FAVORITOS_GIF_MAXIMO = 100;
 // shortcut: 25 MB passa nos 30 s de prazo do servidor só com ~7 Mbit/s de subida; aumentar o prazo da rota se reclamarem.
 export const ANEXO_MAXIMO_BYTES = 25 * 1024 * 1024;
+
+// Soundboard: sons curtos de cada servidor, tocados na chamada.
+export const SOM_MAXIMO_BYTES = 256 * 1024;
+export const SOM_DURACAO_MAXIMA_MS = 7000;
+export const SONS_POR_SERVIDOR = 24;
+export const SOM_NOME_MAXIMO = 32;
+// Intervalo mínimo entre dois disparos da mesma pessoa (o servidor ignora os que chegam antes).
+export const SOM_INTERVALO_MS = 3000;
+
+export interface SomDoServidor {
+  id: string;
+  name: string;
+  emoji: string | null;
+  type: string;
+  size: number;
+  durationMs: number;
+  createdBy: string;
+  createdAt: string;
+}
+
+// Nome do som: sem caracteres de controle, 1 a 32 letras. null: vazio.
+export function limparNomeDoSom(nome: string): string | null {
+  const limpo = [...nome.normalize("NFC").replace(/[\p{Cc}\p{Cf}]/gu, "").replace(/\s+/g, " ").trim()].slice(0, SOM_NOME_MAXIMO).join("");
+  return limpo === "" ? null : limpo;
+}
 export const NOME_ANEXO_MAXIMO = 100;
 
 // Só https nos domínios do Tenor e do Klipy (e subdomínios).
@@ -315,6 +365,8 @@ export interface NovaMensagem {
   clientMessageId: string;
   // Com mídia, o texto pode ser "".
   media?: NovaMidia;
+  // Id da mensagem respondida, do mesmo canal.
+  replyTo?: string;
 }
 
 export type ProblemaTextoMensagem = "malformado" | "vazio" | "controle" | "tamanho";
@@ -508,7 +560,11 @@ export type ComandoWs =
   | { type: "call.move"; userId: string; channelId: string }
   // Mudo e ensurdecido por escolha própria, para os outros da chamada verem o ícone.
   // Só vale depois de "call.watching" (janelas novas).
-  | { type: "call.status"; muted: boolean; deafened: boolean };
+  | { type: "call.status"; muted: boolean; deafened: boolean }
+  // Soundboard: toca um som do servidor para a chamada. Quem quiser receber manda
+  // "call.sound.enable" uma vez (versões antigas tratariam o evento como erro de protocolo).
+  | { type: "call.sound.enable" }
+  | { type: "call.sound"; serverId: string; channelId: string; soundId: string };
 
 export type EventoWs =
   // Apenas invalida as listas privadas. Dados vêm dos GET autenticados.
@@ -560,7 +616,9 @@ export type EventoWs =
   // Só para quem mandou "call.chat.enable"; as outras recebem "call.left" (removed).
   | { type: "call.moved"; serverId: string; channelId: string }
   // Mudo e ensurdecido de "from", por escolha própria. Só para quem mandou "call.watching".
-  | { type: "call.status"; from: string; muted: boolean; deafened: boolean };
+  | { type: "call.status"; from: string; muted: boolean; deafened: boolean }
+  // Soundboard: só para quem mandou "call.sound.enable". userId: quem disparou.
+  | { type: "call.sound"; serverId: string; channelId: string; soundId: string; userId: string };
 
 // Códigos de fechamento. 1xxx são do protocolo; 4xxx são deste app.
 export const WS_FECHAMENTO = {
@@ -651,6 +709,12 @@ export function lerComandoWs(texto: string): ComandoWs | null {
         : null;
     case "call.chat.enable":
       return SO_CHAVES(objeto, ["type"]) ? { type: "call.chat.enable" } : null;
+    case "call.sound.enable":
+      return SO_CHAVES(objeto, ["type"]) ? { type: "call.sound.enable" } : null;
+    case "call.sound":
+      return SO_CHAVES(objeto, ["type", "serverId", "channelId", "soundId"]) && ehUuid(objeto.serverId) && ehUuid(objeto.channelId) && ehUuid(objeto.soundId)
+        ? { type: "call.sound", serverId: objeto.serverId, channelId: objeto.channelId, soundId: objeto.soundId }
+        : null;
     case "notices.enable":
       return SO_CHAVES(objeto, ["type"]) ? { type: "notices.enable" } : null;
     case "call.chat":

@@ -1,4 +1,4 @@
-import gatoPet from "../assets/gato-pet-v3.png";
+import gatoPet from "../assets/gato-pet-v3.webp";
 
 // Painel da esquerda: papel com retícula, título em duas linhas e o mascote.
 // A arte é a mesma nas telas de entrada e de cadastro.
@@ -19,8 +19,8 @@ export default function PainelArte() {
         <img
           src={gatoPet}
           alt="Mascote do Morro da Sapazana: um gato feito de garrafas PET transparentes, com olhos turquesa."
-          width={1254}
-          height={1254}
+          width={1000}
+          height={1000}
           decoding="async"
           draggable={false}
         />

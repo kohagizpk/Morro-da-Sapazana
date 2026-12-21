@@ -215,7 +215,7 @@ describe("POST e GET /servers", () => {
     await temporaria.remover();
   });
 
-  const contarServidores = () => consultar(temporaria.caminhoBanco, "SELECT COUNT(*) AS total FROM servers")[0]!.total;
+  const contarServidores = () => consultar(temporaria.caminhoBanco, "SELECT COUNT(*) AS total FROM servers")[0]?.total;
 
   it("conta nova recebe lista vazia", async () => {
     assert.deepEqual(await lista(app, dona.bearer), []);
@@ -356,10 +356,10 @@ describe("POST e GET /servers", () => {
     const bruno = await criarConta(app, "bruno");
     const ids = [randomUUID(), randomUUID(), randomUUID(), randomUUID()].sort();
     const linhas: [string, string, string][] = [
-      [ids[3]!, "Mesmo horário, ID maior", "2026-01-01T00:00:00.000Z"],
-      [ids[1]!, "Mais novo", "2026-02-01T00:00:00.000Z"],
-      [ids[2]!, "Mesmo horário, ID menor", "2026-01-01T00:00:00.000Z"],
-      [ids[0]!, "Mais antigo", "2025-12-31T23:59:59.999Z"],
+      [ids[3] as string, "Mesmo horário, ID maior", "2026-01-01T00:00:00.000Z"],
+      [ids[1] as string, "Mais novo", "2026-02-01T00:00:00.000Z"],
+      [ids[2] as string, "Mesmo horário, ID menor", "2026-01-01T00:00:00.000Z"],
+      [ids[0] as string, "Mais antigo", "2025-12-31T23:59:59.999Z"],
     ];
     for (const [id, name, criadoEm] of linhas) {
       executar(temporaria.caminhoBanco, "INSERT INTO servers (id, name, owner_id, created_at) VALUES (?, ?, ?, ?)", id, name, bruno.id, criadoEm);

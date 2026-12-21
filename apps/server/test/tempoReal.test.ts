@@ -1040,3 +1040,76 @@ describe("2.1 · chamadas de voz", () => {
     });
   });
 });
+
+describe("tempo real: soundboard", () => {
+  it("avisa só a chamada do canal, confere o som e segura o excesso", async () => {
+    await comServidor({}, async (a) => {
+      const { ana, bia, S, vozGeral, vozOutro } = await comunidade(a);
+      // Um som deste servidor e outro de outro servidor (linhas diretas: o envio do arquivo tem teste próprio).
+      const outroServidor = ((await a.pedir("POST", "/servers", ana.token, { name: "Outro" })).corpo.server as { id: string }).id;
+      const meu = crypto.randomUUID();
+      const alheio = crypto.randomUUID();
+      const banco = new DatabaseSync(a.caminhoBanco);
+      try {
+        for (const [id, servidor] of [[meu, S], [alheio, outroServidor]]) {
+          banco.prepare("INSERT INTO server_sounds (id, server_id, name, type, size, duration_ms, created_by, created_at) VALUES (?, ?, 'Som', 'audio/ogg', 10, 1000, ?, '2026-01-01T00:00:00.000Z')")
+            .run(id, servidor, ana.id);
+        }
+      } finally {
+        banco.close();
+      }
+      const [A, B] = [a.cliente(), a.cliente()];
+      await A.autenticar(ana.token);
+      await B.autenticar(bia.token);
+      for (const c of [A, B]) c.enviar({ type: "call.sound.enable" });
+      A.enviar({ type: "call.join", serverId: S, channelId: vozGeral });
+      B.enviar({ type: "call.join", serverId: S, channelId: vozGeral });
+      const limpar = async () => {
+        await espera(200);
+        A.eventos.length = 0;
+        B.eventos.length = 0;
+      };
+      await limpar();
+
+      // Som de outro servidor e canal que não é o da chamada: ignorados.
+      A.enviar({ type: "call.sound", serverId: S, channelId: vozGeral, soundId: alheio });
+      A.enviar({ type: "call.sound", serverId: S, channelId: vozOutro, soundId: meu });
+      await A.nada();
+      await B.nada();
+
+      // Valido: chega a quem está na chamada, inclusive a quem tocou.
+      const evento = { type: "call.sound", serverId: S, channelId: vozGeral, soundId: meu, userId: ana.id };
+      A.enviar({ type: "call.sound", serverId: S, channelId: vozGeral, soundId: meu });
+      assert.deepEqual(await A.proximo(), evento);
+      assert.deepEqual(await B.proximo(), evento);
+
+      // Segundo disparo da mesma conta dentro de 3 s: ignorado.
+      A.enviar({ type: "call.sound", serverId: S, channelId: vozGeral, soundId: meu });
+      await A.nada();
+      await B.nada();
+
+      // Bia vai para outra chamada: o disparo dela não chega à de Ana.
+      B.enviar({ type: "call.join", serverId: S, channelId: vozOutro });
+      await limpar();
+      B.enviar({ type: "call.sound", serverId: S, channelId: vozOutro, soundId: meu });
+      assert.deepEqual(await B.proximo(), { type: "call.sound", serverId: S, channelId: vozOutro, soundId: meu, userId: bia.id });
+      await A.nada();
+
+      // Silenciada no servidor: o som dela não toca.
+      assert.equal((await a.pedir("PATCH", `/servers/${S}/members/${bia.id}`, ana.token, { muted: true })).status, 204);
+      await limpar();
+      B.enviar({ type: "call.sound", serverId: S, channelId: vozOutro, soundId: meu });
+      await B.nada();
+      assert.equal((await a.pedir("PATCH", `/servers/${S}/members/${bia.id}`, ana.token, { muted: false })).status, 204);
+      await limpar();
+
+      // Fora de uma chamada, nada acontece; formato errado fecha a conexão.
+      B.enviar({ type: "call.leave" });
+      await limpar();
+      B.enviar({ type: "call.sound", serverId: S, channelId: vozOutro, soundId: meu });
+      await B.nada();
+      B.enviar({ type: "call.sound", serverId: S, channelId: vozOutro });
+      assert.equal((await B.fechou()).code, WS_FECHAMENTO.PROTOCOLO);
+    });
+  });
+});

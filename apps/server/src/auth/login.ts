@@ -21,11 +21,19 @@ import { DURACAO_TOKEN_SEGUNDOS, emitirToken } from "./token.ts";
 // descobre pelo login quais nomes estão cadastrados.
 const ERRO_CREDENCIAIS = { erro: "Usuário ou senha inválidos." };
 
+// Além do limite por IP: muitos endereços tentando a senha do mesmo @. Vale
+// também para nomes inexistentes, para não revelar quais existem. A janela é
+// curta para um atacante não trancar o dono por muito tempo.
+export const ERROS_POR_CONTA = 20;
+const JANELA_ERROS_MS = 5 * 60 * 1000;
+const NOMES_GUARDADOS = 10_000;
+
 export function registrarRotaLogin(
   app: FastifyInstance,
   opcoes: { db: Banco; limite: LimiteTentativas; hashFicticio: string; agora: () => number },
 ): void {
   const { db, limite, hashFicticio, agora } = opcoes;
+  const erros = new Map<string, { total: number; fim: number }>();
 
   app.post(
     "/auth/login",
@@ -53,6 +61,28 @@ export function registrarRotaLogin(
       // nomeCanonico confere o formato ASCII ANTES de passar para minúsculas.
       // Consulta com parâmetros pelo Drizzle (sem montar SQL com texto).
       const username = nomeCanonico(dados.username);
+      if (username !== null) {
+        const momento = agora();
+        const atual = erros.get(username);
+        if (atual !== undefined && atual.fim > momento) {
+          if (atual.total >= ERROS_POR_CONTA) {
+            const segundos = Math.ceil((atual.fim - momento) / 1000);
+            return resposta.code(429).header("retry-after", segundos)
+              .send({ erro: `Muitas tentativas de login. Aguarde ${segundos} segundos e tente novamente.` });
+          }
+          // Conta antes de conferir: tentativas ao mesmo tempo não passam juntas.
+          atual.total++;
+        } else {
+          if (erros.size >= NOMES_GUARDADOS) {
+            for (const [nome, e] of erros) if (e.fim <= momento) erros.delete(nome);
+            // Ainda cheio (ataque com nomes inventados): sai o mais antigo.
+            const primeiro = erros.keys().next().value;
+            if (erros.size >= NOMES_GUARDADOS && primeiro !== undefined) erros.delete(primeiro);
+          }
+          erros.delete(username);
+          erros.set(username, { total: 1, fim: momento + JANELA_ERROS_MS });
+        }
+      }
       const conta = username !== null
         ? await db
             .select({
@@ -72,6 +102,7 @@ export function registrarRotaLogin(
       if (conta === undefined || !confere) {
         return resposta.code(401).send(ERRO_CREDENCIAIS);
       }
+      erros.delete(conta.username);
 
       return resposta.code(200).send({
         accessToken: emitirToken(app, conta.id),

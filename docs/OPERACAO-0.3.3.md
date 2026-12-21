@@ -42,7 +42,7 @@ Reinicie a API com as variáveis configuradas. Teste entre duas redes com conex�
 
 ## Backup do banco em outra máquina
 
-O piloto mantém a última cópia verificada de cada dia UTC dos últimos sete dias. O banco inclui as mensagens. Arquivos de anexos ficam fora da cópia. Reiniciar o servidor várias vezes no mesmo dia não remove os backups dos outros dias.
+O piloto mantém a última cópia verificada de cada dia UTC dos últimos sete dias. O banco inclui as mensagens. Arquivos de anexos ficam fora da cópia de propósito: duram só 30 dias e o disco é pequeno. Ao restaurar um backup, anexos de mensagens antigas podem não abrir mais; o texto continua. Reiniciar o servidor várias vezes no mesmo dia não remove os backups dos outros dias.
 
 Em um computador Linux de confiança, fora da hospedagem, conecte a CLI da Square Cloud à conta que administra o piloto. Copie o ID de 32 caracteres da aplicação no painel. Na raiz do projeto, rode os comandos abaixo. O terminal vai pedir o ID.
 
@@ -57,4 +57,4 @@ Proteja o disco e controle a retenção das cópias externas. O programa nunca a
 
 ## Publicação
 
-Consulte [Atualizações](ATUALIZACOES.md). O fluxo valida a assinatura, instala em uma pasta temporária e confere a versão, a chave e o conteúdo do app antes de publicar. O teste do Windows roda no próprio Windows no fluxo manual. O pacote do AUR deve continuar na versão já publicada até existir o ZIP definitivo e seu hash.
+Consulte [Atualizações](ATUALIZACOES.md). O fluxo valida a assinatura, instala em uma pasta temporária e confere a versão, a chave e o conteúdo do app antes de publicar. O teste do Windows roda no próprio Windows no fluxo manual. O pacote do AUR (`packaging/aur/PKGBUILD`) usa o hash do ZIP que o GitHub mostra na página do Release; ao lançar versão nova, suba o `pkgver` e troque o hash.

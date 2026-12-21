@@ -7,12 +7,22 @@ import sharp, { type Metadata } from "sharp";
 sharp.cache(false);
 sharp.concurrency(1);
 
+// Fotos de perfil e anexos dividem a mesma vez: duas fotos grandes juntas não cabem na memória.
+let fila: Promise<unknown> = Promise.resolve();
+function umaPorVez<T>(tarefa: () => Promise<T>): Promise<T> {
+  const vez = fila.then(tarefa);
+  fila = vez.catch(() => {});
+  return vez;
+}
+
 export type TipoImagem = "avatar" | "banner";
 
 export const LIMITE_BYTES_IMAGEM = 5 * 1024 * 1024;
 // Contra imagem-bomba: um arquivo pequeno que declara dimensões enormes.
 // 40 megapixels cobre fotos de celular atuais.
 export const LIMITE_PIXELS_IMAGEM = 40_000_000;
+// Refazer WebP gasta bem mais memória que JPEG: 39 MP chegaram a 552 MB; 12 MP, a 358 MB.
+export const LIMITE_PIXELS_WEBP = 12_000_000;
 
 const SAIDA: Record<TipoImagem, { largura: number; altura: number }> = {
   avatar: { largura: 512, altura: 512 },
@@ -33,12 +43,21 @@ function formatoPelosBytes(dados: Buffer): "jpeg" | "png" | "webp" | null {
   return null;
 }
 
-export type FotoSemMetadados = "image/jpeg" | "image/webp" | "image/png" | "image/avif";
+// AVIF fica de fora: refazer uma foto de 12 MP chega a 607 MB e derruba o servidor.
+export type FotoSemMetadados = "image/jpeg" | "image/webp" | "image/png";
 
 // Anexos: refaz a foto no mesmo formato, sem EXIF/GPS/textos. false: não abriu.
-export async function semMetadados(entrada: string, saida: string, tipo: FotoSemMetadados): Promise<boolean> {
+export function semMetadados(entrada: string, saida: string, tipo: FotoSemMetadados): Promise<boolean> {
+  return umaPorVez(() => refazer(entrada, saida, tipo));
+}
+
+async function refazer(entrada: string, saida: string, tipo: FotoSemMetadados): Promise<boolean> {
   try {
-    const opcoes = { limitInputPixels: LIMITE_PIXELS_IMAGEM, sequentialRead: true, animated: tipo === "image/webp" };
+    const opcoes = {
+      limitInputPixels: tipo === "image/webp" ? LIMITE_PIXELS_WEBP : LIMITE_PIXELS_IMAGEM,
+      sequentialRead: true,
+      animated: tipo === "image/webp",
+    };
     // rotate() aplica a orientação do EXIF antes de ele sumir (WebP animado não aceita girar).
     const base = sharp(entrada, opcoes);
     const imagem =
@@ -46,9 +65,7 @@ export async function semMetadados(entrada: string, saida: string, tipo: FotoSem
         ? base.rotate().jpeg({ quality: 90 })
         : tipo === "image/png"
           ? base.rotate().png()
-          : tipo === "image/avif"
-            ? base.rotate().avif({ quality: 75 })
-            : base.webp({ quality: 90 });
+          : base.webp({ quality: 90 });
     await imagem.toFile(saida);
     return true;
   } catch {
@@ -56,7 +73,11 @@ export async function semMetadados(entrada: string, saida: string, tipo: FotoSem
   }
 }
 
-export async function prepararImagem(dados: Buffer, tipo: TipoImagem): Promise<ResultadoImagem> {
+export function prepararImagem(dados: Buffer, tipo: TipoImagem): Promise<ResultadoImagem> {
+  return umaPorVez(() => preparar(dados, tipo));
+}
+
+async function preparar(dados: Buffer, tipo: TipoImagem): Promise<ResultadoImagem> {
   if (dados.length === 0 || dados.length > LIMITE_BYTES_IMAGEM) return { ok: false, motivo: "tamanho" };
   const formato = formatoPelosBytes(dados);
   if (!formato) return { ok: false, motivo: "formato" };

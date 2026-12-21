@@ -9,10 +9,15 @@
 //   devolve a mensagem já gravada (200); com outro texto, 409. O índice único
 //   do banco garante isso mesmo com envios simultâneos.
 // - Retenção local de 30 dias: vencidas somem das leituras e são apagadas ao
-//   iniciar e a cada 24 horas.
+//   iniciar e a cada 24 horas. As fixadas ficam (na aba de fixadas) até serem desafixadas.
+// - Em .../messages/:messageId: DELETE apaga (autor, ou admin e dono no servidor);
+//   PUT/DELETE .../pin fixa (admin e dono no servidor; os dois na conversa privada);
+//   PUT/DELETE .../reactions/:emoji reage. As fixadas saem em GET .../pins.
 // - Nada de texto, token ou corpo vai para o terminal.
 import { randomUUID } from "node:crypto";
 import {
+  CITACAO_MAXIMO,
+  FIXADAS_MAXIMO,
   FORMATO_UUID,
   MENSAGEM_MAXIMO,
   MENSAGENS_POR_PAGINA,
@@ -22,13 +27,15 @@ import {
   type NovaMensagem,
   type NovaMidia,
   problemaNoTextoDaMensagem,
+  REACOES_MAXIMO,
   urlDeGifValida,
 } from "@sapazana/shared";
-import { sql } from "drizzle-orm";
-import type { FastifyInstance } from "fastify";
-import { chaveDaConta, consultarSessao, sessaoInvalida } from "./auth/conta.ts";
+import { type SQL, sql } from "drizzle-orm";
+import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
+import { chaveDaConta, consultarSessao, limitePorConta, sessaoInvalida } from "./auth/conta.ts";
 import { ESQUEMA_ERRO, erroDeLimite, invalido, type LimiteTentativas, semCache } from "./auth/credenciais.ts";
 import type { Banco } from "./db/banco.ts";
+import { papelDe } from "./moderacao.ts";
 
 export const RETENCAO_MENSAGENS_MS = 30 * 24 * 60 * 60 * 1000;
 const UM_DIA_MS = 24 * 60 * 60 * 1000;
@@ -38,9 +45,19 @@ const UM_DIA_MS = 24 * 60 * 60 * 1000;
 export const LIMITE_CORPO_MENSAGEM_BYTES = 32 * 1024;
 
 const ERRO_NAO_ENCONTRADO = { erro: "Canal não encontrado." };
+const ERRO_MENSAGEM = { erro: "Mensagem não encontrada." };
+const ERRO_SEM_PERMISSAO = { erro: "Você não tem permissão para isso." };
+const UM_EMOJI = /^\p{RGI_Emoji}$/v;
 const ERRO_ID = { erro: "Identificador inválido." };
 const ERRO_CURSOR = { erro: "Cursor inválido. Busque a página mais recente de novo." };
 const ERRO_REPETIDO = { erro: "Este clientMessageId já foi usado com outro texto." };
+
+const ESQUEMA_AUTOR = {
+  type: "object",
+  additionalProperties: false,
+  required: ["id", "username", "displayName"],
+  properties: { id: { type: "string" }, username: { type: "string" }, displayName: { type: "string" } },
+} as const;
 
 const ESQUEMA_MENSAGEM = {
   type: "object",
@@ -51,12 +68,23 @@ const ESQUEMA_MENSAGEM = {
     channelId: { type: "string" },
     createdAt: { type: "string" },
     text: { type: "string" },
-    author: {
+    author: ESQUEMA_AUTOR,
+    reply: {
       type: "object",
       additionalProperties: false,
-      required: ["id", "username", "displayName"],
-      properties: { id: { type: "string" }, username: { type: "string" }, displayName: { type: "string" } },
+      required: ["id", "author", "text"],
+      properties: { id: { type: "string" }, author: { ...ESQUEMA_AUTOR, nullable: true }, text: { type: "string" } },
     },
+    reactions: {
+      type: "array",
+      items: {
+        type: "object",
+        additionalProperties: false,
+        required: ["emoji", "count", "me"],
+        properties: { emoji: { type: "string" }, count: { type: "integer" }, me: { type: "boolean" } },
+      },
+    },
+    pinnedAt: { type: "string" },
     media: {
       type: "object",
       additionalProperties: false,
@@ -99,6 +127,11 @@ export interface OpcoesMensagens {
   // autor: para o aviso de não lida ("chat.new") não voltar para quem escreveu.
   aoGravarDireta?: (channelId: string, autor: string) => void;
   aoGravar?: (aviso: { serverId: string; channelId: string; messageId: string }, autor: string) => void;
+  // Apagada, fixada ou com reação nova: quem está com a conversa aberta lê de novo.
+  aoAlterar?: (aviso: { serverId: string; channelId: string; messageId: string }) => void;
+  aoAlterarDireta?: (channelId: string) => void;
+  // O anexo da mensagem apagada saiu do banco: apaga o arquivo.
+  aoApagarAnexo?: (id: string) => Promise<void>;
 }
 
 // { kind: "gif", url, width, height } ou { kind: "file", id }. null: fora do formato.
@@ -113,18 +146,21 @@ function lerNovaMidia(valor: unknown): NovaMidia | null {
   return null;
 }
 
-// Corpo de POST: { text, clientMessageId } e, opcional, media. Com media o texto pode ser "".
+// Corpo de POST: { text, clientMessageId } e, opcionais, media e replyTo. Com media o texto pode ser "".
 export function lerNovaMensagem(corpo: unknown): ({ ok: true } & NovaMensagem) | { ok: false; mensagem: string } {
   if (typeof corpo !== "object" || corpo === null || Array.isArray(corpo)) {
     return invalido("Envie um objeto JSON com os campos text e clientMessageId.");
   }
-  const chaves = Object.keys(corpo).filter((c) => c !== "media").sort();
+  const chaves = Object.keys(corpo).filter((c) => c !== "media" && c !== "replyTo").sort();
   if (chaves.length !== 2 || chaves[0] !== "clientMessageId" || chaves[1] !== "text") {
-    return invalido("Envie somente os campos text, clientMessageId e media.");
+    return invalido("Envie somente os campos text, clientMessageId, media e replyTo.");
   }
-  const { text, clientMessageId, media } = corpo as { text: unknown; clientMessageId: unknown; media?: unknown };
+  const { text, clientMessageId, media, replyTo } = corpo as Record<string, unknown>;
   if (typeof clientMessageId !== "string" || !FORMATO_UUID.test(clientMessageId)) {
     return invalido("O campo clientMessageId deve ser um UUID em minúsculas.");
+  }
+  if (replyTo !== undefined && (typeof replyTo !== "string" || !FORMATO_UUID.test(replyTo))) {
+    return invalido("O campo replyTo deve ser o id de uma mensagem.");
   }
   const midia = "media" in corpo ? lerNovaMidia(media) : undefined;
   if (midia === null) return invalido("O campo media deve ser um GIF do Tenor ou do Klipy ou o id de um anexo.");
@@ -133,7 +169,7 @@ export function lerNovaMensagem(corpo: unknown): ({ ok: true } & NovaMensagem) |
       `A mensagem deve ter de 1 a ${MENSAGEM_MAXIMO} caracteres, sem ser só espaços e sem caracteres invisíveis de controle.`,
     );
   }
-  return midia ? { ok: true, text, clientMessageId, media: midia } : { ok: true, text, clientMessageId };
+  return { ok: true, text, clientMessageId, ...(midia && { media: midia }), ...(replyTo !== undefined && { replyTo }) };
 }
 
 // Query de GET: só limit (1 a 50) e before (id de uma mensagem deste canal).
@@ -152,15 +188,43 @@ function lerConsulta(query: unknown): { ok: true; limite: number; antes: string 
 }
 
 // Linha da consulta (em lista, como o driver devolve) para o formato público.
-type Linha = [number, string, string, string, string, string, string, string, string | null];
-function paraMensagem([, id, channelId, text, createdAt, autorId, username, displayName, media]: Linha): Mensagem {
+type Linha = [
+  number, string, string, string, string, string, string, string, string | null,
+  string | null, string | null, string | null, string | null, string | null, string | null, string,
+];
+function paraMensagem([
+  , id, channelId, text, createdAt, autorId, username, displayName, media,
+  pinnedAt, replyTo, citadoId, citadoUsername, citadoNome, citadoTexto, reacoes,
+]: Linha): Mensagem {
   const mensagem: Mensagem = { id, channelId, createdAt, text, author: { id: autorId, username, displayName } };
   if (media !== null) mensagem.media = JSON.parse(media) as MidiaMensagem;
+  if (pinnedAt !== null) mensagem.pinnedAt = pinnedAt;
+  if (replyTo !== null) {
+    mensagem.reply = {
+      id: replyTo,
+      author: citadoId === null ? null : { id: citadoId, username: citadoUsername as string, displayName: citadoNome as string },
+      text: citadoTexto ?? "",
+    };
+  }
+  const lista = JSON.parse(reacoes) as [string, number, number][];
+  if (lista.length > 0) mensagem.reactions = lista.map(([emoji, count, me]) => ({ emoji, count, me: me === 1 }));
   return mensagem;
 }
 
-// Colunas na ordem de Linha: só os campos públicos (nunca a linha inteira do usuário).
-const COLUNAS = sql`m.seq, m.id, m.channel_id, m.text, m.created_at, u.id, u.username, u.display_name, m.media`;
+// Não venceu, ou está fixada.
+const viva = (mensagem: SQL, corte: string) => sql`(${mensagem}.created_at > ${corte} OR ${mensagem}.pinned_at IS NOT NULL)`;
+
+// SELECT ... FROM ... na ordem de Linha: só os campos públicos (nunca a linha inteira do
+// usuário), a mensagem citada (se ainda existir) e as reações vistas por idConta.
+const selecionar = (tabela: ReturnType<typeof sql.identifier>, reacoes: ReturnType<typeof sql.identifier>, idConta: string, corte: string) => sql`
+  SELECT m.seq, m.id, m.channel_id, m.text, m.created_at, u.id, u.username, u.display_name, m.media,
+    m.pinned_at, m.reply_to, ru.id, ru.username, ru.display_name, substr(r.text, 1, ${CITACAO_MAXIMO}),
+    (SELECT json_group_array(json_array(e.emoji, e.total, e.eu)) FROM (
+      SELECT emoji, COUNT(*) AS total, MAX(user_id = ${idConta}) AS eu FROM ${reacoes}
+      WHERE message_id = m.id GROUP BY emoji ORDER BY MIN(rowid)) e)
+  FROM ${tabela} m JOIN users u ON u.id = m.author_id
+  LEFT JOIN ${tabela} r ON r.id = m.reply_to AND ${viva(sql`r`, corte)}
+  LEFT JOIN users ru ON ru.id = r.author_id`;
 
 export function registrarRotasMensagens(app: FastifyInstance, opcoes: OpcoesMensagens): void {
   const { db, agora } = opcoes;
@@ -168,8 +232,11 @@ export function registrarRotasMensagens(app: FastifyInstance, opcoes: OpcoesMens
 
   const limpar = async () => {
     const prazo = corte();
-    await db.run(sql`DELETE FROM channel_messages WHERE created_at <= ${prazo}`);
-    await db.run(sql`DELETE FROM direct_messages WHERE created_at <= ${prazo}`);
+    await db.run(sql`DELETE FROM channel_messages WHERE created_at <= ${prazo} AND pinned_at IS NULL`);
+    await db.run(sql`DELETE FROM direct_messages WHERE created_at <= ${prazo} AND pinned_at IS NULL`);
+    await db.run(sql`DELETE FROM mutes WHERE NOT EXISTS (SELECT 1 FROM servers WHERE id = target_id)
+      AND NOT EXISTS (SELECT 1 FROM server_channels WHERE id = target_id)
+      AND NOT EXISTS (SELECT 1 FROM friendships WHERE id = target_id)`);
   };
   app.addHook("onReady", async () => {
     await limpar();
@@ -191,6 +258,7 @@ function registrarConversa(app: FastifyInstance, opcoes: OpcoesMensagens, corte:
   const contaDaSessao = consultarSessao(app, db);
   const direta = tipo === "direta";
   const tabela = sql.identifier(direta ? "direct_messages" : "channel_messages");
+  const reacoes = sql.identifier(direta ? "direct_reactions" : "channel_reactions");
   const caminho = direta ? "/friends/:channelId/messages" : "/servers/:serverId/channels/:channelId/messages";
   const params = direta ? { type: "object", required: ["channelId"], properties: { channelId: { type: "string" } } } : PARAMS;
   // Vínculo, canal e servidor conferidos juntos. Usado dentro de cada consulta.
@@ -244,7 +312,7 @@ function registrarConversa(app: FastifyInstance, opcoes: OpcoesMensagens, corte:
         antes = linha[0];
       }
       // Uma a mais que o limite só para saber se há páginas anteriores.
-      const linhas = (await db.all(sql`SELECT ${COLUNAS} FROM ${tabela} m JOIN users u ON u.id = m.author_id
+      const linhas = (await db.all(sql`${selecionar(tabela, reacoes, idConta, limiteCorte)}
         WHERE m.channel_id = ${channelId} AND m.seq < ${antes} AND m.created_at > ${limiteCorte}
         AND ${autorizado(serverId, channelId, idConta)}
         ORDER BY m.seq DESC LIMIT ${consulta.limite + 1}`)) as Linha[];
@@ -292,14 +360,15 @@ function registrarConversa(app: FastifyInstance, opcoes: OpcoesMensagens, corte:
       // Permissão e escrita num único comando. Sem linha devolvida: não
       // autorizado, ou o clientMessageId já existe (o índice único decide).
       const gravada = await db.get(sql`
-        INSERT INTO ${tabela} (id, channel_id, author_id, client_message_id, text, media, created_at)
-        SELECT ${randomUUID()}, ${channelId}, ${idConta}, ${clientMessageId}, ${text}, ${media}, ${new Date(agora()).toISOString()}
+        INSERT INTO ${tabela} (id, channel_id, author_id, client_message_id, text, media, created_at, reply_to)
+        SELECT ${randomUUID()}, ${channelId}, ${idConta}, ${clientMessageId}, ${text}, ${media}, ${new Date(agora()).toISOString()},
+          (SELECT r.id FROM ${tabela} r WHERE r.id = ${leitura.replyTo ?? null} AND r.channel_id = ${channelId} AND ${viva(sql`r`, corte())})
         WHERE ${autorizado(serverId, channelId, idConta)}
         ON CONFLICT (author_id, channel_id, client_message_id) DO NOTHING
         RETURNING seq`);
 
       // Lê a mensagem (nova ou repetida) com o autor atual, sob a mesma autorização.
-      const linha = (await db.get(sql`SELECT ${COLUNAS} FROM ${tabela} m JOIN users u ON u.id = m.author_id
+      const linha = (await db.get(sql`${selecionar(tabela, reacoes, idConta, corte())}
         WHERE m.author_id = ${idConta} AND m.channel_id = ${channelId} AND m.client_message_id = ${clientMessageId}
         AND ${autorizado(serverId, channelId, idConta)}`)) as Linha | undefined;
       if (linha === undefined) return resposta.code(404).send(ERRO_NAO_ENCONTRADO);
@@ -320,4 +389,148 @@ function registrarConversa(app: FastifyInstance, opcoes: OpcoesMensagens, corte:
       return resposta.code(200).send({ message: mensagem });
     },
   );
+
+  // ── Fixar, reagir e apagar ────────────────────────────────────────────────
+  type ParamsMensagem = Params & { messageId: string; emoji?: string };
+
+  // Quem pede, com acesso ao canal conferido; null já respondeu o erro.
+  async function conferir(requisicao: FastifyRequest<{ Params: Params & { messageId?: string } }>, resposta: FastifyReply) {
+    const idConta = await contaDaSessao(requisicao.headers.authorization);
+    if (idConta === null) return void sessaoInvalida(resposta);
+    const { serverId = "", channelId, messageId } = requisicao.params;
+    if ((!direta && !FORMATO_UUID.test(serverId)) || !FORMATO_UUID.test(channelId) || (messageId !== undefined && !FORMATO_UUID.test(messageId)))
+      return void resposta.code(400).send(ERRO_ID);
+    const [permitido] = (await db.get(sql`SELECT ${autorizado(serverId, channelId, idConta)}`)) as [number];
+    if (permitido !== 1) return void resposta.code(404).send(ERRO_NAO_ENCONTRADO);
+    // No servidor, só admin e dono fixam e apagam mensagens dos outros.
+    const administra = async () => ((await papelDe(db, serverId, idConta)) ?? 0) >= 1;
+    return { idConta, serverId, channelId, administra };
+  }
+
+  const ler = async (idConta: string, channelId: string, messageId: string) => {
+    const linha = (await db.get(sql`${selecionar(tabela, reacoes, idConta, corte())}
+      WHERE m.id = ${messageId} AND m.channel_id = ${channelId} AND ${viva(sql`m`, corte())}`)) as Linha | undefined;
+    return linha && paraMensagem(linha);
+  };
+
+  function avisarMudanca(serverId: string, channelId: string, messageId: string) {
+    if (direta) opcoes.aoAlterarDireta?.(channelId);
+    else opcoes.aoAlterar?.({ serverId, channelId, messageId });
+  }
+
+  app.get<{ Params: Params }>(
+    caminho.replace(/messages$/, "pins"),
+    {
+      onRequest: semCache,
+      schema: {
+        params,
+        response: {
+          200: {
+            type: "object",
+            additionalProperties: false,
+            required: ["messages"],
+            properties: { messages: { type: "array", items: ESQUEMA_MENSAGEM } },
+          },
+          "4xx": ESQUEMA_ERRO,
+        },
+      },
+    },
+    async (requisicao, resposta) => {
+      const quem = await conferir(requisicao, resposta);
+      if (!quem) return resposta;
+      const linhas = (await db.all(sql`${selecionar(tabela, reacoes, quem.idConta, corte())}
+        WHERE m.channel_id = ${quem.channelId} AND m.pinned_at IS NOT NULL
+        ORDER BY m.pinned_at DESC, m.seq DESC LIMIT ${FIXADAS_MAXIMO}`)) as Linha[];
+      return resposta.code(200).send({ messages: linhas.map(paraMensagem) });
+    },
+  );
+
+  app.delete<{ Params: ParamsMensagem }>(
+    `${caminho}/:messageId`,
+    { config: limitePorConta(app, "mensagens apagadas", 300), onRequest: semCache, schema: { params, response: { "4xx": ESQUEMA_ERRO } } },
+    async (requisicao, resposta) => {
+      const quem = await conferir(requisicao, resposta);
+      if (!quem) return resposta;
+      const { idConta, serverId, channelId } = quem;
+      const { messageId } = requisicao.params;
+      const mensagem = await ler(idConta, channelId, messageId);
+      if (mensagem === undefined) return resposta.code(404).send(ERRO_MENSAGEM);
+      if (mensagem.author.id !== idConta && (direta || !(await quem.administra()))) return resposta.code(403).send(ERRO_SEM_PERMISSAO);
+      await db.run(sql`DELETE FROM ${tabela} WHERE id = ${messageId}`);
+      // Libera a cota na hora, se nenhuma outra mensagem usa o mesmo anexo.
+      if (mensagem.media?.kind === "file") {
+        const { id } = mensagem.media;
+        const solto = await db.get(sql`DELETE FROM attachments WHERE id = ${id}
+          AND NOT EXISTS (SELECT 1 FROM channel_messages WHERE json_extract(media, '$.id') = ${id})
+          AND NOT EXISTS (SELECT 1 FROM direct_messages WHERE json_extract(media, '$.id') = ${id}) RETURNING id`);
+        // Um arquivo que não saiu agora sai na limpeza diária.
+        if (solto !== undefined) await opcoes.aoApagarAnexo?.(id).catch(() => console.error("Falha ao apagar um anexo."));
+      }
+      avisarMudanca(serverId, channelId, messageId);
+      return resposta.code(204).send();
+    },
+  );
+
+  for (const method of ["PUT", "DELETE"] as const) {
+    const ligar = method === "PUT";
+    app.route<{ Params: ParamsMensagem }>({
+      method,
+      url: `${caminho}/:messageId/pin`,
+      config: limitePorConta(app, "mensagens fixadas", 100),
+      onRequest: semCache,
+      schema: { params, response: { 200: RESPOSTA_MENSAGEM, "4xx": ESQUEMA_ERRO } },
+      handler: async (requisicao, resposta) => {
+        const quem = await conferir(requisicao, resposta);
+        if (!quem) return resposta;
+        const { idConta, serverId, channelId } = quem;
+        const { messageId } = requisicao.params;
+        if (!direta && !(await quem.administra())) return resposta.code(403).send(ERRO_SEM_PERMISSAO);
+        const antes = await ler(idConta, channelId, messageId);
+        if (antes === undefined) return resposta.code(404).send(ERRO_MENSAGEM);
+        if ((antes.pinnedAt !== undefined) === ligar) return resposta.code(200).send({ message: antes });
+        // Limite conferido no mesmo comando: duas fixadas juntas não passam dele.
+        const mudou = ligar
+          ? await db.get(sql`UPDATE ${tabela} SET pinned_at = ${new Date(agora()).toISOString()} WHERE id = ${messageId}
+              AND (SELECT COUNT(*) FROM ${tabela} WHERE channel_id = ${channelId} AND pinned_at IS NOT NULL) < ${FIXADAS_MAXIMO} RETURNING id`)
+          : await db.get(sql`UPDATE ${tabela} SET pinned_at = NULL WHERE id = ${messageId} RETURNING id`);
+        if (mudou === undefined) return resposta.code(409).send({ erro: `Esta conversa já tem ${FIXADAS_MAXIMO} mensagens fixadas.` });
+        const { pinnedAt: _antiga, ...resto } = antes;
+        avisarMudanca(serverId, channelId, messageId);
+        // Desafixar uma mensagem com mais de 30 dias a faz vencer: responde com a cópia lida antes.
+        return resposta.code(200).send({ message: (await ler(idConta, channelId, messageId)) ?? resto });
+      },
+    });
+
+    app.route<{ Params: ParamsMensagem }>({
+      method,
+      url: `${caminho}/:messageId/reactions/:emoji`,
+      config: limitePorConta(app, "reações", 300),
+      onRequest: semCache,
+      schema: { params, response: { 200: RESPOSTA_MENSAGEM, "4xx": ESQUEMA_ERRO } },
+      handler: async (requisicao, resposta) => {
+        const quem = await conferir(requisicao, resposta);
+        if (!quem) return resposta;
+        const { idConta, serverId, channelId } = quem;
+        const { messageId, emoji = "" } = requisicao.params;
+        if (!UM_EMOJI.test(emoji)) return resposta.code(400).send({ erro: "Escolha um emoji." });
+        const antes = await ler(idConta, channelId, messageId);
+        if (antes === undefined) return resposta.code(404).send(ERRO_MENSAGEM);
+        if ((antes.reactions?.some((r) => r.emoji === emoji && r.me) ?? false) === ligar) return resposta.code(200).send({ message: antes });
+        if (ligar) {
+          const gravada = await db.get(sql`INSERT INTO ${reacoes} (message_id, user_id, emoji)
+            SELECT ${messageId}, ${idConta}, ${emoji} WHERE EXISTS (SELECT 1 FROM ${tabela} WHERE id = ${messageId})
+              AND (EXISTS (SELECT 1 FROM ${reacoes} WHERE message_id = ${messageId} AND emoji = ${emoji})
+                OR (SELECT COUNT(DISTINCT emoji) FROM ${reacoes} WHERE message_id = ${messageId}) < ${REACOES_MAXIMO})
+            ON CONFLICT DO UPDATE SET emoji = excluded.emoji RETURNING emoji`);
+          if (gravada === undefined) return resposta.code(409).send({ erro: `Esta mensagem já tem ${REACOES_MAXIMO} emojis diferentes.` });
+        } else {
+          await db.run(sql`DELETE FROM ${reacoes} WHERE message_id = ${messageId} AND user_id = ${idConta} AND emoji = ${emoji}`);
+        }
+        const depois = await ler(idConta, channelId, messageId);
+        if (depois === undefined) return resposta.code(404).send(ERRO_MENSAGEM);
+        avisarMudanca(serverId, channelId, messageId);
+        return resposta.code(200).send({ message: depois });
+      },
+    });
+  }
 }

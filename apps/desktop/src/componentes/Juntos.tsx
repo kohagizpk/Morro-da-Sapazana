@@ -8,14 +8,8 @@ import { lerLinkJuntos, type LinkJuntos, type MidiaJuntos } from "@sapazana/shar
 import type { Chamada } from "../chamada";
 import { CARENCIA_MS, decidir, enderecoExterno, nomeDoLink, type Relato } from "../juntos";
 
-async function abrirFora(link: LinkJuntos) {
-  const url = enderecoExterno(link);
-  if ("__TAURI_INTERNALS__" in window) {
-    const { openUrl } = await import("@tauri-apps/plugin-opener");
-    await openUrl(url);
-  } else {
-    window.open(url, "_blank", "noopener,noreferrer");
-  }
+function abrirFora(link: LinkJuntos) {
+  window.open(enderecoExterno(link), "_blank", "noopener,noreferrer");
 }
 
 const chaveDa = (m: MidiaJuntos) => (m.tipo === "youtube" ? `yt:${m.id}` : `sc:${m.caminho}`);

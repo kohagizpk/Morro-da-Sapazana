@@ -22,7 +22,7 @@ import { RETENCAO_MENSAGENS_MS } from "./mensagens.ts";
 import type { Banco } from "./db/banco.ts";
 
 // Soma dos anexos guardados de uma conta (os de mais de 30 dias já sumiram com as mensagens).
-export const COTA_ANEXOS_BYTES = 500 * 1024 * 1024;
+export const COTA_ANEXOS_BYTES = 100 * 1024 * 1024;
 // Soma de todos os anexos do servidor: várias contas cheias não enchem o disco
 // (disco cheio pode estragar o banco). shortcut: valor fixo, subir se a hospedagem tiver mais disco.
 export const COTA_TOTAL_ANEXOS_BYTES = 1024 * 1024 * 1024;
@@ -56,7 +56,7 @@ export function tipoDoArquivo(b: Buffer): string | null {
 }
 
 // Conta os bytes, guarda o começo para o tipo e para no limite.
-function medidor(limite: number) {
+export function medidor(limite: number) {
   const estado = { total: 0, cabeca: Buffer.alloc(0) };
   const fluxo = new Transform({
     transform(pedaco: Buffer, _codificacao, pronto) {
@@ -138,8 +138,12 @@ export function registrarRotasAnexos(
       return resposta.code(415).send({ erro: "Envie uma imagem, um vídeo ou um áudio num formato comum." });
     }
     let tamanho = estado.total;
+    if (tipo === "image/avif") {
+      await rm(parte, { force: true });
+      return resposta.code(415).send({ erro: "Fotos AVIF não são aceitas. Envie em JPG, PNG ou WebP." });
+    }
     // Fotos trazem EXIF/textos com GPS ou câmera: guarda só a versão refeita, sem metadados.
-    if (tipo === "image/jpeg" || tipo === "image/webp" || tipo === "image/png" || tipo === "image/avif") {
+    if (tipo === "image/jpeg" || tipo === "image/webp" || tipo === "image/png") {
       if (fotosPendentes >= FILA_FOTOS_MAXIMA) {
         await rm(parte, { force: true });
         return resposta.code(429).send({ erro: "Muitos envios de foto agora. Tente de novo em instantes." });
@@ -162,7 +166,7 @@ export function registrarRotasAnexos(
         await rm(parte, { force: true });
         await rm(limpa, { force: true });
         if (refeita === null) return resposta.code(503).send({ erro: "Processamento de fotos indisponível. Tente mais tarde." });
-        return resposta.code(415).send({ erro: "Não deu para abrir essa imagem. Tente outra." });
+        return resposta.code(415).send({ erro: "Não deu para abrir essa imagem ou ela é grande demais. Tente outra." });
       }
       await rename(limpa, parte);
       tamanho = (await stat(parte)).size;
@@ -190,7 +194,7 @@ export function registrarRotasAnexos(
     if (!salvo) {
       const [usado] = await db.get(sql`SELECT COALESCE(SUM(size), 0) FROM attachments WHERE owner_id = ${idConta}`) as [number];
       if (usado + daConta + tamanho > COTA_ANEXOS_BYTES)
-        return resposta.code(413).send({ erro: "Você chegou ao limite de 500 MB em anexos." });
+        return resposta.code(413).send({ erro: "Você chegou ao limite de 100 MB em anexos." });
       return resposta.code(507).send({ erro: "O espaço de anexos do servidor está cheio. Tente de novo mais tarde." });
     }
     return resposta.code(201).send({ attachment: { id, type: tipo, name: nome, size: tamanho } });
@@ -273,7 +277,7 @@ export function registrarRotasAnexos(
         const reservadoDaConta = reservas.get(idConta) ?? 0;
         if (usado + reservadoDaConta + declarado > COTA_ANEXOS_BYTES)
           return resposta.code(413).send({
-            erro: "Você chegou ao limite de 500 MB em anexos. Eles liberam espaço quando as mensagens vencem.",
+            erro: "Você chegou ao limite de 100 MB em anexos. Apague mensagens com anexos para liberar espaço.",
           });
         if (todos + reservadoTotal + declarado > cotaTotal)
           return resposta.code(507).send({ erro: "O espaço de anexos do servidor está cheio. Tente de novo mais tarde." });
@@ -301,9 +305,9 @@ export function registrarRotasAnexos(
             OR EXISTS (SELECT 1 FROM channel_messages m
               JOIN server_channels c ON c.id = m.channel_id
               JOIN server_members sm ON sm.server_id = c.server_id
-              WHERE json_extract(m.media, '$.id') = ${id} AND m.created_at > ${corte} AND sm.user_id = ${conta})
+              WHERE json_extract(m.media, '$.id') = ${id} AND (m.created_at > ${corte} OR m.pinned_at IS NOT NULL) AND sm.user_id = ${conta})
             OR EXISTS (SELECT 1 FROM direct_messages m JOIN friendships f ON f.id = m.channel_id
-              WHERE json_extract(m.media, '$.id') = ${id} AND m.created_at > ${corte} AND f.status = 'accepted'
+              WHERE json_extract(m.media, '$.id') = ${id} AND (m.created_at > ${corte} OR m.pinned_at IS NOT NULL) AND f.status = 'accepted'
               AND (f.requester_id = ${conta} OR f.addressee_id = ${conta})))`)) as
             | [string, string, number]
             | undefined)

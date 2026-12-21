@@ -1,6 +1,7 @@
 // Monta o servidor Fastify SEM abrir a porta. Assim os testes conseguem
 // usar app.inject() com um banco temporário, e o server.ts só abre a porta.
 import { randomBytes, timingSafeEqual } from "node:crypto";
+import { rm } from "node:fs/promises";
 import path from "node:path";
 import { isIP } from "node:net";
 import rateLimit from "@fastify/rate-limit";
@@ -13,6 +14,7 @@ import { registrarRotaConta } from "./auth/conta.ts";
 import { erroDeLimite, type LimiteTentativas } from "./auth/credenciais.ts";
 import { registrarExclusao } from "./auth/exclusao.ts";
 import { registrarRotaLogin } from "./auth/login.ts";
+import { registrarTrocaDeSenha } from "./auth/trocaDeSenha.ts";
 import { registrarRotasSessao } from "./auth/renovacao.ts";
 import { registrarRotasPerfil } from "./auth/perfil.ts";
 import { gerarHashFicticio } from "./auth/senha.ts";
@@ -26,6 +28,8 @@ import { ORIGENS_DO_APP, registrarCors, validarOrigensExtras } from "./cors.ts";
 import { type OpcoesTempoReal, registrarTempoReal, TEMPO_REAL_PADRAO } from "./tempoReal.ts";
 import { abrirBanco } from "./db/banco.ts";
 import { registrarRotasServidores } from "./servidores.ts";
+import { registrarRotasSilenciados } from "./silenciados.ts";
+import { registrarRotasSons } from "./sons.ts";
 
 export interface OpcoesApp {
   // Arquivo SQLite a usar. O servidor real usa CAMINHO_BANCO_PADRAO.
@@ -251,12 +255,19 @@ export async function construirApp(opcoes: OpcoesApp): Promise<FastifyInstance> 
       limite: opcoes.limiteRenovacao ?? LIMITE_RENOVACAO_PADRAO,
     });
     registrarRotaConta(app, { db: conexao.db });
-    registrarExclusao(app, conexao.db, avisar.amizades, avisar.servidores);
+    registrarTrocaDeSenha(app, { db: conexao.db, agora: opcoes.agora ?? Date.now });
+    const pastaAnexosSons = opcoes.pastaAnexos ?? path.join(path.dirname(opcoes.caminhoBanco), "anexos");
+    // Soundboard: a pasta "sounds" fica ao lado de "anexos".
+    const pastaSons = path.join(path.dirname(pastaAnexosSons), "sounds");
+    registrarRotasSons(app, { db: conexao.db, pasta: pastaSons, agora: opcoes.agora ?? Date.now });
+    registrarExclusao(app, conexao.db, avisar.amizades, avisar.servidores, async (ids) => {
+      for (const sid of ids) await rm(path.join(pastaSons, sid), { force: true });
+    });
     registrarRotasPerfil(app, { db: conexao.db, aoMudar: avisar.amizades });
     registrarRotasFotos(app, { db: conexao.db });
     registrarRotasServidores(app, { db: conexao.db, aoMudar: avisar.servidores });
     registrarRotasCanais(app, { db: conexao.db, aoMudar: avisar.canais });
-    registrarRotasModeracao(app, { db: conexao.db, aoMudar: avisar.canais, aoExpulsar: avisar.expulsar });
+    registrarRotasModeracao(app, { db: conexao.db, agora: opcoes.agora ?? Date.now, aoMudar: avisar.canais, aoRevogar: avisar.convites, aoExpulsar: avisar.expulsar });
     registrarRotasConvites(app, {
       avisarConviteDireto: (id) => avisar.direta(id, "direct.invites.changed"),
       avisarConvites: avisar.convites,
@@ -266,17 +277,22 @@ export async function construirApp(opcoes: OpcoesApp): Promise<FastifyInstance> 
       limiteGeracao: opcoes.limiteGeracaoConvites ?? LIMITE_GERACAO_CONVITES_PADRAO,
       limiteEntrada: opcoes.limiteEntradaConvite ?? LIMITE_ENTRADA_CONVITE_PADRAO,
     });
+    registrarRotasSilenciados(app, conexao.db);
+    const pastaAnexos = opcoes.pastaAnexos ?? path.join(path.dirname(opcoes.caminhoBanco), "anexos");
     registrarRotasMensagens(app, {
       db: conexao.db,
       agora: opcoes.agora ?? Date.now,
       limiteEnvio: opcoes.limiteEnvioMensagens ?? LIMITE_ENVIO_MENSAGENS_PADRAO,
       aoGravar: avisar.mensagem,
       aoGravarDireta: (id, autor) => avisar.direta(id, "direct.changed", autor),
+      aoAlterar: (aviso) => avisar.mensagem(aviso),
+      aoAlterarDireta: (id) => avisar.direta(id),
+      aoApagarAnexo: (id) => rm(path.join(pastaAnexos, id), { force: true }),
     });
     // Depois das mensagens: a limpeza delas roda antes e libera os anexos vencidos.
     registrarRotasAnexos(app, {
       db: conexao.db,
-      pasta: opcoes.pastaAnexos ?? path.join(path.dirname(opcoes.caminhoBanco), "anexos"),
+      pasta: pastaAnexos,
       agora: opcoes.agora ?? Date.now,
       cotaTotal: opcoes.cotaTotalAnexos,
     });

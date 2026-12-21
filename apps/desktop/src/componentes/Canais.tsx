@@ -3,6 +3,7 @@
 // sessão (memória); sem consultas periódicas.
 import type { AbrirPessoa } from "./CartaoPerfil";
 import Contagem from "./Contagem";
+import { MarcaSilenciado } from "./Silenciar";
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { ArrowLeft, CircleAlert, Hash, LoaderCircle, Plus, RotateCw } from "lucide-react";
 import { NOME_CANAL_MAXIMO } from "@sapazana/shared";
@@ -37,7 +38,7 @@ export function ListaCanais({
   aoCriar: (gatilho: HTMLElement) => void;
   aoAtualizar: () => void;
   aoAtualizarServidores: () => void;
-  // Botão direito num canal (só o dono recebe; os outros veem o menu do navegador).
+  // Botão direito num canal: silenciar e, para o dono, renomear.
   aoMenu?: (canal: Canal, evento: MouseEvent<HTMLElement>) => void;
   // 2.1: as chamadas de voz (PainelChamada). Sem tempo real, fica vazio.
   voz: ReactNode;
@@ -90,6 +91,7 @@ export function ListaCanais({
             >
               <Hash aria-hidden="true" focusable="false" size={16} />
               <span className="canais__nome">{canal.name}</span>
+              <MarcaSilenciado id={canal.id} />
               <Contagem chave={`${servidor.id}/${canal.id}`} />
             </button>
           </li>
@@ -135,7 +137,9 @@ export function VisaoCanal({
   aoVoltar,
   aoAbrirPessoa,
   midia,
+  administra,
 }: {
+  administra: boolean;
   aoAbrirPessoa?: AbrirPessoa;
   midia?: AcoesMidia;
   servidor: Servidor;
@@ -178,6 +182,7 @@ export function VisaoCanal({
       barra={barra}
       aoAbrirPessoa={aoAbrirPessoa}
       midia={midia}
+      administra={administra}
     />
   );
 }

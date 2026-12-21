@@ -61,11 +61,9 @@ Your account stays on the server you connect to. Read what is stored and for how
 
 The Electron app only opens the website, so updating the interface means publishing the site. The Electron workflow is needed only when `electron/` changes.
 
-> `apps/desktop/src-tauri` holds the old Tauri app (up to 0.1.8). Electron replaced it because WebKitGTK could not handle the Live. It still builds in CI, and the interface keeps a few adapters for it.
-
 ## Run it locally
 
-You need **Node.js 26.15.0** (see `.nvmrc`) and **Git**. Rust is only needed to touch `apps/desktop/src-tauri`.
+You need **Node.js 26.15.0** (see `.nvmrc`) and **Git**.
 
 ```bash
 git clone https://github.com/kohagizpk/Morro-da-Sapazana.git
@@ -99,7 +97,7 @@ npm run test:desktop
 
 They use made-up data and temporary databases, so your local database stays untouched. Expect `fail 0` and no type errors.
 
-Every push to `main` and every pull request runs [Verificações](.github/workflows/verificacoes.yml) on Ubuntu 24.04 and Windows Server 2025: clean install, types, Clippy, Rust tests, server and interface tests, and the build. Biome and rustfmt run as a report and never block.
+Every push to `main` and every pull request runs [Verificações](.github/workflows/verificacoes.yml) on Ubuntu 24.04 and Windows Server 2025: clean install, types, server and interface tests, and the build. Biome runs as a report and never blocks.
 
 ## Publishing
 

@@ -1,7 +1,8 @@
 // 2.1 · Motor da chamada com conexões e microfone falsos (o Node não tem WebRTC).
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { CHAT_GUARDADO, Chamada, type PortaChamada, vozMaisClara } from "../src/chamada.ts";
+import { CHAT_GUARDADO, Chamada, DURACAO_AVISO_SOM_MS, type PortaChamada, vozMaisClara } from "../src/chamada.ts";
+import type { PortaSoundboard } from "../src/soundboard.ts";
 
 const S = "0b8c1f7e-1111-4222-8333-944455556666";
 const C = "1b8c1f7e-1111-4222-8333-944455556666";
@@ -102,7 +103,7 @@ function fluxoDeVideo(trilha: ReturnType<typeof novaTrilha>, comSom = false) {
   } as never;
 }
 
-function montar(opcoes: { microfone?: "ok" | "negado"; enviar?: boolean } = {}) {
+function montar(opcoes: { microfone?: "ok" | "negado"; enviar?: boolean; sons?: PortaSoundboard } = {}) {
   ConexaoFalsa.todas = [];
   const enviados: Record<string, unknown>[] = [];
   const trilha = {
@@ -140,6 +141,7 @@ function montar(opcoes: { microfone?: "ok" | "negado"; enviar?: boolean } = {}) 
     },
     cancelar: (id) => agendados.delete(id as number),
     avisar: () => {},
+    ...(opcoes.sons ? { sons: opcoes.sons } : {}),
   };
   const chamada = new Chamada(porta);
   const correrPrazos = () => {
@@ -702,3 +704,71 @@ it("usa TURN na chamada autorizada e descarta as credenciais ao sair", async () 
   assert.equal(servidores[1].length, 1);
   assert.ok(!servidores[1].includes(turn));
 });
+
+describe("Soundboard na chamada", () => {
+  const SOM = "4b8c1f7e-1111-4222-8333-944455556666";
+  const catalogo = [{ id: SOM, name: "Buzina", emoji: "📯", type: "audio/ogg", size: 9, durationMs: 900, createdBy: ANA, createdAt: "2026-12-21T00:00:00.000Z" }];
+  function comSons() {
+    const toques: { volume: number; saida: string | null }[] = [];
+    const sons: PortaSoundboard = {
+      listar: async () => catalogo,
+      baixar: async () => new Blob(["x"]),
+      tocar: (_a, volume, saida, aoFim) => {
+        toques.push({ volume, saida });
+        return { parar: aoFim };
+      },
+    };
+    return { toques, ...montar({ sons }) };
+  }
+  const evento = { type: "call.sound", serverId: S, channelId: C, soundId: SOM, userId: ANA } as const;
+
+  it("avisa que entende o evento, manda o som e toca o que chega com o volume e a saída", async () => {
+    const { chamada, enviados, toques, correrPrazos } = comSons();
+    assert.equal(chamada.tocarSom(SOM), false, "fora da chamada não manda");
+    await chamada.entrar(S, C);
+    assert.deepEqual(enviados.slice(0, 3), [{ type: "call.chat.enable" }, { type: "call.sound.enable" }, { type: "call.join", serverId: S, channelId: C }]);
+    chamada.receber({ type: "call.joined", serverId: S, channelId: C, participants: [] });
+    assert.equal(chamada.tocarSom(SOM), true);
+    assert.deepEqual(enviados.at(-1), { type: "call.sound", serverId: S, channelId: C, soundId: SOM });
+
+    chamada.definirVolumeSons(0.5);
+    chamada.definirSaida("fone");
+    chamada.receber(evento);
+    await tick();
+    assert.deepEqual(toques, [{ volume: 0.5, saida: "fone" }]);
+    assert.equal(chamada.avisosDeSom[0]?.nome, "Buzina");
+    assert.equal(chamada.avisosDeSom[0]?.de, ANA);
+    correrPrazos();
+    assert.deepEqual(chamada.avisosDeSom, [], `o aviso some depois de ${DURACAO_AVISO_SOM_MS} ms`);
+  });
+
+  it("não toca ensurdecido, com volume zero, de outro canal ou de quem está silenciado no servidor", async () => {
+    const { chamada, toques } = comSons();
+    await chamada.entrar(S, C);
+    chamada.receber({ type: "call.joined", serverId: S, channelId: C, participants: [] });
+    chamada.alternarSurdo();
+    chamada.receber(evento);
+    await tick();
+    chamada.alternarSurdo();
+    chamada.definirVolumeSons(0);
+    chamada.receber(evento);
+    chamada.definirVolumeSons(1);
+    chamada.receber({ ...evento, channelId: SOM });
+    chamada.definirModeracao({ owner: BIA, admins: new Set(), muted: new Set([ANA]), deafened: new Set() }, BIA);
+    chamada.receber(evento);
+    await tick();
+    assert.deepEqual(toques, []);
+    chamada.definirModeracao({ owner: BIA, admins: new Set(), muted: new Set(), deafened: new Set() }, BIA);
+    chamada.receber(evento);
+    await tick();
+    assert.equal(toques.length, 1);
+  });
+
+  it("sem a porta de sons (versão antiga do app) não manda nada novo", async () => {
+    const { chamada, enviados } = montar();
+    await chamada.entrar(S, C);
+    assert.equal(enviados.some((c) => c.type === "call.sound.enable"), false);
+    assert.equal(chamada.temSoundboard, false);
+  });
+});
+

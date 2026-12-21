@@ -95,7 +95,7 @@ describe("POST /auth/register", () => {
 
     it("aceita nomes com 3 e com 32 caracteres", async () => {
       assert.equal((await cadastrar(app, { username: "abc", password: SENHA_FICTICIA })).statusCode, 201);
-      const nome32 = "a".repeat(30) + "_9";
+      const nome32 = `${"a".repeat(30)}_9`;
       assert.equal((await cadastrar(app, { username: nome32, password: SENHA_FICTICIA })).statusCode, 201);
     });
 

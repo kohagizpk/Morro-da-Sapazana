@@ -1,6 +1,6 @@
 import { consultarTurn, aceitarConviteDireto, listarConvitesDiretos, gerarConviteDireto, listarAmigos as buscarAmigos } from "./api.ts";
 import type { Presenca } from "@sapazana/shared";
-import { alterarContato, alterarMembro, expulsarMembro, lerModeracao, consultarPerfilDe, desfavoritarGif, DIRETA, baixarAnexo, enviarAnexo, enviarImagem, favoritarGif, listarBloqueados, listarFavoritosGif, listarMembros, pesquisarGifs, removerImagem, type AcaoContato, type AlvoImagem, type Gif, type MudancaDeMembro } from "./api.ts";
+import { agirNaMensagem, listarFixadas, silenciar, trocarSenha, alterarContato, alterarMembro, expulsarMembro, lerModeracao, consultarPerfilDe, desfavoritarGif, DIRETA, baixarAnexo, enviarAnexo, enviarImagem, favoritarGif, listarBloqueados, listarFavoritosGif, listarMembros, listarSons, enviarSom, apagarSom, baixarSom, pesquisarGifs, removerImagem, type AcaoContato, type AlvoImagem, type Gif, type MudancaDeMembro } from "./api.ts";
 // Sessão do aplicativo (1.1c.5), só na memória.
 //
 // - O token do login fica num campo privado deste objeto: nunca vai para o
@@ -58,10 +58,9 @@ import { GerenciadorAmizades } from "./amizades.ts";
 import { GerenciadorConversa, type PortaConversa } from "./conversa.ts";
 import { tocarSom } from "./sons.ts";
 import { ClienteTempoReal, type EstadoTempoReal, type SocketTempoReal } from "./tempoReal.ts";
-import { isTauri } from "@tauri-apps/api/core";
 import { Chamada } from "./chamada.ts";
-import { capturarTela } from "./telaLinux.ts";
 import { lerPreferencias } from "./preferenciasChamada.ts";
+import { tocarArquivoDeSom } from "./soundboard.ts";
 
 // Falhas que não dizem nada sobre o token: dá para tentar de novo.
 export type FalhaTemporaria = "sem-conexao" | "tempo-esgotado" | "erro-servidor";
@@ -200,6 +199,7 @@ export const RELOGIO_DO_SISTEMA: Relogio = {
 };
 
 export interface OpcoesSessao {
+  listarSilenciados?: (token: string, opcoes: { sinal: AbortSignal }) => Promise<{ ok: true; ids: string[] } | { ok: false; falha: Falha }>;
   excluirConta?: (token: string, senha: string, opcoes: { sinal: AbortSignal }) => Promise<RespostaApi>;
   // GET /auth/me com o token (no app: consultarConta).
   consultar: (token: string, opcoes: { sinal: AbortSignal }) => Promise<ResultadoConta>;
@@ -296,8 +296,6 @@ export function inserirServidor<T extends { id: string; createdAt: string }>(lis
 
 // setTimeout aceita no máximo ~24,8 dias; o prazo real é bem menor, mas a
 // espera é dividida por segurança.
-// Só no app Linux: o WebKit dele não entrega quadros da captura de tela (telaLinux.ts).
-const APP_LINUX = isTauri() && /Linux/.test(navigator.userAgent);
 const ESPERA_MAXIMA_MS = 2 ** 31 - 1;
 
 const INTERVALO_REVALIDACAO_MS = 30_000;
@@ -310,7 +308,7 @@ const SEM_BLOQUEIO: BloqueiosConvite = { geracao: null, entrada: null };
 const CANAIS_VAZIO: EstadoCanais = { fase: "vazio" };
 const DESLIGADO: EstadoTempoReal = { fase: "desligado" };
 
-type Envio = "exclusao" | "geracao" | "revogacao" | "entrada" | "canal";
+type Envio = "exclusao" | "senha" | "geracao" | "revogacao" | "entrada" | "canal";
 type RespostaApi = { ok: true } | { ok: false; falha: Falha };
 
 export class GerenciadorSessao {
@@ -391,6 +389,9 @@ export class GerenciadorSessao {
   // Mensagens não lidas por conversa ("<serverId ou dm>/<channelId>"), desde
   // que o app abriu: só na memória. Uma nova cópia a cada mudança (React).
   #naoLidas: ReadonlyMap<string, number> = new Map();
+  // Servidores, canais e amizades sem som nem contador. Fica no servidor, por conta.
+  readonly #listarSilenciados: OpcoesSessao["listarSilenciados"];
+  #silenciados: ReadonlySet<string> = new Set();
   // Avisos do /ws (1.3.4b). Também não guarda o token: o auth sai daqui.
   readonly #tempoReal: ClienteTempoReal | null;
   // Amigos e solicitações (1.4.2). Também não guarda o token.
@@ -401,6 +402,7 @@ export class GerenciadorSessao {
   constructor(opcoes: OpcoesSessao) {
     this.#consultar = opcoes.consultar;
     this.#excluir = opcoes.excluirConta;
+    this.#listarSilenciados = opcoes.listarSilenciados;
     this.#consultarPerfil = opcoes.consultarPerfil;
     this.#alterarPerfil = opcoes.alterarPerfil;
     this.#listar = opcoes.listarServidores ?? null;
@@ -429,6 +431,8 @@ export class GerenciadorSessao {
         enviarMensagem === null
           ? Promise.resolve(null)
           : this.#comToken((token, s) => enviarMensagem(token, serverId, channelId, nova, { sinal: s })),
+      agir: (serverId, channelId, id, acao) => this.#comToken((token, s) => agirNaMensagem(token, serverId, channelId, id, acao, { sinal: s })),
+      fixadas: (serverId, channelId, sinal) => this.#comToken((token, s) => listarFixadas(token, serverId, channelId, { sinal: s }), sinal),
       conta: () => this.#idDaConta,
       agora: () => this.#relogio.agora(),
       semAcesso: (serverId) => serverId === DIRETA ? this.amizades.novidade() : this.carregarCanais(serverId),
@@ -543,7 +547,6 @@ export class GerenciadorSessao {
             turn: async (serverId, channelId) => this.#token ? consultarTurn(this.#token, serverId, channelId) : null,
             criarConexao: (config) => new RTCPeerConnection(config),
             temWebrtc: () => typeof RTCPeerConnection !== "undefined",
-            liveEmH264: () => APP_LINUX,
             microfone: async (id, ruido) => {
               const fluxo = await navigator.mediaDevices.getUserMedia({
                 audio: {
@@ -571,9 +574,7 @@ export class GerenciadorSessao {
               }),
             // O seletor do sistema deixa a pessoa escolher; "displaySurface" só indica o que mostrar primeiro.
             tela: ({ superficie, som }) =>
-              APP_LINUX
-                ? capturarTela(superficie === "monitor")
-                : navigator.mediaDevices.getDisplayMedia({
+              navigator.mediaDevices.getDisplayMedia({
                 video: { displaySurface: superficie, frameRate: { ideal: 30 } },
                 // 2.5b: restrictOwnAudio tira do som capturado o que esta página
                 // toca (as vozes da chamada), para quem assiste não se ouvir de volta.
@@ -585,6 +586,18 @@ export class GerenciadorSessao {
                 systemAudio: som ? "include" : "exclude",
                 monitorTypeSurfaces: superficie === "monitor" ? "include" : "exclude",
               } as DisplayMediaStreamOptions),
+            sons: {
+              listar: async (serverId) => {
+                const r = await this.listarSons(serverId);
+                return r?.ok ? r.sons : null;
+              },
+              baixar: async (serverId, soundId) => {
+                const token = this.#token;
+                const r = token === null ? null : await baixarSom(token, serverId, soundId);
+                return r?.ok ? r.arquivo : null;
+              },
+              tocar: tocarArquivoDeSom,
+            },
             agendar: (acao, ms) => this.#relogio.agendar(acao, ms),
             cancelar: (id) => this.#relogio.cancelar(id),
             avisar: () => this.#avisar(),
@@ -593,6 +606,7 @@ export class GerenciadorSessao {
     const preferencias = lerPreferencias();
     void this.chamada?.trocarMicrofone(preferencias.microfone, preferencias.ruido);
     this.chamada?.definirSaida(preferencias.saida);
+    this.chamada?.definirVolumeSons(preferencias.volumeSons);
   }
 
   // Para o React (useSyncExternalStore): funções fixas, sem "this" solto.
@@ -602,6 +616,32 @@ export class GerenciadorSessao {
   readonly bloqueiosConvite = (): BloqueiosConvite => this.#bloqueios;
   readonly canais = (): EstadoCanais => this.#canais;
   readonly naoLidas = (): ReadonlyMap<string, number> => this.#naoLidas;
+
+  readonly silenciados = (): ReadonlySet<string> => this.#silenciados;
+
+  // id: servidor, canal ou amizade. false: não deu para mudar.
+  readonly silenciar = async (id: string, ligar: boolean): Promise<boolean> => {
+    const r = await this.#comToken((token, s) => silenciar(token, id, ligar, { sinal: s }));
+    if (!r?.ok) return false;
+    const copia = new Set(this.#silenciados);
+    if (ligar) copia.add(id);
+    else copia.delete(id);
+    this.#silenciados = copia;
+    // O que já estava contado some junto.
+    if (ligar) this.#naoLidas = new Map([...this.#naoLidas].filter(([chave]) => !chave.split("/").includes(id)));
+    this.#avisar();
+    return true;
+  };
+
+  #lerSilenciados(): void {
+    const listar = this.#listarSilenciados;
+    if (!listar) return;
+    void this.#comToken((token, s) => listar(token, { sinal: s })).then((r) => {
+      if (!r?.ok) return;
+      this.#silenciados = new Set(r.ids);
+      this.#avisar();
+    });
+  }
 
   // Abriu a conversa (ou voltou para a janela com ela aberta).
   readonly marcarLido = (serverId: string | null, channelId: string): void => {
@@ -616,7 +656,10 @@ export class GerenciadorSessao {
   // Mensagem de outra pessoa numa conversa que não está à vista: conta e toca o som.
   #chatNovo({ serverId, channelId, from }: { serverId: string | null; channelId: string; from: string }): void {
     if (from === this.#idDaConta) return;
+    if (this.#silenciados.has(channelId) || (serverId !== null && this.#silenciados.has(serverId))) return;
     const servidor = serverId ?? DIRETA;
+    // Chat de uma chamada aberto por fora dela: não chega "call.message", então este aviso atualiza.
+    if (this.chamada?.fase.fase !== "dentro") this.conversaDaChamada.novidade(servidor, channelId);
     const aberta = [this.conversas.estado(), this.conversaDaChamada.estado()].some(
       (e) => e.fase !== "vazio" && e.serverId === servidor && e.channelId === channelId,
     );
@@ -638,6 +681,13 @@ export class GerenciadorSessao {
     this.#comToken((token, s) => consultarPerfilDe(token, id, { sinal: s }), sinal);
   readonly listarMembros = (serverId: string, sinal?: AbortSignal) =>
     this.#comToken((token, s) => listarMembros(token, serverId, { sinal: s }), sinal);
+  // Soundboard: sons do servidor (dono e admin enviam; dono, admin e autor apagam).
+  readonly listarSons = (serverId: string, sinal?: AbortSignal) =>
+    this.#comToken((token, s) => listarSons(token, serverId, { sinal: s }), sinal);
+  readonly enviarSom = (serverId: string, arquivo: Blob, nome: string, emoji: string) =>
+    this.#comToken((token, sinal) => enviarSom(token, serverId, arquivo, nome, emoji, { sinal }));
+  readonly apagarSom = (serverId: string, soundId: string) =>
+    this.#comToken((token, sinal) => apagarSom(token, serverId, soundId, { sinal }));
   // Administração do servidor (admin e dono).
   readonly lerModeracao = (serverId: string, sinal?: AbortSignal) =>
     this.#comToken((token, s) => lerModeracao(token, serverId, { sinal: s }), sinal);
@@ -1099,6 +1149,40 @@ export class GerenciadorSessao {
     return "Exclusão não confirmada. Verifique se ainda consegue entrar antes de tentar de novo.";
   }
 
+  // Troca a senha. "" deu certo; senão, o aviso para a pessoa. Espera uma
+  // renovação em curso e segura as próximas: a troca apaga todos os códigos.
+  async trocarSenha(atual: string, nova: string): Promise<string> {
+    const geracao = this.#geracao;
+    const login = this.#login;
+    return this.#exclusivo(async () => {
+      const r = await this.#enviar("senha", (token, sinal) => trocarSenha(token, atual, nova, { sinal }));
+      if (geracao !== this.#geracao || typeof r === "string") return "Não foi possível trocar a senha agora. Tente de novo.";
+      if (r.ok) {
+        const { token, expiraEm, renovacao, usuario } = r.sessao;
+        if (usuario.id !== this.#idDaConta) return "Não foi possível trocar a senha agora. Tente de novo.";
+        this.#token = token;
+        this.#expiraEm = expiraEm;
+        this.#codigo = renovacao ?? null;
+        this.#ultimaRenovacao = this.#relogio.agora();
+        if (renovacao && login !== null && this.#cofre.ler()?.login === login) this.#cofre.gravar({ codigo: renovacao, login });
+        if (this.#temporizador !== null) this.#relogio.cancelar(this.#temporizador);
+        this.#agendarFim();
+        this.#tempoReal?.renovar(token);
+        return "";
+      }
+      switch (r.falha.tipo) {
+        case "credenciais":
+          return "A senha atual está incorreta.";
+        case "dados-invalidos":
+          return "A senha nova deve ter de 8 a 128 caracteres.";
+        case "limite":
+          return "Muitas tentativas. Aguarde 15 minutos.";
+        default:
+          return "Não foi possível confirmar a troca. Saia e entre com a senha nova; se não der, use a antiga.";
+      }
+    });
+  }
+
   // Um envio de cada tipo por vez, sem repetir, e nada durante um bloqueio 429.
   async #enviar<R extends RespostaApi>(
     tipo: Envio,
@@ -1303,7 +1387,10 @@ export class GerenciadorSessao {
       const { sessao } = resultado;
       // Ao abrir o app (restaurar), entra como num login.
       if (this.#idDaConta === null) {
-        if (this.#cofre.ler()?.login !== login) return this.#encerrar("expirou");
+        if (this.#cofre.ler()?.login !== login) {
+          this.#encerrar("expirou");
+          return;
+        }
         this.iniciar(sessao, login);
         return;
       }
@@ -1381,7 +1468,10 @@ export class GerenciadorSessao {
       if (this.#perfil.fase === "vazio" || this.#perfil.fase === "falha" || (atual !== null && atual.username !== username)) {
         this.carregarPerfil();
       }
-      if (this.#servidores.fase === "vazio" || this.#servidores.fase === "falha") this.carregarServidores();
+      if (this.#servidores.fase === "vazio" || this.#servidores.fase === "falha") {
+        this.carregarServidores();
+        this.#lerSilenciados();
+      }
       // Uma conexão por sessão. Só liga se estiver desligado: foco e retomada
       // não criam tentativas além das agendadas pela reconexão.
       this.#tempoReal?.ligar();
@@ -1491,6 +1581,7 @@ export class GerenciadorSessao {
     this.conversas.limpar();
     this.conversaDaChamada.limpar();
     this.#naoLidas = new Map();
+    this.#silenciados = new Set();
     this.amizades.limpar();
     this.#tempoReal?.desligar();
     if (this.#temporizador !== null) this.#relogio.cancelar(this.#temporizador);

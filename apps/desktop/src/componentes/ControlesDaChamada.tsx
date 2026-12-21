@@ -14,6 +14,7 @@ import {
 import type { Chamada, NivelRuido, OpcoesLive } from "../chamada";
 import { nivelDoSom } from "../falando";
 import Selecao from "./Selecao";
+import { appElectron, nativo } from "../nativo";
 import { guardarPreferencias } from "../preferenciasChamada";
 import {
   type AplicativoComSom,
@@ -217,6 +218,9 @@ const OPCOES_LIVE: { rotulo: string; opcoes: OpcoesLive; icone: typeof Monitor }
   { rotulo: "Só uma janela, sem som", opcoes: { superficie: "window", som: false }, icone: AppWindow },
 ];
 
+// O app do Windows ainda não tem seletor de janelas: "Só uma janela" mostraria a tela inteira.
+const OPCOES_AQUI = appElectron !== undefined && nativo === undefined ? OPCOES_LIVE.filter((o) => o.opcoes.superficie === "monitor") : OPCOES_LIVE;
+
 type Escolha =
   | { passo: "fechado" }
   | { passo: "modo" }
@@ -327,7 +331,7 @@ export function MenuDaLive({ chamada }: { chamada: Chamada }) {
       </button>
       {escolha.passo === "modo" && (
         <div className="chamada__menu" role="menu" aria-label="Transmitir a tela">
-          {OPCOES_LIVE.map(({ rotulo, opcoes, icone: Icone }) => (
+          {OPCOES_AQUI.map(({ rotulo, opcoes, icone: Icone }) => (
             <button
               key={rotulo}
               type="button"

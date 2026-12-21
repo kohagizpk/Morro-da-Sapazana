@@ -641,6 +641,7 @@ img.mensagem__foto {
 }
 
 .chamada__tela-cabeca {
+  position: relative;
   display: flex;
   flex: none;
   align-items: center;
@@ -896,4 +897,228 @@ img.mensagem__foto {
   top: -6px;
   right: -6px;
   margin: 0;
+}
+
+/* Chat da chamada: no canto de cima, à direita da tela da chamada. */
+.chamada__chat-topo {
+  position: absolute;
+  top: 50%;
+  right: 0;
+  transform: translateY(-50%);
+  width: 40px;
+  height: 36px;
+  padding: 0;
+  gap: 0;
+  font-size: 0;
+}
+
+.chamada__chat-topo .nao-lidas {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  margin: 0;
+}
+
+/* Soundboard: painel com os sons do servidor e aviso de quem tocou. */
+.chamada__menu--sons {
+  width: 300px;
+  max-width: calc(100vw - 24px);
+}
+
+.chamada__menu--sons input[type="range"] {
+  flex: 1;
+  min-width: 0;
+}
+
+.sons__grade {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sons__item {
+  position: relative;
+  display: flex;
+}
+
+.sons__tocar {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 8px;
+  border: 1px solid var(--destaque);
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 0.85rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.sons__tocar:hover:not(:disabled),
+.sons__tocar:focus-visible {
+  background: var(--botao-conta-hover);
+}
+
+.sons__tocar:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.sons__nome {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sons__apagar {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 1px solid var(--destaque);
+  border-radius: 10px;
+  background: var(--campo-fundo);
+  color: var(--erro-campo);
+  cursor: pointer;
+  opacity: 0;
+}
+
+.sons__item:hover .sons__apagar,
+.sons__apagar:focus-visible {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .sons__apagar {
+    opacity: 1;
+  }
+}
+
+.sons__form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.sons__linha {
+  display: flex;
+  gap: 6px;
+}
+
+.sons__form input[type="text"] {
+  min-width: 0;
+  padding: 6px;
+  border: 1px solid var(--destaque);
+  border-radius: 8px;
+  background: var(--campo-fundo);
+  color: inherit;
+  font: inherit;
+}
+
+.sons__emoji {
+  width: 52px;
+  text-align: center;
+}
+
+.sons__nome-campo {
+  flex: 1;
+}
+
+.chamada__avisos-som {
+  position: fixed;
+  right: 16px;
+  bottom: 84px;
+  z-index: 55;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  pointer-events: none;
+}
+
+.chamada__aviso-som {
+  display: flex;
+  gap: 6px;
+  max-width: min(320px, calc(100vw - 32px));
+  margin: 0;
+  padding: 6px 10px;
+  border: 1px solid var(--destaque);
+  border-radius: 10px;
+  background: var(--campo-fundo);
+  font-size: 13px;
+  box-shadow: 0 4px 16px rgb(0 0 0 / 0.25);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .chamada__aviso-som {
+    animation: aviso-som-entra 160ms ease-out;
+  }
+}
+
+@keyframes aviso-som-entra {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+.sons__form input[type="file"] {
+  max-width: 100%;
+  color: inherit;
+  font: inherit;
+  font-size: 0.8rem;
+}
+
+/* Ícone do chat do canal de voz: aparece ao passar o mouse no canal. */
+.chamada__canal {
+  position: relative;
+}
+
+.chamada__ver-chat {
+  position: absolute;
+  top: 5px;
+  right: 8px;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--texto-suave);
+  cursor: pointer;
+  opacity: 0;
+}
+
+.chamada__canal:hover .chamada__contagem {
+  visibility: hidden;
+}
+
+.chamada__canal:hover > .chamada__ver-chat,
+.chamada__ver-chat:focus-visible {
+  opacity: 1;
+}
+
+.chamada__ver-chat:hover {
+  background: var(--campo-fundo);
+  color: var(--texto);
+}
+
+@media (hover: none) {
+  .chamada__ver-chat {
+    opacity: 1;
+  }
 }

@@ -1,6 +1,6 @@
 import ConvitesNaDm, { type AcoesConvitesDaDm } from "./ConvitesNaDm";
 import type { AcoesContatos } from "./Contatos";
-import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent, type KeyboardEvent, type MouseEvent as EventoMouse, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore, type FormEvent, type KeyboardEvent, type MouseEvent as EventoMouse, type ReactNode } from "react";
 import { Settings, CircleAlert, HeadphoneOff, MicOff, ShieldCheck, ShieldOff, UserX, Hash, ImagePlus, Pencil, Ticket, Trash2, UserPlus, LoaderCircle, LogOut, MessageCircle, MessageSquare, Plus, RotateCw, UserRound, Users, Volume2, X } from "lucide-react";
 import { NOME_SERVIDOR_MAXIMO } from "@sapazana/shared";
 import type { AlteracaoPerfil, Canal, MudancaDeMembro, PessoaAmizade, Servidor, TipoCanal } from "../api";
@@ -23,10 +23,11 @@ import {
   problemaDoNomeDoServidor,
 } from "../servidores";
 import type { Tema } from "../tema";
-import Configuracoes from "./Configuracoes";
+const Configuracoes = lazy(() => import("./Configuracoes"));
 import { useIdioma } from "../idioma";
 import Convites, { type AcoesConvites } from "./Convites";
-import TelaConta, { type AcoesImagem, type ImagemDoPerfil, type VersoesDaConta } from "./TelaConta";
+import type { AcoesImagem, ImagemDoPerfil, VersoesDaConta } from "./TelaConta";
+const TelaConta = lazy(() => import("./TelaConta"));
 import { FormularioCanal, JanelaRenomearCanal, ListaCanais, VisaoCanal } from "./Canais";
 import type { Chamada } from "../chamada";
 import { IconeDoServidor, JanelaDoIcone, removerIcone, type AcoesIcone } from "./IconeDoServidor";
@@ -35,10 +36,12 @@ import Foto from "./Foto";
 import CartaoPerfil, { type AcoesPerfil, type MenuDaPessoa, type RelacaoAmizade } from "./CartaoPerfil";
 import ListaMembros from "./ListaMembros";
 import Contagem, { NaoLidas } from "./Contagem";
+import { itemSilenciar, MarcaSilenciado, Silenciados } from "./Silenciar";
 import { tocarSom } from "../sons";
-import TelaDaChamada from "./TelaDaChamada";
+const TelaDaChamada = lazy(() => import("./TelaDaChamada"));
 import { useFalando } from "./useFalando";
 import { papelNo, useModeracao, type AcoesModeracao } from "../moderacao";
+import { AvisosDeSom, type AcoesSons, type DadosDeSons } from "./Soundboard";
 import MenuContexto, { posicaoDoMenu, type ItemMenu, type PosicaoMenu } from "./MenuContexto";
 import { urlDaImagem } from "../api";
 
@@ -57,6 +60,7 @@ const janelaEstreita = () => window.matchMedia(JANELA_ESTREITA).matches;
 interface Props {
   definirPresenca: (estado: Presenca) => void;
   aoExcluir: (senha: string) => Promise<string>;
+  aoTrocarSenha: (atual: string, nova: string) => Promise<string>;
   convites: AcoesConvites & AcoesConvitesDaDm;
   acoesCanais: AcoesCanais;
   canais: EstadoCanais;
@@ -64,6 +68,9 @@ interface Props {
   conversa: EstadoConversa;
   // Mensagens não lidas por conversa e como zerar (abrir a conversa zera).
   naoLidas?: ReadonlyMap<string, number>;
+  // Servidores, canais e conversas sem som nem contador.
+  silenciados?: ReadonlySet<string>;
+  silenciar?: (id: string, ligar: boolean) => Promise<boolean>;
   marcarLido?: (serverId: string | null, channelId: string) => void;
   // Chat do canal de voz da chamada (como no Discord), ao lado do canal aberto.
   chatDaChamada?: { estado: EstadoConversa; acoes: AcoesConversa & Pick<GerenciadorSessao["conversas"], "abrir" | "fechar"> };
@@ -87,7 +94,7 @@ interface Props {
   aoCriarServidor: (nome: string) => Promise<ResultadoCriarServidor>;
   aoSair: () => void;
   // Fotos, ícone e pessoas do servidor; a chamada de voz (null sem tempo real).
-  imagens: AcoesImagem & AcoesIcone & AcoesMembros & AcoesPerfil & AcoesMidia & AcoesModeracao & Pick<GerenciadorSessao, "alterarMembro" | "expulsarMembro">;
+  imagens: AcoesImagem & AcoesIcone & AcoesMembros & AcoesPerfil & AcoesMidia & AcoesModeracao & AcoesSons & Pick<GerenciadorSessao, "alterarMembro" | "expulsarMembro">;
   chamada: Chamada | null;
 }
 
@@ -97,6 +104,7 @@ type Visao = "servidores" | "conta" | "amigos";
 // esquerda, coluna de canais e Minha conta no rodapé, e a área de conteúdo.
 // A seleção, o formulário e a visão ficam só nesta tela (memória).
 const SEM_NAO_LIDAS: ReadonlyMap<string, number> = new Map();
+const SEM_SILENCIADOS: ReadonlySet<string> = new Set();
 
 // Itens do menu da pessoa conforme a amizade. Pedido já enviado: nada a fazer aqui.
 function itensDeAmizade(relacao: RelacaoAmizade, agir: { adicionar: () => void; conversar: () => void }): ItemMenu[] {
@@ -108,6 +116,7 @@ function itensDeAmizade(relacao: RelacaoAmizade, agir: { adicionar: () => void; 
 
 export default function TelaServidores({
   aoExcluir,
+  aoTrocarSenha,
   convites,
   acoesCanais,
   canais,
@@ -115,6 +124,8 @@ export default function TelaServidores({
   conversa,
   chatDaChamada: conversaDaChamada,
   naoLidas = SEM_NAO_LIDAS,
+  silenciados = SEM_SILENCIADOS,
+  silenciar,
   marcarLido,
   bloqueioEnvio,
   definirPresenca,
@@ -141,6 +152,8 @@ export default function TelaServidores({
   const usuario = sessao.fase === "ativa" || sessao.fase === "verificando" ? sessao.usuario : null;
   const [painel, setPainel] = useState<"entrar" | Servidor | null>(null);
   const [chatChamadaAberto, setChatChamadaAberto] = useState(false);
+  // Chat de um canal de voz aberto sem estar na chamada dele (ícone ao passar o mouse no canal).
+  const [chatVisto, setChatVisto] = useState<{ serverId: string; channelId: string } | null>(null);
   const [configAberta, setConfigAberta] = useState(false);
   const { t } = useIdioma();
   // Tela da chamada (grade de pessoas, câmeras e Lives) no lugar do canal aberto.
@@ -314,8 +327,6 @@ export default function TelaServidores({
   const [menu, setMenu] = useState<{ servidor: Servidor; x: number; y: number; origem: HTMLElement } | null>(null);
   const [janelaIcone, setJanelaIcone] = useState<Servidor | null>(null);
   function abrirMenu(servidor: Servidor, evento: EventoMouse<HTMLElement>) {
-    // Só o dono tem o que fazer aqui (convites e ícone); para os outros, nada abre.
-    if (!servidor.isOwner) return;
     evento.preventDefault();
     const origem = evento.currentTarget;
     // Pelo teclado (tecla de menu) não há posição do mouse: usa o lado do ícone.
@@ -328,7 +339,12 @@ export default function TelaServidores({
     setMenu(null);
     if (devolverFoco) requestAnimationFrame(() => origem?.focus());
   }
-  // Botão direito num canal (só o dono): Renomear canal, que abre uma janela.
+  async function alternarSilencio(id: string) {
+    const ligar = !silenciados.has(id);
+    const deu = (await silenciar?.(id, ligar)) ?? false;
+    setAnuncio(!deu ? "Não foi possível mudar as notificações agora. Tente de novo." : ligar ? "Silenciado: sem som e sem contador de mensagens." : "Notificações ligadas de novo.");
+  }
+  // Botão direito num canal: silenciar e, só para o dono, renomear (abre uma janela).
   const [menuCanal, setMenuCanal] = useState<(PosicaoMenu & { canal: Canal }) | null>(null);
   const [renomeando, setRenomeando] = useState<Canal | null>(null);
   function abrirMenuCanal(canal: Canal, evento: EventoMouse<HTMLElement>) {
@@ -550,7 +566,7 @@ export default function TelaServidores({
       selecionado={canalAtivo?.id ?? null}
       aoSelecionar={escolherCanal}
       aoCriar={abrirCriacaoCanal}
-      aoMenu={ativo.isOwner ? abrirMenuCanal : undefined}
+      aoMenu={abrirMenuCanal}
       aoAtualizar={() => acoesCanais.carregarCanais(ativo.id)}
       aoAtualizarServidores={() => atualizarServidoresECanais(ativo.id)}
       voz={
@@ -559,10 +575,11 @@ export default function TelaServidores({
             servidor={ativo}
             canais={canais.fase === "pronto" && canais.serverId === ativo.id ? canais.canais.filter((canal) => canal.kind === "voice") : []}
             aoCriar={ativo.isOwner ? (gatilho) => abrirCriacaoCanal(gatilho, "voice") : undefined}
-            aoMenu={ativo.isOwner ? abrirMenuCanal : undefined}
+            aoMenu={abrirMenuCanal}
             falando={falando}
             aoAbrirPessoa={abrirCartao}
             aoAbrirChamada={() => setVerChamada(true)}
+            aoVerChat={verChat}
             chamada={chamada}
             idConta={usuario.id}
             acoes={imagens}
@@ -588,10 +605,28 @@ export default function TelaServidores({
   const emChamada = chamada !== null && chamada.fase.fase === "dentro";
   // O chat da chamada abre na coluna da direita, no lugar dos membros (em tela estreita, na área principal).
   const chatDaChamada = emChamada && chatChamadaAberto;
+  // Soundboard: quem pode adicionar e apagar sons é dono e admin do servidor da chamada.
+  const dadosDeSons: DadosDeSons | undefined = usuario === null ? undefined : { acoes: imagens, idConta: usuario.id, administra: papelNo(moderacaoDaChamada, usuario.id) >= 1 };
   const barraDaChamada = chamada !== null && (
-    <BarraDaChamada chamada={chamada} onde={ondeDaChamada} chatAberto={chatDaChamada} aoAlternarChat={() => setChatChamadaAberto(!chatDaChamada)} aoAbrir={() => setVerChamada(true)} />
+    <BarraDaChamada chamada={chamada} onde={ondeDaChamada} sons={dadosDeSons} aoAbrir={() => setVerChamada(true)} />
   );
-  const alvoDoChat = chatDaChamada && faseChamada && faseChamada.fase === "dentro" ? faseChamada : null;
+  const alvoDaChamada = chatDaChamada && faseChamada && faseChamada.fase === "dentro" ? faseChamada : null;
+  // Ao trocar de servidor, o chat visto de fora fecha.
+  const visto = chatVisto !== null && chatVisto.serverId === ativo?.id ? chatVisto : null;
+  const alvoDoChat = alvoDaChamada ?? visto;
+  const fecharChat = () => {
+    setChatChamadaAberto(false);
+    setChatVisto(null);
+  };
+  function verChat(canal: Canal) {
+    if (emChamada && faseChamada?.fase === "dentro" && faseChamada.channelId === canal.id) {
+      setChatVisto(null);
+      setChatChamadaAberto(true);
+    } else if (ativo) {
+      setChatChamadaAberto(false);
+      setChatVisto({ serverId: ativo.id, channelId: canal.id });
+    }
+  }
   const acoesDoChat = conversaDaChamada?.acoes;
   const chatServidor = alvoDoChat?.serverId;
   const chatCanal = alvoDoChat?.channelId;
@@ -644,20 +679,21 @@ export default function TelaServidores({
     document.addEventListener("visibilitychange", ler);
     return () => document.removeEventListener("visibilitychange", ler);
   }, [marcarLido, vistas, naoLidas]);
-  const nomeDoChat = canalDaChamada?.name ?? "voz";
+  const nomeDoChat = (alvoDaChamada ? canalDaChamada : canais.fase === "pronto" ? canais.canais.find((c) => c.id === alvoDoChat?.channelId) : undefined)?.name ?? "voz";
   const telaDaChamada = verChamada && chamada !== null && faseChamada !== undefined && faseChamada.fase !== "fora" && usuario !== null;
   const chat = alvoDoChat && conversaDaChamada && usuario && (
     <aside className="chamada__lateral" aria-label={`Chat de ${nomeDoChat}`}>
       <header className="chamada__lateral-cabeca">
         <MessageSquare aria-hidden="true" focusable="false" size={18} />
         <h2 data-nao-traduzir>{nomeDoChat}</h2>
-        <button type="button" className="chamada__lateral-fechar" aria-label="Fechar o chat da chamada" title="Fechar" onClick={() => setChatChamadaAberto(false)}>
+        <button type="button" className="chamada__lateral-fechar" aria-label="Fechar o chat da chamada" title="Fechar" onClick={fecharChat}>
           <X aria-hidden="true" focusable="false" size={18} />
         </button>
       </header>
       <Conversa
         key={`voz/${alvoDoChat.channelId}`}
         midia={imagens}
+        administra={papelNo(alvoDaChamada ? moderacaoDaChamada : moderacao, usuario.id) >= 1}
         canal={{ id: alvoDoChat.channelId, name: nomeDoChat }}
         estado={conversaDaChamada.estado}
         bloqueio={bloqueioEnvio}
@@ -673,6 +709,7 @@ export default function TelaServidores({
 
   return (
     <NaoLidas.Provider value={naoLidas}>
+    <Silenciados.Provider value={{ ids: silenciados, alternar: (id) => void alternarSilencio(id) }}>
     <div className={chat && !estreita ? "servidores servidores--chat-chamada" : mostrarMembros && !telaDaChamada ? "servidores servidores--membros" : "servidores"}>
       {chamada !== null && <SomDaChamada chamada={chamada} />}
       <nav className="servidores__faixa" aria-label="Servidores">
@@ -700,6 +737,7 @@ export default function TelaServidores({
                 aoEscolher={() => escolherServidor(servidor)}
                 aoMenu={(evento) => abrirMenu(servidor, evento)}
               />
+              <MarcaSilenciado id={servidor.id} />
               <Contagem prefixo={`${servidor.id}/`} />
             </li>
           ))}
@@ -791,11 +829,17 @@ export default function TelaServidores({
 
         {estreita && barraDaChamada}
         {estreita && chat}
-        {configAberta && <Configuracoes tema={tema} aoMudarTema={aoMudarTema} chamada={chamada} aoFechar={() => setConfigAberta(false)} />}
+        {configAberta && (
+          <Suspense fallback={null}>
+            <Configuracoes tema={tema} aoMudarTema={aoMudarTema} chamada={chamada} aoFechar={() => setConfigAberta(false)} />
+          </Suspense>
+        )}
         {chamada !== null && <CenaDaChamada chamada={chamada} />}
+        {chamada !== null && usuario !== null && <AvisosDeSom chamada={chamada} nomes={nomesDaChamada} idConta={usuario.id} />}
 
         {telaDaChamada ? (
           <div className="servidores__conteudo servidores__conteudo--chamada">
+            <Suspense fallback={null}>
             <TelaDaChamada
               chamada={chamada}
               nomes={nomesDaChamada}
@@ -806,14 +850,18 @@ export default function TelaServidores({
               nomeDoCanal={ondeDaChamada}
               chatAberto={chatDaChamada}
               aoAlternarChat={() => setChatChamadaAberto(!chatDaChamada)}
+              sons={dadosDeSons}
             />
+            </Suspense>
           </div>
         ) : mostrarConta ? (
           <div className="servidores__conteudo">
+            <Suspense fallback={null}>
             <TelaConta
               key={usuario?.id}
               servidores={servidores}
               aoExcluir={aoExcluir}
+              aoTrocarSenha={aoTrocarSenha}
               sessao={sessao}
               perfil={perfil}
               aoTentarNovamente={aoTentarNovamente}
@@ -824,6 +872,7 @@ export default function TelaServidores({
               versoes={versoesConta}
               aoMudarVersao={(tipo: ImagemDoPerfil, versao: string) => setVersoesConta((atual) => ({ ...atual, [tipo]: versao }))}
             />
+            </Suspense>
           </div>
         ) : amigo && usuario ? (
           <div className="servidores__conteudo servidores__conteudo--conversa">
@@ -918,6 +967,7 @@ export default function TelaServidores({
               aoReconectar={aoReconectar}
               aoVoltar={estreita ? voltarAosCanais : undefined}
               midia={imagens}
+              administra={papelNo(moderacao, usuario.id) >= 1}
               aoAbrirPessoa={abrirCartao}
             />
           </div>
@@ -973,9 +1023,12 @@ export default function TelaServidores({
           y={menu.y}
           fechar={fecharMenu}
           itens={[
+            itemSilenciar(silenciados, (id) => void alternarSilencio(id), menu.servidor.id, "servidor"),
+            ...(menu.servidor.isOwner ? [
             { rotulo: "Convidar pessoas", icone: <UserPlus aria-hidden="true" focusable="false" size={16} />, agir: () => setPainel(menu.servidor) },
             { rotulo: "Alterar ícone", icone: <ImagePlus aria-hidden="true" focusable="false" size={16} />, agir: () => setJanelaIcone(menu.servidor) },
             { rotulo: "Remover ícone", icone: <Trash2 aria-hidden="true" focusable="false" size={16} />, agir: () => void tirarIcone(menu.servidor), perigo: true },
+            ] : []),
           ]}
         />
       )}
@@ -985,7 +1038,10 @@ export default function TelaServidores({
           x={menuCanal.x}
           y={menuCanal.y}
           fechar={fecharMenuCanal}
-          itens={[{ rotulo: "Renomear canal", icone: <Pencil aria-hidden="true" focusable="false" size={16} />, agir: () => setRenomeando(menuCanal.canal) }]}
+          itens={[
+            itemSilenciar(silenciados, (id) => void alternarSilencio(id), menuCanal.canal.id, "canal"),
+            ...(ativo?.isOwner ? [{ rotulo: "Renomear canal", icone: <Pencil aria-hidden="true" focusable="false" size={16} />, agir: () => setRenomeando(menuCanal.canal) }] : []),
+          ]}
         />
       )}
       {renomeando && (
@@ -1035,6 +1091,7 @@ export default function TelaServidores({
         />
       )}
     </div>
+    </Silenciados.Provider>
     </NaoLidas.Provider>
   );
 }

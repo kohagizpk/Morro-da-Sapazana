@@ -6,21 +6,17 @@
     "@fontsource/barlow-condensed": "^5.3.1",
     "@fontsource/dm-sans": "^5.3.1",
     "@sapazana/shared": "0.0.0",
-    "@tauri-apps/api": "^2.13.0",
-    "@tauri-apps/plugin-opener": "^2.7.3",
-    "@tauri-apps/plugin-process": "^2.4.0",
-    "@tauri-apps/plugin-updater": "^2.14.1",
     "lucide-react": "^1.92.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.5",
-    "@tauri-apps/cli": "^2.13.1",
     "@types/node": "^26.6.12",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
+    "emojibase-data": "^18.0.0",
     "tailwindcss": "^4.3.5",
     "typescript": "^7.0.2",
     "vite": "^8.4.4"
@@ -29,12 +25,8 @@
     "dev:frontend": "vite",
     "build:frontend": "tsc --noEmit && vite build",
     "build:web": "tsc --noEmit && vite build --mode web --base /app/ --outDir ../web/public/app --emptyOutDir",
-    "build:frontend:diagnostico": "tsc --noEmit && vite build --mode diagnostico",
-    "dev:desktop": "tauri dev",
-    "build": "tauri build --debug --no-bundle",
-    "typecheck": "tsc --noEmit && tsc -p tsconfig.test.json && cargo check --manifest-path src-tauri/Cargo.toml",
-    "test": "tsc -p tsconfig.test.json && node --conditions=sapazana-fonte --test \"test/**/*.test.ts\"",
-    "tauri": "tauri"
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.test.json",
+    "test": "tsc -p tsconfig.test.json && node --conditions=sapazana-fonte --test \"test/**/*.test.ts\""
   },
   "type": "module"
 }

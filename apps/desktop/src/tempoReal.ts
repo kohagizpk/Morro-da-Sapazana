@@ -90,6 +90,7 @@ export const PRAZO_TEMPO_REAL_MS = WS_PRAZO_AUTENTICACAO_MS;
 // para diferenças de horário de chegada.
 export const LIMITE_COMANDOS = 20;
 export const JANELA_COMANDOS_MS = 11_000;
+const FILA_CHAMADA_MAXIMA = 60;
 // Esperas antes de cada tentativa automática; esgotadas, fica o botão Reconectar.
 export const ESPERAS_RECONEXAO_MS = [1000, 2000, 4000, 8000, 16_000] as const;
 // Tempo ligado e confirmado para uma queda voltar a contar do começo.
@@ -109,7 +110,7 @@ const EVENTO_MAXIMO_BYTES = 96 * 1024;
 // 2.1: eventos que vão para o motor da chamada.
 export type EventoChamada = Extract<
   EventoWs,
-  { type: "calls.state" | "call.joined" | "call.error" | "call.left" | "call.signal" | "call.chat" | "call.together" | "call.watching" | "call.moved" | "call.status" }
+  { type: "calls.state" | "call.joined" | "call.error" | "call.left" | "call.signal" | "call.chat" | "call.together" | "call.watching" | "call.moved" | "call.status" | "call.sound" }
 >;
 const ids = (valor: unknown): valor is string[] => Array.isArray(valor) && valor.every(uuid);
 
@@ -212,6 +213,10 @@ export function lerEventoWs(dados: unknown): EventoWs | null {
         ? { type: o.type, from: o.from, media: o.media, playing: o.playing, position: o.position, ...(comDono ? { owner: o.owner as string } : {}) }
         : null;
     }
+    case "call.sound":
+      return exatas(o, ["type", "serverId", "channelId", "soundId", "userId"]) && alvo && uuid(o.soundId) && uuid(o.userId)
+        ? { type: o.type, serverId: o.serverId as string, channelId: o.channelId as string, soundId: o.soundId, userId: o.userId }
+        : null;
     case "call.status":
       return exatas(o, ["type", "from", "muted", "deafened"]) && uuid(o.from) && typeof o.muted === "boolean" && typeof o.deafened === "boolean"
         ? { type: o.type, from: o.from, muted: o.muted, deafened: o.deafened }
@@ -255,6 +260,9 @@ export class ClienteTempoReal {
   #prazo: unknown = null;
   #espera: unknown = null;
   #enviados: number[] = [];
+  // Comandos da chamada esperando folga no limite, em ordem.
+  #fila: string[] = [];
+  #esperaFila: unknown = null;
   // Reconexão: a única espera agendada, quedas seguidas e desde quando a
   // conexão atual está autenticada com o canal desejado confirmado.
   #religar: unknown = null;
@@ -283,21 +291,35 @@ export class ClienteTempoReal {
     if (this.#autenticado && this.#socket !== null) this.#socket.send(JSON.stringify({ type: "auth.renew", token }));
   }
 
-  // 2.1: comando de chamada. false: sem conexão autenticada ou sem folga no
-  // limite de comandos agora; nada foi enviado.
+  // 2.1: comando de chamada. Sem folga no limite, espera na fila: descartar um
+  // sinal deixava a câmera ou a Live travada. false: sem conexão autenticada
+  // ou fila cheia; nada será enviado.
   enviarChamada(
     comando: Extract<
       ComandoWs,
-      { type: "calls.get" | "call.join" | "call.leave" | "call.signal" | "call.chat" | "call.chat.enable" | "call.together" | "call.watching" | "call.move" | "call.status" }
+      { type: "calls.get" | "call.join" | "call.leave" | "call.signal" | "call.chat" | "call.chat.enable" | "call.sound.enable" | "call.sound" | "call.together" | "call.watching" | "call.move" | "call.status" }
     >,
   ): boolean {
+    if (!this.#autenticado || this.#socket === null || this.#fila.length >= FILA_CHAMADA_MAXIMA) return false;
+    this.#fila.push(JSON.stringify(comando));
+    this.#esvaziarFila();
+    return true;
+  }
+
+  #esvaziarFila(): void {
+    if (this.#esperaFila !== null) return;
     const agora = this.#porta.relogio.agora();
     this.#enviados = this.#enviados.filter((t) => agora - t < JANELA_COMANDOS_MS);
     // Deixa 2 de folga para a inscrição do canal aberto.
-    if (!this.#autenticado || this.#socket === null || this.#enviados.length >= LIMITE_COMANDOS - 2) return false;
-    this.#registrarEnvio();
-    this.#socket.send(JSON.stringify(comando));
-    return true;
+    while (this.#fila.length > 0 && this.#enviados.length < LIMITE_COMANDOS - 2) {
+      this.#registrarEnvio();
+      this.#socket?.send(this.#fila.shift() as string);
+    }
+    if (this.#fila.length === 0) return;
+    this.#esperaFila = this.#porta.relogio.agendar(() => {
+      this.#esperaFila = null;
+      this.#esvaziarFila();
+    }, Math.max(0, (this.#enviados[0] ?? agora) + JANELA_COMANDOS_MS - agora));
   }
 
   // Botão "Reconectar": cancela a espera e tenta agora. Com uma tentativa já
@@ -445,6 +467,7 @@ export class ClienteTempoReal {
       case "call.together":
       case "call.watching":
       case "call.status":
+      case "call.sound":
       case "call.moved":
         this.#porta.chamada?.(evento);
         return;
@@ -604,6 +627,9 @@ export class ClienteTempoReal {
     this.#desarmarPrazo();
     if (this.#espera !== null) this.#porta.relogio.cancelar(this.#espera);
     this.#espera = null;
+    if (this.#esperaFila !== null) this.#porta.relogio.cancelar(this.#esperaFila);
+    this.#esperaFila = null;
+    this.#fila = [];
     if (this.#religar !== null) this.#porta.relogio.cancelar(this.#religar);
     this.#religar = null;
     this.#estavelDesde = null;

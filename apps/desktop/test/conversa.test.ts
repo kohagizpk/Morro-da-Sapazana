@@ -186,6 +186,12 @@ describe("mensagens: juntar páginas", () => {
     assert.deepEqual(juntarRecentes(janela, uuid(1), pagina), { mensagens: pagina.messages, cursor: null });
   });
 
+  it("depois de uma mensagem apagada, a página recente começa antes da janela e ainda encaixa", () => {
+    const janela = [mensagem(3), mensagem(4), mensagem(5)];
+    const pagina = { messages: [mensagem(2), mensagem(3), mensagem(5)], nextCursor: uuid(2) };
+    assert.deepEqual(juntarRecentes(janela, uuid(3), pagina), { mensagens: pagina.messages, cursor: uuid(2) });
+  });
+
   it("encaixa a página recente na janela ou recomeça quando há lacuna", () => {
     const janela = [mensagem(1), mensagem(2), mensagem(3)];
     assert.deepEqual(
@@ -310,6 +316,75 @@ function aberta(g: GerenciadorSessao): Conversa {
   return estado as Conversa;
 }
 const textos = (g: GerenciadorSessao) => aberta(g).mensagens.map((m) => m.text);
+
+describe("mensagens: fixar, reagir, responder e apagar", () => {
+  // Troca o fetch global: estas ações usam o cliente de verdade.
+  async function comRede(resposta: (metodo: string, caminho: string) => Response, teste: (pedidos: string[]) => Promise<void>) {
+    const original = globalThis.fetch;
+    const pedidos: string[] = [];
+    globalThis.fetch = (async (url: string, init: RequestInit) => {
+      const caminho = new URL(url).pathname;
+      pedidos.push(`${init.method} ${caminho}`);
+      assert.equal(init.body, undefined);
+      return resposta(init.method as string, caminho);
+    }) as typeof fetch;
+    try {
+      await teste(pedidos);
+    } finally {
+      globalThis.fetch = original;
+    }
+  }
+  const BASE = `/servers/${SERV_A}/channels/${CANAL_1}/messages`;
+
+  it("a mudança aparece na janela; a apagada some e quem a citava fica sem autor", async () => {
+    const { g, c, servidor } = await abrir();
+    servidor.semear(SERV_A, CANAL_1, 35);
+    const todas = servidor.lista(SERV_A, CANAL_1);
+    const [primeira, segunda] = todas.slice(5);
+    const citado = { id: primeira.id, author: primeira.author, text: primeira.text };
+    todas[34] = { ...todas[34], reply: citado };
+    c.abrir(SERV_A, CANAL_1);
+    await tick();
+    assert.equal(aberta(g).cursor, primeira.id);
+
+    const reagida = { ...segunda, reactions: [{ emoji: "👍", count: 1, me: true }] };
+    await comRede(
+      (metodo) => (metodo === "PUT" ? Response.json({ message: reagida }) : new Response(null, { status: 204 })),
+      async (pedidos) => {
+        assert.equal(await c.agir(segunda.id, { tipo: "reagir", emoji: "👍", ligar: true }), null);
+        assert.deepEqual(aberta(g).mensagens[1], reagida);
+        assert.equal(await c.agir(primeira.id, { tipo: "apagar" }), null);
+        assert.deepEqual(pedidos, [`PUT ${BASE}/${segunda.id}/reactions/${encodeURIComponent("👍")}`, `DELETE ${BASE}/${primeira.id}`]);
+      },
+    );
+    assert.equal(aberta(g).mensagens.length, 29);
+    assert.equal(aberta(g).cursor, segunda.id);
+    assert.deepEqual(aberta(g).mensagens.at(-1)?.reply, { id: primeira.id, author: null, text: "" });
+  });
+
+  it("recusa do servidor vira aviso e não muda a janela", async () => {
+    const { g, c, servidor } = await abrir();
+    servidor.semear(SERV_A, CANAL_1, 2);
+    c.abrir(SERV_A, CANAL_1);
+    await tick();
+    const antes = aberta(g).mensagens;
+    await comRede(
+      () => Response.json({ erro: "x" }, { status: 409 }),
+      async () => assert.match((await c.agir(antes[0].id, { tipo: "fixar", ligar: true })) ?? "", /50 mensagens fixadas/),
+    );
+    assert.deepEqual(aberta(g).mensagens, antes);
+  });
+
+  it("a resposta vai com o id da mensagem citada", async () => {
+    const { c, servidor } = await abrir();
+    servidor.semear(SERV_A, CANAL_1, 1);
+    c.abrir(SERV_A, CANAL_1);
+    await tick();
+    const id = servidor.lista(SERV_A, CANAL_1)[0].id;
+    await c.enviar("resposta", undefined, id);
+    assert.equal(servidor.envios[0].replyTo, id);
+  });
+});
 
 describe("mensagens: estado da conversa", () => {
   it("65 mensagens com o mesmo horário em três páginas, na ordem do servidor e sem repetição", async () => {

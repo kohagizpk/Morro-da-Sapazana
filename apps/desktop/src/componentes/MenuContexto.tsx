@@ -89,6 +89,8 @@ export default function MenuContexto({
 
   return (
     <>
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: o fundo só fecha o menu; Esc faz o mesmo pelo teclado. */}
+      {/* biome-ignore lint/a11y/useKeyWithClickEvents: Esc fecha o menu. */}
       <div className="menu-contexto__fundo" onClick={() => fechar(false)} onContextMenu={(evento) => { evento.preventDefault(); fechar(false); }} />
       <div ref={caixa} className="menu-contexto" role="menu" aria-label={rotulo} style={{ left: posicao.x, top: posicao.y }} onKeyDown={aoTecla}>
         {itens.map((item) =>

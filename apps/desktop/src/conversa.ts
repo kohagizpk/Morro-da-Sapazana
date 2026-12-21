@@ -24,13 +24,15 @@
 //   e "Carregar anteriores", sem buracos nem cópias.
 // - Nada vai para o disco ou para o terminal.
 import { problemaNoTextoDaMensagem, type ProblemaTextoMensagem } from "@sapazana/shared";
-import type { Mensagem, NovaMensagem, NovaMidia, PaginaMensagens, ResultadoEnvioMensagem, ResultadoMensagens } from "./api";
+import type { AcaoMensagem, Falha, Mensagem, NovaMensagem, NovaMidia, PaginaMensagens, ResultadoAcaoMensagem, ResultadoEnvioMensagem, ResultadoFixadas, ResultadoMensagens } from "./api";
 
 export interface EnvioPendente {
   texto: string;
   clientMessageId: string;
   // GIF ou anexo que vai junto (repetir manda o mesmo).
   midia?: NovaMidia;
+  // Id da mensagem respondida.
+  resposta?: string;
   // "incerto": sem resposta confiável, pode ter sido gravada. "conflito": a
   // repetição recebeu 409; só resta descartar.
   fase: "enviando" | "incerto" | "conflito";
@@ -77,6 +79,8 @@ export interface PortaConversa {
     sinal: AbortSignal,
   ): Promise<ResultadoMensagens | null>;
   enviar(serverId: string, channelId: string, nova: NovaMensagem): Promise<ResultadoEnvioMensagem | null>;
+  agir?(serverId: string, channelId: string, id: string, acao: AcaoMensagem): Promise<ResultadoAcaoMensagem | null>;
+  fixadas?(serverId: string, channelId: string, sinal: AbortSignal): Promise<ResultadoFixadas | null>;
   conta(): string | null;
   agora(): number;
   // 404 na conversa aberta: a lista de canais do servidor deve ser lida de novo.
@@ -107,17 +111,24 @@ export function juntarRecentes(
   // Sem cursor, a API já devolveu tudo. Não recoloque mensagens vencidas ou excluídas.
   if (pagina.nextCursor === null) return { mensagens: pagina.messages, cursor: null };
   const primeira = pagina.messages[0];
-  if (janela.length > 0 && primeira !== undefined) {
-    const inicio = janela.findIndex((m) => m.id === primeira.id);
-    if (inicio >= 0) return { mensagens: [...janela.slice(0, inicio), ...pagina.messages], cursor };
-  }
+  const inicio = janela.findIndex((m) => m.id === primeira?.id);
+  if (inicio >= 0) return { mensagens: [...janela.slice(0, inicio), ...pagina.messages], cursor };
   return { mensagens: pagina.messages, cursor: pagina.nextCursor };
 }
 
-// A página recente continua a janela (ou é o histórico todo)?
+// A página recente continua a janela (ou é o histórico todo)? Qualquer mensagem
+// em comum serve: depois de uma apagada, a página começa antes da janela.
 function encaixa(janela: Mensagem[], pagina: PaginaMensagens): boolean {
-  const primeira = pagina.messages[0];
-  return pagina.nextCursor === null || (primeira !== undefined && janela.some((m) => m.id === primeira.id));
+  const ids = new Set(pagina.messages.map((m) => m.id));
+  return pagina.nextCursor === null || janela.some((m) => ids.has(m.id));
+}
+
+function textoDaFalha(falha: Falha, acao: AcaoMensagem): string {
+  if (falha.tipo === "nao-encontrado") return "Esta mensagem não existe mais.";
+  if (falha.tipo === "limite") return "Muitas ações em pouco tempo. Espere um pouco.";
+  if (falha.tipo === "cota")
+    return acao.tipo === "fixar" ? "Esta conversa já tem 50 mensagens fixadas. Desafixe alguma antes." : "Esta mensagem já tem 20 emojis diferentes.";
+  return "Não foi possível fazer isso agora. Tente de novo.";
 }
 
 // Página anterior acima da janela, sem repetir IDs.
@@ -287,7 +298,7 @@ export class GerenciadorConversa {
   }
 
   // Envio novo com o texto exatamente como digitado (com mídia, pode ser "").
-  async enviar(texto: string, midia?: NovaMidia): Promise<ResultadoEnviarMensagem> {
+  async enviar(texto: string, midia?: NovaMidia, resposta?: string): Promise<ResultadoEnviarMensagem> {
     const atual = this.#estado;
     if (atual.fase === "vazio" || atual.fase === "sem-acesso") return { tipo: "indisponivel" };
     const problema = midia && texto === "" ? null : problemaNoTextoDaMensagem(texto);
@@ -297,7 +308,40 @@ export class GerenciadorConversa {
     const ate = this.#bloqueadoAte();
     if (ate !== null) return { tipo: "limite", ate };
     const clientMessageId = (this.#porta.novoId ?? (() => crypto.randomUUID()))().toLowerCase();
-    return this.#enviar(atual.serverId, atual.channelId, { texto, clientMessageId, fase: "enviando", ...(midia && { midia }) }, false);
+    return this.#enviar(atual.serverId, atual.channelId, { texto, clientMessageId, fase: "enviando", ...(midia && { midia }), ...(resposta && { resposta }) }, false);
+  }
+
+  // Fixar, reagir ou apagar. null: feito; senão, o aviso para a pessoa.
+  // shortcut: a mudança de outra pessoa numa mensagem fora da página recente só
+  // aparece ao reabrir a conversa; mandar a mensagem no aviso do /ws se incomodar.
+  async agir(id: string, acao: AcaoMensagem): Promise<string | null> {
+    const atual = this.#estado;
+    if (atual.fase !== "pronta" || !this.#porta.agir) return "Não foi possível fazer isso agora. Tente de novo.";
+    const { serverId, channelId } = atual;
+    const resultado = await this.#porta.agir(serverId, channelId, id, acao);
+    if (resultado === null) return null; // a sessão acabou: a tela de login assume
+    if (!resultado.ok) return textoDaFalha(resultado.falha, acao);
+    const nova = resultado.mensagem;
+    const trocar = (m: Mensagem): Mensagem =>
+      m.id === id && nova !== null ? nova : nova === null && m.reply?.id === id ? { ...m, reply: { id, author: null, text: "" } } : m;
+    const fica = (m: Mensagem) => nova !== null || m.id !== id;
+    const agora = this.#estado;
+    if (agora.fase === "vazio" || agora.serverId !== serverId || agora.channelId !== channelId) return null;
+    this.#confirmadas = this.#confirmadas.filter((c) => fica(c.mensagem)).map((c) => ({ ...c, mensagem: trocar(c.mensagem) }));
+    // O cursor é o id da mais antiga da janela: apagada ela, vale a seguinte.
+    const cursor = nova === null && agora.cursor === id ? (agora.mensagens.filter(fica)[0]?.id ?? null) : agora.cursor;
+    this.#mudar({ ...agora, cursor, mensagens: agora.mensagens.filter(fica).map(trocar) });
+    // Uma leitura que já estava em curso pode trazer a versão antiga.
+    if (this.#leitura !== null) this.#novidade = true;
+    return null;
+  }
+
+  // Fixadas do canal aberto. null: não deu para ler.
+  async fixadas(sinal: AbortSignal): Promise<Mensagem[] | null> {
+    const atual = this.#estado;
+    if (atual.fase === "vazio" || !this.#porta.fixadas) return null;
+    const r = await this.#porta.fixadas(atual.serverId, atual.channelId, sinal);
+    return r?.ok ? r.mensagens : null;
   }
 
   // "Tentar novamente": o mesmo texto com o mesmo clientMessageId.
@@ -333,7 +377,7 @@ export class GerenciadorConversa {
     this.#pendentes.set(id, pendente);
     this.#atualizarEnvio();
     const resultado = await this.#porta
-      .enviar(serverId, channelId, { text: pendente.texto, clientMessageId: pendente.clientMessageId, ...(pendente.midia && { media: pendente.midia }) })
+      .enviar(serverId, channelId, { text: pendente.texto, clientMessageId: pendente.clientMessageId, ...(pendente.midia && { media: pendente.midia }), ...(pendente.resposta && { replyTo: pendente.resposta }) })
       .catch((): ResultadoEnvioMensagem => ({ ok: false, falha: { tipo: "sem-conexao" } }));
     if (geracao !== this.#geracao) return { tipo: "encerrada" };
     const voltar = (fase: EnvioPendente["fase"] | null) => {

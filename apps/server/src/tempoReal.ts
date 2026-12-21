@@ -27,6 +27,7 @@ import {
   lerComandoWs,
   type MidiaJuntos,
   POSICAO_JUNTOS_MAXIMA,
+  SOM_INTERVALO_MS,
   WS_CAMINHO,
   WS_FECHAMENTO,
   WS_INTERVALO_PING_MS,
@@ -91,6 +92,8 @@ interface Conexao {
   chatDaChamada: boolean;
   // Entende "chat.new" e "call.message" (mandou "notices.enable").
   avisos: boolean;
+  // Entende "call.sound" (mandou "call.sound.enable").
+  sons: boolean;
   // De quem assiste a Live na chamada atual. null: ainda não mandou
   // "call.watching" (versão antiga): não recebe "call.watching" nem "owner".
   assistindo: string[] | null;
@@ -132,6 +135,8 @@ export async function registrarTempoReal(
   // chamada esvazia. "em": Date.now() de quando "position" valia.
   // "dono": quem colocou a mídia; só essa conta troca ou encerra para todos.
   const juntosPorChamada = new Map<string, Juntos>();
+  // Soundboard: quando cada conta disparou o último som (ms). Entradas velhas saem a cada disparo.
+  const ultimoSom = new Map<string, number>();
 
   await app.register(websocket, {
     options: { maxPayload: WS_QUADRO_MAXIMO_BYTES },
@@ -269,6 +274,7 @@ export async function registrarTempoReal(
         chamada: null,
         chatDaChamada: false,
         avisos: false,
+        sons: false,
         assistindo: null,
         estado: { muted: false, deafened: false },
         fila: Promise.resolve(),
@@ -353,6 +359,14 @@ export async function registrarTempoReal(
         }
         if (comando.type === "call.chat.enable") {
           conexao.chatDaChamada = true;
+          return;
+        }
+        if (comando.type === "call.sound.enable") {
+          conexao.sons = true;
+          return;
+        }
+        if (comando.type === "call.sound") {
+          enfileirar(conexao, () => repassarSom(conexao, comando.serverId, comando.channelId, comando.soundId));
           return;
         }
         if (comando.type === "notices.enable") {
@@ -580,6 +594,27 @@ export async function registrarTempoReal(
       if (alvo.conta === para && alvo !== conexao) {
         enfileirar(alvo, async () => enviar(alvo, { type: "call.signal", from: conexao.conta as string, description }));
       }
+    }
+  }
+
+  // Soundboard: avisa a chamada de que som tocar (o áudio vem do GET, nunca pelo WebRTC).
+  // Só vale na chamada em que a janela está e com som do mesmo servidor; no máximo um a cada
+  // SOM_INTERVALO_MS por conta (o excesso é ignorado em silêncio).
+  async function repassarSom(conexao: Conexao, serverId: string, channelId: string, soundId: string): Promise<void> {
+    const atual = conexao.chamada;
+    if (atual === null || atual.serverId !== serverId || atual.channelId !== channelId) return;
+    const conta = conexao.conta as string;
+    const agora = Date.now();
+    if (agora - (ultimoSom.get(conta) ?? 0) < SOM_INTERVALO_MS) return;
+    // Quem está silenciada no servidor não fala, nem por som.
+    const existe = await db.get(sql`SELECT 1 FROM server_sounds s JOIN server_members m ON m.server_id = s.server_id AND m.user_id = ${conta}
+      WHERE s.id = ${soundId} AND s.server_id = ${serverId} AND m.muted = 0 AND m.deafened = 0`);
+    if (existe === undefined || conexao.fechada || conexao.chamada !== atual) return;
+    for (const [outra, quando] of ultimoSom) if (agora - quando >= SOM_INTERVALO_MS) ultimoSom.delete(outra);
+    ultimoSom.set(conta, agora);
+    const evento: EventoWs = { type: "call.sound", serverId, channelId, soundId, userId: conta };
+    for (const alvo of porChamada.get(chave(serverId, channelId)) ?? []) {
+      if (alvo.sons) enfileirar(alvo, async () => enviar(alvo, evento));
     }
   }
 

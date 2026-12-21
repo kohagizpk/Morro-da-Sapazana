@@ -384,7 +384,10 @@ describe("sessão: nada é guardado fora da memória", () => {
         configurable: true,
         get: () => {
           acessos.push(nome);
-          return new Proxy({}, { get: (_alvo, chave) => (acessos.push(`${nome}.${String(chave)}`), () => {}) });
+          return new Proxy({}, { get: (_alvo, chave) => {
+            acessos.push(`${nome}.${String(chave)}`);
+            return () => {};
+          } });
         },
       });
     }

@@ -327,13 +327,17 @@ describe("GIFs e anexos pela API", () => {
     assert.equal((await anexar(ana.auth, AMOSTRAS[0][1])).statusCode, 415);
     assert.equal((await anexar(ana.auth, AMOSTRAS[1][1])).statusCode, 415);
 
-    // PNG e AVIF também perdem metadados (EXIF/GPS).
-    for (const [formato, mime] of [
-      ["png", "image/png"],
-      ["avif", "image/avif"],
-    ] as const) {
-      const base = sharp({ create: { width: 8, height: 8, channels: 3, background: "#3a5" } });
-      const comExif = await (formato === "png" ? base.png() : base.avif())
+    const lisa = (width: number, height: number) => sharp({ create: { width, height, channels: 3, background: "#3a5" } });
+    // AVIF e WebP grande gastariam memória demais para refazer: recusados.
+    const avif = await anexar(ana.auth, await lisa(8, 8).avif().toBuffer());
+    assert.equal(avif.statusCode, 415);
+    assert.match(avif.body, /AVIF/);
+    assert.equal((await anexar(ana.auth, await lisa(4001, 3000).webp().toBuffer())).statusCode, 415);
+    assert.equal((await anexar(ana.auth, await lisa(400, 300).webp().toBuffer())).statusCode, 201);
+
+    // PNG também perde metadados (EXIF/GPS).
+    for (const [formato, mime] of [["png", "image/png"]] as const) {
+      const comExif = await lisa(8, 8).png()
         .withExifMerge({ IFD0: { Copyright: "segredo-do-gps" } })
         .toBuffer();
       assert.ok(comExif.includes("segredo-do-gps"), `${formato} com EXIF`);

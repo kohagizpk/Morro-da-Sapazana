@@ -417,7 +417,7 @@ describe("convites: entrar no servidor", () => {
     const servidor = await novoServidor(app, dona.bearer, "Morro");
     const convite = await gerar(app, dona.bearer, servidor.id);
     const respostas = await Promise.all([
-      ...Array.from({ length: 5 }, () => aceitar(app, contas[0]!.bearer, convite.code)),
+      ...Array.from({ length: 5 }, () => aceitar(app, contas[0]?.bearer, convite.code)),
       ...contas.slice(1).map((c) => aceitar(app, c.bearer, convite.code)),
     ]);
     for (const r of respostas) assert.equal(r.statusCode, 200, r.body);

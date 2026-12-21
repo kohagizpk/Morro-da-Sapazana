@@ -29,6 +29,10 @@ export async function abrirBanco(caminhoBanco: string): Promise<ConexaoBanco> {
     // WAL: leituras não esperam escritas. Espera até 5 s se o arquivo estiver ocupado.
     sqlite.exec("PRAGMA journal_mode = WAL");
     sqlite.exec("PRAGMA busy_timeout = 5000");
+    // Em WAL, NORMAL só arrisca as últimas escritas se o computador desligar de repente
+    // (o arquivo não corrompe) e evita um fsync por escrita. Cache de 8 MB no máximo.
+    sqlite.exec("PRAGMA synchronous = NORMAL");
+    sqlite.exec("PRAGMA cache_size = -8000");
 
     function executar(comandoSql: string, parametros: unknown[], metodo: string): { rows: unknown[] } {
       const comando = sqlite.prepare(comandoSql);

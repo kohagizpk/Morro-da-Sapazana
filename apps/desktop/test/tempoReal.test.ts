@@ -13,6 +13,7 @@ import {
   lerEventoWs,
   PRAZO_TEMPO_REAL_MS,
   type SocketTempoReal,
+  ClienteTempoReal,
 } from "../src/tempoReal.ts";
 
 const SERV_A = "00000000-0000-4000-8000-00000000000a";
@@ -249,6 +250,10 @@ describe("tempo real: eventos do servidor", () => {
     const estado = { type: "call.status", from: SERV_A, muted: true, deafened: false };
     assert.deepEqual(lerEventoWs(JSON.stringify(estado)), estado);
     assert.equal(lerEventoWs(JSON.stringify({ ...estado, muted: "sim" })), null);
+    const som = { type: "call.sound", serverId: SERV_A, channelId: CANAL_1, soundId: uuid(5), userId: uuid(6) };
+    assert.deepEqual(lerEventoWs(JSON.stringify(som)), som);
+    assert.equal(lerEventoWs(JSON.stringify({ ...som, soundId: "x" })), null);
+    assert.equal(lerEventoWs(JSON.stringify({ ...som, extra: 1 })), null);
     const movida = { type: "call.moved", serverId: SERV_A, channelId: CANAL_1 };
     assert.deepEqual(lerEventoWs(JSON.stringify(movida)), movida);
     assert.equal(lerEventoWs(JSON.stringify({ ...movida, channelId: "x" })), null);
@@ -1115,5 +1120,61 @@ describe("tempo real: reconexão", () => {
       assert.equal(m.sockets.length, 2);
       assert.equal(m.relogio.timers.size, 0);
     }
+  });
+});
+
+describe("tempo real: silenciados e comandos da chamada", () => {
+  const nova = (serverId: string | null, channelId: string) => ({ type: "chat.new", serverId, channelId, from: CONTA_B.id });
+
+  it("servidor ou canal silenciado não conta nem toca", async () => {
+    const { g, ligar } = await montar({ listarSilenciados: async () => ({ ok: true, ids: [SERV_B] }) });
+    const s = await ligar();
+    g.carregarServidores();
+    await tick();
+    s.receber(nova(SERV_A, CANAL_1));
+    assert.equal(g.naoLidas().get(`${SERV_A}/${CANAL_1}`), 1);
+    s.receber(nova(SERV_B, CANAL_2));
+    assert.equal(g.naoLidas().size, 1);
+
+    const original = globalThis.fetch;
+    globalThis.fetch = (async () => new Response(null, { status: 204 })) as typeof fetch;
+    try {
+      assert.equal(await g.silenciar(CANAL_1, true), true);
+    } finally {
+      globalThis.fetch = original;
+    }
+    assert.equal(g.naoLidas().size, 0, "silenciar limpa o que já estava contado");
+    s.receber(nova(SERV_A, CANAL_1));
+    assert.equal(g.naoLidas().size, 0);
+  });
+
+  it("comandos da chamada além do limite esperam e saem em ordem, sem se perder", async () => {
+    const relogio = new RelogioFalso();
+    const socket = new SocketFalso("ws://x");
+    const cliente = new ClienteTempoReal({
+      url: "ws://x",
+      abrirSocket: () => socket,
+      autenticar: (enviar: (t: string) => void) => {
+        enviar('{"type":"auth"}');
+        return true;
+      },
+      inscrito: () => {},
+      novidade: () => {},
+      sincronizarAmigos: () => {},
+      semAcesso: () => {},
+      indisponivel: () => {},
+      sessaoRecusada: () => {},
+      avisar: () => {},
+      relogio,
+    });
+    cliente.ligar();
+    socket.abrir();
+    socket.receber({ type: "auth.ok" });
+    const pedidos = Array.from({ length: 40 }, (_, n) => uuid(n));
+    for (const serverId of pedidos) assert.equal(cliente.enviarChamada({ type: "calls.get", serverId } as never), true);
+    const enviados = () => socket.comandos().filter((c) => c.type === "calls.get").map((c) => c.serverId);
+    assert.ok(enviados().length < 40, "o limite segura parte");
+    await relogio.avancar(60_000);
+    assert.deepEqual(enviados(), pedidos);
   });
 });

@@ -3,7 +3,8 @@
 // title, placeholder, alt) que estão em traducoes.ts são trocados na tela, e
 // voltam ao original ao trocar de volta. O que não está na lista fica como está.
 import { aoMudarIdioma, lerIdioma } from "./idioma";
-import { traduzirTexto } from "./traducaoDeTexto";
+// A lista de traduções (cerca de 54 KB) só é baixada quando o idioma é o inglês.
+let traduzirTexto: (texto: string) => string | null = () => null;
 
 const ATRIBUTOS = ["aria-label", "title", "placeholder", "alt"] as const;
 // Texto de outras pessoas (mensagens, nomes) nunca é traduzido.
@@ -94,9 +95,12 @@ const observador = new MutationObserver((mudancas) => {
   observador.takeRecords();
 });
 
-function aplicar(idioma: string) {
+async function aplicar(idioma: string) {
   observador.disconnect();
   if (idioma === "en") {
+    traduzirTexto = (await import("./traducaoDeTexto")).traduzirTexto;
+    // Trocou de idioma enquanto a lista baixava: vale o último.
+    if (lerIdioma() !== "en") return;
     traduzirArvore(document.body);
     observador.observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: [...ATRIBUTOS] });
   } else {
@@ -106,6 +110,6 @@ function aplicar(idioma: string) {
 
 // Chamado uma vez ao abrir o app.
 export function iniciarTraducaoDoDom(): void {
-  aplicar(lerIdioma());
-  aoMudarIdioma(aplicar);
+  void aplicar(lerIdioma());
+  aoMudarIdioma((idioma) => void aplicar(idioma));
 }

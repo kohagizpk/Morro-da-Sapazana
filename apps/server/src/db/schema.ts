@@ -76,6 +76,28 @@ export const servers = sqliteTable(
   (tabela) => [index("servers_owner_id_idx").on(tabela.ownerId)],
 );
 
+// Soundboard: sons curtos (até 7 s) de cada servidor. O áudio fica em disco
+// (pasta sounds/, nome = id); aqui só os dados. Sai junto com o servidor.
+export const serverSounds = sqliteTable(
+  "server_sounds",
+  {
+    id: text("id").primaryKey(),
+    serverId: text("server_id")
+      .notNull()
+      .references(() => servers.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    emoji: text("emoji"),
+    type: text("type").notNull(),
+    size: integer("size").notNull(),
+    durationMs: integer("duration_ms").notNull(),
+    createdBy: text("created_by")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    createdAt: text("created_at").notNull(),
+  },
+  (tabela) => [index("server_sounds_server_id_idx").on(tabela.serverId)],
+);
+
 // Ícone do servidor (1.6c). Mesmas regras das fotos de perfil (user_images).
 // Só o dono troca; apagar o servidor apaga o ícone.
 export const serverImages = sqliteTable("server_images", {
@@ -213,6 +235,10 @@ export const channelMessages = sqliteTable(
     media: text("media"),
     // UTC em ISO 8601, gerado pelo backend. Base da retenção de 30 dias.
     createdAt: text("created_at").notNull(),
+    // Id da mensagem respondida, do mesmo canal. Sem FK: apagada a original, a resposta fica.
+    replyTo: text("reply_to"),
+    // Preenchido enquanto fixada. Mensagem fixada não vence aos 30 dias.
+    pinnedAt: text("pinned_at"),
   },
   (tabela) => [
     uniqueIndex("channel_messages_author_channel_client_unique").on(tabela.authorId, tabela.channelId, tabela.clientMessageId),
@@ -241,6 +267,10 @@ export const directMessages = sqliteTable(
     media: text("media"),
     // UTC em ISO 8601, gerado pelo backend. Base da retenção de 30 dias.
     createdAt: text("created_at").notNull(),
+    // Id da mensagem respondida, do mesmo canal. Sem FK: apagada a original, a resposta fica.
+    replyTo: text("reply_to"),
+    // Preenchido enquanto fixada. Mensagem fixada não vence aos 30 dias.
+    pinnedAt: text("pinned_at"),
   },
   (tabela) => [
     uniqueIndex("direct_messages_author_channel_client_unique").on(tabela.authorId, tabela.channelId, tabela.clientMessageId),
@@ -248,6 +278,38 @@ export const directMessages = sqliteTable(
     index("direct_messages_created_at_idx").on(tabela.createdAt),
     index("direct_attachment_idx").on(sql`json_extract(${tabela.media}, '$.id')`, tabela.createdAt),
   ],
+);
+
+// Reações com emoji: cada conta usa cada emoji uma vez por mensagem.
+export const channelReactions = sqliteTable(
+  "channel_reactions",
+  {
+    messageId: text("message_id").notNull().references(() => channelMessages.id, { onDelete: "cascade" }),
+    userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    emoji: text("emoji").notNull(),
+  },
+  (tabela) => [primaryKey({ columns: [tabela.messageId, tabela.emoji, tabela.userId] }), index("channel_reactions_user_id_idx").on(tabela.userId)],
+);
+
+export const directReactions = sqliteTable(
+  "direct_reactions",
+  {
+    messageId: text("message_id").notNull().references(() => directMessages.id, { onDelete: "cascade" }),
+    userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    emoji: text("emoji").notNull(),
+  },
+  (tabela) => [primaryKey({ columns: [tabela.messageId, tabela.emoji, tabela.userId] }), index("direct_reactions_user_id_idx").on(tabela.userId)],
+);
+
+// O que cada conta silenciou (sem som nem contador). target_id: servidor,
+// canal ou amizade, por isso sem FK; sobras são apagadas na limpeza diária.
+export const mutes = sqliteTable(
+  "mutes",
+  {
+    userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    targetId: text("target_id").notNull(),
+  },
+  (tabela) => [primaryKey({ columns: [tabela.userId, tabela.targetId] })],
 );
 
 // Bloqueio direcional. Cada conta pode desfazer apenas os próprios bloqueios.

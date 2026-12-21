@@ -44,7 +44,7 @@ async function abrirServidor(): Promise<void> {
   }) as typeof fetch;
   opcoes = { buscar };
   fecharServidor = () => app.close();
-  assert.deepEqual(await (await fetch(base + "/health")).json(), { status: "ok" });
+  assert.deepEqual(await (await fetch(`${base}/health`)).json(), { status: "ok" });
 }
 
 function novoGerenciador(): GerenciadorSessao {

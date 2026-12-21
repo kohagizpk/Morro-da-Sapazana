@@ -58,7 +58,7 @@ describe("senha protegida no banco", () => {
 
     assert.equal(await argon2.verify(linha.password_hash, SENHA_FICTICIA), true);
     assert.equal(await argon2.verify(linha.password_hash, "Senha errada ficticia 999"), false);
-    assert.equal(await argon2.verify(linha.password_hash, SENHA_FICTICIA.trim() + " "), false);
+    assert.equal(await argon2.verify(linha.password_hash, `${SENHA_FICTICIA.trim()} `), false);
   });
 
   it("guarda espaços e Unicode da senha sem alteração", async () => {

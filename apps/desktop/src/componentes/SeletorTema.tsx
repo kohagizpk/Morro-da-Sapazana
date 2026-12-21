@@ -17,6 +17,7 @@ const OPCOES = [
 export default function SeletorTema({ tema, aoMudar }: Props) {
   const { t } = useIdioma();
   return (
+    // biome-ignore lint/a11y/useSemanticElements: grupo de botões de opção; um fieldset mudaria o visual.
     <div className="seletor-tema" role="group" aria-label={t("tema")}>
       {OPCOES.map(({ valor, rotulo, Icone }) => (
         <button

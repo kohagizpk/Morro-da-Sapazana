@@ -56,7 +56,7 @@ export default function Configuracoes({ tema, aoMudarTema, chamada, aoFechar }: 
     pedidoTeste.current = pedido;
     setAbrindo(true);
     let fluxo: MediaStream | undefined;
-    const soltar = () => fluxo?.getTracks().forEach((faixa) => faixa.stop());
+    const soltar = () => fluxo?.getTracks().forEach((faixa) => { faixa.stop(); });
     pedido.signal.addEventListener("abort", soltar, { once: true });
     setTesteFalhou(false);
     try {
@@ -129,6 +129,11 @@ export default function Configuracoes({ tema, aoMudarTema, chamada, aoFechar }: 
     setPreferencias(guardarPreferencias({ saida: novo }));
   }
 
+  function escolherVolumeDosSons(v: number) {
+    chamada?.definirVolumeSons(v);
+    setPreferencias(guardarPreferencias({ volumeSons: v }));
+  }
+
   function testarSaida() {
     const url = bipe();
     const som = new Audio(url);
@@ -199,6 +204,12 @@ export default function Configuracoes({ tema, aoMudarTema, chamada, aoFechar }: 
           <Volume2 aria-hidden="true" focusable="false" size={16} />
           {t("testarSaida")}
         </button>
+        <label className="config__campo">
+          <span>
+            {t("volumeSons")}: {Math.round(preferencias.volumeSons * 100)}%
+          </span>
+          <input type="range" min={0} max={100} step={5} value={Math.round(preferencias.volumeSons * 100)} onChange={(e) => escolherVolumeDosSons(Number(e.target.value) / 100)} />
+        </label>
 
         <div className="config__campo">
           <span id="cfg-idioma">{t("idioma")}</span>

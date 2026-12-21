@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Ban, UserMinus } from "lucide-react";
 import type { PessoaAmizade } from "../api";
 import MenuContexto, { posicaoDoMenu, type PosicaoMenu } from "./MenuContexto";
+import { useItemSilenciar } from "./Silenciar";
 import type { GerenciadorSessao } from "../sessao";
 
 export type AcoesContatos = Pick<GerenciadorSessao, "alterarContato" | "listarBloqueados">;
@@ -17,6 +18,7 @@ export function AcoesDaPessoa({ id, nome, amigo, contatos, aoConcluir, children 
   // A pessoa (ou o botão que abre a conversa): é onde o botão direito funciona.
   children: ReactNode;
 }) {
+  const itemSilenciar = useItemSilenciar();
   const [menu, setMenu] = useState<PosicaoMenu | null>(null);
   const [acao, setAcao] = useState<"remove" | "block" | null>(null);
   const [enviando, setEnviando] = useState(false);
@@ -47,6 +49,8 @@ export function AcoesDaPessoa({ id, nome, amigo, contatos, aoConcluir, children 
   return (
     <>
       {/* Sem botão próprio (pedidos pendentes), a pessoa recebe o foco para a tecla de menu funcionar. */}
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: botão direito abre o menu; o teclado usa a tecla de menu com o foco aqui. */}
+      {/* biome-ignore lint/a11y/useAriaPropsSupportedByRole: o aria-label dá nome ao alvo sem botão próprio. */}
       <div className="amigos__alvo" tabIndex={amigo ? undefined : 0} aria-label={amigo ? undefined : `@${nome}, botão direito para opções`}
         onContextMenu={(evento) => { evento.preventDefault(); setMenu(posicaoDoMenu(evento)); }}>
         {children}
@@ -58,7 +62,7 @@ export function AcoesDaPessoa({ id, nome, amigo, contatos, aoConcluir, children 
           y={menu.y}
           fechar={fecharMenu}
           itens={[
-            ...(amigo ? [{ rotulo: "Remover amigo", icone: <UserMinus aria-hidden="true" focusable="false" size={16} />, agir: () => escolher("remove") }] : []),
+            ...(amigo ? [itemSilenciar(id, "conversa"), { rotulo: "Remover amigo", icone: <UserMinus aria-hidden="true" focusable="false" size={16} />, agir: () => escolher("remove") }] : []),
             { rotulo: "Bloquear", icone: <Ban aria-hidden="true" focusable="false" size={16} />, agir: () => escolher("block"), perigo: true },
           ]}
         />

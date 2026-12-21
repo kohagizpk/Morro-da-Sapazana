@@ -10,12 +10,12 @@
 //   então quem cumpre são os apps (o do silenciado fecha o microfone e os outros
 //   deixam de tocar a voz dele).
 import { FORMATO_UUID } from "@sapazana/shared";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import { consultarSessao, limitePorConta, sessaoInvalida } from "./auth/conta.ts";
 import { ESQUEMA_ERRO, invalido, LIMITE_CORPO_BYTES, semCache } from "./auth/credenciais.ts";
 import type { Banco } from "./db/banco.ts";
-import { serverMembers, servers } from "./db/schema.ts";
+import { serverInvites, serverMembers, servers } from "./db/schema.ts";
 
 // 0 membro, 1 admin, 2 dono. null: não participa do servidor.
 export type Papel = 0 | 1 | 2;
@@ -58,7 +58,7 @@ export function lerMudanca(corpo: unknown): { ok: true; mudanca: Mudanca } | { o
 // aoMudar: avisa os membros que algo mudou; aoExpulsar: tira a pessoa da chamada e da conversa agora.
 export function registrarRotasModeracao(
   app: FastifyInstance,
-  opcoes: { db: Banco; aoMudar: (serverId: string) => void; aoExpulsar: (serverId: string, userId: string) => void },
+  opcoes: { db: Banco; agora: () => number; aoMudar: (serverId: string) => void; aoRevogar: (serverId: string) => void; aoExpulsar: (serverId: string, userId: string) => void },
 ): void {
   const { db } = opcoes;
   const contaDaSessao = consultarSessao(app, db);
@@ -150,7 +150,8 @@ export function registrarRotasModeracao(
     },
   );
 
-  // Expulsar: sai do servidor na hora (pode voltar com um convite novo).
+  // Expulsar: sai do servidor na hora. Os convites ativos são revogados junto:
+  // sem isso, a pessoa voltava com o mesmo código. Um convite novo ainda vale.
   app.delete<{ Params: { serverId: string; userId: string } }>(
     "/servers/:serverId/members/:userId",
     {
@@ -166,8 +167,13 @@ export function registrarRotasModeracao(
       const papeis = await conferir(serverId, userId, conta, resposta);
       if (!papeis) return;
       if (papeis.alvo >= papeis.eu) return resposta.code(403).send(ERRO_SEM_PERMISSAO);
-      await db.delete(serverMembers).where(and(eq(serverMembers.serverId, serverId), eq(serverMembers.userId, userId)));
+      await db.batch([
+        db.delete(serverMembers).where(and(eq(serverMembers.serverId, serverId), eq(serverMembers.userId, userId))),
+        db.update(serverInvites).set({ revokedAt: new Date(opcoes.agora()).toISOString() })
+          .where(and(eq(serverInvites.serverId, serverId), isNull(serverInvites.revokedAt))),
+      ]);
       opcoes.aoExpulsar(serverId, userId);
+      opcoes.aoRevogar(serverId);
       opcoes.aoMudar(serverId);
       return resposta.code(204).send();
     },

@@ -36,7 +36,10 @@ export default function VisualizadorImagem({ url, nome, fechar }: { url: string;
 
   return createPortal(
     // biome-ignore lint/a11y/useKeyWithClickEvents: Esc fecha (ouvinte no document); o clique é só um atalho do mouse.
+    // biome-ignore lint/a11y/noStaticElementInteractions: o diálogo tem role; o clique fora é só um atalho do mouse.
     <div className="visualizador" role="dialog" aria-modal="true" aria-label={`Imagem: ${nome}`} onClick={fechar}>
+      {/* biome-ignore lint/a11y/useKeyWithClickEvents: o clique só impede de fechar o visualizador. */}
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: idem. */}
       <div className="visualizador__barra" onClick={(e) => e.stopPropagation()}>
         <button type="button" className="visualizador__botao" aria-label="Diminuir o zoom" onClick={() => mudarZoom(zoom / 1.5)} disabled={zoom === 1}>
           <Minus aria-hidden="true" size={18} />
@@ -49,6 +52,7 @@ export default function VisualizadorImagem({ url, nome, fechar }: { url: string;
           <X aria-hidden="true" size={18} />
         </button>
       </div>
+      {/* biome-ignore lint/a11y/useKeyWithClickEvents: o clique alterna o zoom; os botões da barra fazem o mesmo pelo teclado. */}
       <img
         className="visualizador__imagem"
         src={url}
