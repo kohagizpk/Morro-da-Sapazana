@@ -33,8 +33,8 @@ img.servidores__foto.servidores__inicial--grande {
 }
 
 img.mensagem__foto {
-  width: 32px;
-  height: 32px;
+  width: 36px;
+  height: 36px;
   border-radius: 50%;
 }
 
@@ -216,14 +216,15 @@ img.mensagem__foto {
   gap: 8px;
   padding: 10px 8px;
   border-top: 1px solid var(--linha);
+  background: color-mix(in srgb, var(--turquesa) 6%, var(--superficie-barra));
 }
 
 /* Em tela estreita a coluna some e os controles vão para o topo da área principal. */
 .servidores__area > .chamada__controles {
   margin: 0 0 12px;
-  border: 1px solid var(--destaque);
-  border-radius: 10px;
-  background: var(--campo-fundo);
+  border: 1px solid var(--linha);
+  border-radius: 12px;
+  background: var(--superficie-elevada);
 }
 
 .chamada__controles .chamada__barra-texto {
@@ -276,7 +277,7 @@ img.mensagem__foto {
   min-width: 0;
   padding: 0 16px 16px;
   border-left: 1px solid var(--linha);
-  background: var(--fundo);
+  background: var(--superficie-barra);
 }
 
 /* Em tela estreita o chat fica na área principal, com altura limitada. */
@@ -353,10 +354,10 @@ img.mensagem__foto {
   min-width: 260px;
   max-width: 320px;
   padding: 10px;
-  border: 1px solid var(--destaque);
-  border-radius: 10px;
-  background: var(--campo-fundo);
-  box-shadow: 0 8px 24px rgb(0 0 0 / 0.3);
+  border: 1px solid var(--linha);
+  border-radius: 12px;
+  background: var(--superficie-elevada);
+  box-shadow: var(--sombra-menu);
 }
 
 .chamada__menu-item {
@@ -393,8 +394,8 @@ img.mensagem__foto {
 
 .chamada__campo select {
   max-width: 100%;
-  padding: 6px;
-  border: 1px solid var(--destaque);
+  padding: 7px 8px;
+  border: 1px solid var(--campo-borda);
   border-radius: 8px;
   background: var(--campo-fundo);
   color: inherit;
@@ -596,10 +597,10 @@ img.mensagem__foto {
 }
 
 .chamada__juntos-form input {
-  padding: 8px;
-  border: 1px solid var(--destaque);
+  padding: 8px 10px;
+  border: 1px solid var(--campo-borda);
   border-radius: 8px;
-  background: transparent;
+  background: var(--campo-fundo);
   color: inherit;
   font: inherit;
 }
@@ -612,10 +613,10 @@ img.mensagem__foto {
   gap: 8px;
   width: 224px;
   padding: 10px;
-  border: 1px solid var(--destaque);
-  border-radius: 10px;
-  background: var(--campo-fundo);
-  box-shadow: 0 8px 24px rgb(0 0 0 / 0.3);
+  border: 1px solid var(--linha);
+  border-radius: 12px;
+  background: var(--superficie-elevada);
+  box-shadow: var(--sombra-menu);
 }
 
 .chamada__volume label {
@@ -714,7 +715,7 @@ img.mensagem__foto {
 }
 
 .chamada__quadro--falando {
-  outline-color: #3ba55d;
+  outline-color: var(--turquesa);
 }
 
 .chamada__quadro video {
@@ -886,7 +887,7 @@ img.mensagem__foto {
   bottom: -2px;
   min-width: 20px;
   height: 20px;
-  border: 3px solid var(--seletor-fundo);
+  border: 3px solid var(--superficie-faixa);
   border-radius: 10px;
   box-sizing: content-box;
   pointer-events: none;
@@ -950,19 +951,23 @@ img.mensagem__foto {
   align-items: center;
   gap: 6px;
   min-width: 0;
-  padding: 8px;
-  border: 1px solid var(--destaque);
-  border-radius: 8px;
-  background: transparent;
+  padding: 8px 9px;
+  border: 1px solid var(--linha);
+  border-radius: 9px;
+  background: var(--campo-fundo);
   color: inherit;
   font: inherit;
   font-size: 0.85rem;
   text-align: left;
   cursor: pointer;
+  transition:
+    background-color var(--duracao) ease,
+    border-color var(--duracao) ease;
 }
 
 .sons__tocar:hover:not(:disabled),
 .sons__tocar:focus-visible {
+  border-color: var(--destaque);
   background: var(--botao-conta-hover);
 }
 
@@ -987,9 +992,9 @@ img.mensagem__foto {
   width: 20px;
   height: 20px;
   padding: 0;
-  border: 1px solid var(--destaque);
+  border: 1px solid var(--linha);
   border-radius: 10px;
-  background: var(--campo-fundo);
+  background: var(--superficie-elevada);
   color: var(--erro-campo);
   cursor: pointer;
   opacity: 0;
@@ -1019,8 +1024,8 @@ img.mensagem__foto {
 
 .sons__form input[type="text"] {
   min-width: 0;
-  padding: 6px;
-  border: 1px solid var(--destaque);
+  padding: 7px 8px;
+  border: 1px solid var(--campo-borda);
   border-radius: 8px;
   background: var(--campo-fundo);
   color: inherit;
@@ -1053,12 +1058,12 @@ img.mensagem__foto {
   gap: 6px;
   max-width: min(320px, calc(100vw - 32px));
   margin: 0;
-  padding: 6px 10px;
-  border: 1px solid var(--destaque);
-  border-radius: 10px;
-  background: var(--campo-fundo);
+  padding: 8px 12px;
+  border: 1px solid var(--linha);
+  border-radius: 11px;
+  background: var(--superficie-elevada);
   font-size: 13px;
-  box-shadow: 0 4px 16px rgb(0 0 0 / 0.25);
+  box-shadow: var(--sombra-menu);
 }
 
 @media (prefers-reduced-motion: no-preference) {

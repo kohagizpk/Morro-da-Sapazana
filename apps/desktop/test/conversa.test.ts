@@ -12,7 +12,7 @@ import {
   type ResultadoMensagens,
   type Usuario,
 } from "../src/api.ts";
-import { juntarRecentes, type Conversa } from "../src/conversa.ts";
+import { juntarRecentes, mensagensAgrupadas, type Conversa } from "../src/conversa.ts";
 import { GerenciadorSessao, type MotivoFim, type OpcoesSessao } from "../src/sessao.ts";
 
 const SERV_A = "00000000-0000-4000-8000-00000000000a";
@@ -764,5 +764,21 @@ describe("mensagens: estado da conversa", () => {
     await tick();
     assert.equal(servidor.leituras.length, 2);
     assert.equal(aberta(g).mensagens.length, 2);
+  });
+
+  it("mensagensAgrupadas agrupa só do mesmo autor em até 5 min no mesmo dia, fora respostas e fixadas", () => {
+    const base = mensagem(1, CONTA_A, "oi");
+    const seguida = { ...mensagem(2, CONTA_A, "tudo bem?"), createdAt: "2026-12-17T12:04:59.000Z" };
+    const tarde = { ...mensagem(3, CONTA_A, "mais tarde"), createdAt: "2026-12-17T12:05:01.000Z" };
+    const outro = { ...mensagem(4, CONTA_B, "oi"), createdAt: "2026-12-17T12:01:00.000Z" };
+    const resposta = { ...seguida, reply: { id: base.id, text: base.text, author: base.author } };
+    const fixada = { ...seguida, pinnedAt: seguida.createdAt };
+
+    assert.equal(mensagensAgrupadas(undefined, base), false);
+    assert.equal(mensagensAgrupadas(base, seguida), true);
+    assert.equal(mensagensAgrupadas(base, tarde), false);
+    assert.equal(mensagensAgrupadas(base, outro), false);
+    assert.equal(mensagensAgrupadas(base, resposta), false);
+    assert.equal(mensagensAgrupadas(base, fixada), false);
   });
 });

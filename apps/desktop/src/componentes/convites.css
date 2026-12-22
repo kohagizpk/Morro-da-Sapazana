@@ -6,9 +6,10 @@
   max-height: calc(100dvh - 32px);
   padding: clamp(16px, 4vw, 28px);
   border: 1px solid var(--linha);
-  border-radius: 18px;
-  background: var(--fundo);
+  border-radius: 14px;
+  background: var(--superficie-elevada);
   color: var(--texto);
+  box-shadow: var(--sombra-cartao);
   overflow-y: auto;
   overflow-wrap: anywhere;
 }

@@ -563,3 +563,17 @@ export class GerenciadorConversa {
 function chave(serverId: string, channelId: string): string {
   return `${serverId}/${channelId}`;
 }
+
+const JANELA_AGRUPAMENTO_MS = 5 * 60 * 1000;
+
+// Duas mensagens seguidas do mesmo autor, no mesmo dia e em até 5 min, podem
+// omitir avatar e cabeçalho repetido — exceto respostas e mensagens fixadas.
+export function mensagensAgrupadas(anterior: Mensagem | undefined, atual: Mensagem): boolean {
+  if (!anterior || atual.reply || atual.pinnedAt) return false;
+  if (anterior.author.id !== atual.author.id) return false;
+  const antes = new Date(anterior.createdAt);
+  const agora = new Date(atual.createdAt);
+  if (antes.toDateString() !== agora.toDateString()) return false;
+  const diferenca = agora.getTime() - antes.getTime();
+  return diferenca >= 0 && diferenca <= JANELA_AGRUPAMENTO_MS;
+}

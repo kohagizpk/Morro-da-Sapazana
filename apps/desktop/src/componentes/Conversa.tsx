@@ -36,11 +36,12 @@ import PainelGif, { type AcoesMidia } from "./PainelGif";
 import { BotaoSilenciar } from "./Silenciar";
 import Foto from "./Foto";
 import VisualizadorImagem from "./VisualizadorImagem";
-import type {
-  Conversa as EstadoAberto,
-  EstadoConversa,
-  GerenciadorConversa,
-  ResultadoEnviarMensagem,
+import {
+  mensagensAgrupadas,
+  type Conversa as EstadoAberto,
+  type EstadoConversa,
+  type GerenciadorConversa,
+  type ResultadoEnviarMensagem,
 } from "../conversa";
 import { inicialDoServidor } from "../servidores";
 import type { EstadoTempoReal, MotivoPausa } from "../tempoReal";
@@ -854,7 +855,13 @@ function Historico({
                   <time dateTime={m.createdAt}>{DIA.format(new Date(m.createdAt))}</time>
                 </li>
               )}
-              <ItemMensagem mensagem={m} propria={m.author.id === idConta} aoAbrirPessoa={aoAbrirPessoa} opcoes={opcoes} />
+              <ItemMensagem
+                mensagem={m}
+                propria={m.author.id === idConta}
+                agrupada={mensagensAgrupadas(mensagens[i - 1], m)}
+                aoAbrirPessoa={aoAbrirPessoa}
+                opcoes={opcoes}
+              />
             </Fragment>
           ))}
         </ol>
@@ -867,8 +874,15 @@ function Historico({
               : "Enviadas agora. Atualize para ver a ordem completa."}
           </p>
           <ol className="conversa__lista" aria-label="Enviadas agora">
-            {confirmadas.map((m) => (
-              <ItemMensagem key={m.id} mensagem={m} propria aoAbrirPessoa={aoAbrirPessoa} opcoes={opcoes} />
+            {confirmadas.map((m, i) => (
+              <ItemMensagem
+                key={m.id}
+                mensagem={m}
+                propria
+                agrupada={mensagensAgrupadas(confirmadas[i - 1], m)}
+                aoAbrirPessoa={aoAbrirPessoa}
+                opcoes={opcoes}
+              />
             ))}
           </ol>
         </>
@@ -877,7 +891,19 @@ function Historico({
   );
 }
 
-function ItemMensagem({ mensagem, propria, aoAbrirPessoa, opcoes }: { mensagem: Mensagem; propria: boolean; aoAbrirPessoa?: AbrirPessoa; opcoes: OpcoesDaMensagem }) {
+function ItemMensagem({
+  mensagem,
+  propria,
+  agrupada = false,
+  aoAbrirPessoa,
+  opcoes,
+}: {
+  mensagem: Mensagem;
+  propria: boolean;
+  agrupada?: boolean;
+  aoAbrirPessoa?: AbrirPessoa;
+  opcoes: OpcoesDaMensagem;
+}) {
   const { reply, reactions = [], pinnedAt } = mensagem;
   const reagir = (emoji: string) =>
     opcoes.agir(mensagem, { tipo: "reagir", emoji, ligar: !reactions.some((r) => r.emoji === emoji && r.me) });
@@ -898,7 +924,7 @@ function ItemMensagem({ mensagem, propria, aoAbrirPessoa, opcoes }: { mensagem: 
   );
   return (
     // tabIndex: no celular, tocar na mensagem mostra as ações.
-    <li className="mensagem" data-mensagem={mensagem.id} tabIndex={-1}>
+    <li className={agrupada ? "mensagem mensagem--agrupada" : "mensagem"} data-mensagem={mensagem.id} tabIndex={-1}>
       {reply && (
         <p className="mensagem__citada">
           <Reply aria-hidden="true" focusable="false" size={13} />
@@ -912,24 +938,31 @@ function ItemMensagem({ mensagem, propria, aoAbrirPessoa, opcoes }: { mensagem: 
           )}
         </p>
       )}
-      {abrir ? (
+      {agrupada ? (
+        <time className="mensagem__hora-compacta" dateTime={mensagem.createdAt} title={DATA_COMPLETA.format(data)}>
+          <span aria-hidden="true">{HORA.format(data)}</span>
+          <span className="sr-only">{`${displayName}, ${DATA_COMPLETA.format(data)}`}</span>
+        </time>
+      ) : abrir ? (
         <button type="button" className="mensagem__abrir" onClick={abrir} onContextMenu={menu} aria-label={`Ver perfil de ${displayName}`}>{foto}</button>
       ) : foto}
       <div className="mensagem__corpo">
-        <p className="mensagem__cabeca">
-          {abrir ? (
-            <button type="button" className="mensagem__abrir mensagem__abrir--nome" onClick={abrir} onContextMenu={menu}>
+        {!agrupada && (
+          <p className="mensagem__cabeca">
+            {abrir ? (
+              <button type="button" className="mensagem__abrir mensagem__abrir--nome" onClick={abrir} onContextMenu={menu}>
+                <strong className="mensagem__nome">{displayName}</strong>
+              </button>
+            ) : (
               <strong className="mensagem__nome">{displayName}</strong>
-            </button>
-          ) : (
-            <strong className="mensagem__nome">{displayName}</strong>
-          )}
-          <time className="mensagem__hora" dateTime={mensagem.createdAt} title={DATA_COMPLETA.format(data)}>
-            <span aria-hidden="true">{HORA.format(data)}</span>
-            <span className="sr-only">{DATA_COMPLETA.format(data)}</span>
-          </time>
-          {pinnedAt && <Pin className="mensagem__fixada" role="img" aria-label="Fixada" size={12} />}
-        </p>
+            )}
+            <time className="mensagem__hora" dateTime={mensagem.createdAt} title={DATA_COMPLETA.format(data)}>
+              <span aria-hidden="true">{HORA.format(data)}</span>
+              <span className="sr-only">{DATA_COMPLETA.format(data)}</span>
+            </time>
+            {pinnedAt && <Pin className="mensagem__fixada" role="img" aria-label="Fixada" size={12} />}
+          </p>
+        )}
         {mensagem.text !== "" && <p className="mensagem__texto">{mensagem.text}</p>}
         {mensagem.media && <MidiaDaMensagem midia={mensagem.media} />}
         {reactions.length > 0 && (

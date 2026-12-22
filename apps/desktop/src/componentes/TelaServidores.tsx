@@ -559,11 +559,17 @@ export default function TelaServidores({
     <NavegacaoAmigos modo={modo} presenca={presenca} conectado={tempoReal.fase === "ligado"} aoMudar={setModo} estado={amizades} aba={abaAmigos} aoEscolher={escolherAba} />
   );
   const repetidos = nomesRepetidos(lista);
+  const faseChamada = chamada?.fase;
+  const telaDaChamada = verChamada && chamada !== null && faseChamada !== undefined && faseChamada.fase !== "fora" && usuario !== null;
+  // A chamada pode continuar em segundo plano. Só o canal na área principal fica destacado.
+  const canalVisivel = telaDaChamada
+    ? faseChamada.channelId
+    : mostrarConta || mostrarAmigos || criando || criandoCanal ? null : canalAtivo?.id ?? null;
   const listaCanais: ReactNode = ativo && (
     <ListaCanais
       estado={canais}
       servidor={ativo}
-      selecionado={canalAtivo?.id ?? null}
+      selecionado={canalVisivel}
       aoSelecionar={escolherCanal}
       aoCriar={abrirCriacaoCanal}
       aoMenu={abrirMenuCanal}
@@ -572,6 +578,7 @@ export default function TelaServidores({
       voz={
         chamada !== null && usuario !== null ? (
           <PainelChamada
+            selecionado={canalVisivel}
             servidor={ativo}
             canais={canais.fase === "pronto" && canais.serverId === ativo.id ? canais.canais.filter((canal) => canal.kind === "voice") : []}
             aoCriar={ativo.isOwner ? (gatilho) => abrirCriacaoCanal(gatilho, "voice") : undefined}
@@ -592,7 +599,6 @@ export default function TelaServidores({
   );
 
   // Onde a chamada acontece, para a barra: canal (se for deste servidor) e servidor.
-  const faseChamada = chamada?.fase;
   const servidorDaChamada = faseChamada && faseChamada.fase !== "fora" ? lista.find((s) => s.id === faseChamada.serverId) : undefined;
   const canalDaChamada =
     faseChamada && faseChamada.fase !== "fora" && canais.fase === "pronto" && canais.serverId === faseChamada.serverId
@@ -680,7 +686,6 @@ export default function TelaServidores({
     return () => document.removeEventListener("visibilitychange", ler);
   }, [marcarLido, vistas, naoLidas]);
   const nomeDoChat = (alvoDaChamada ? canalDaChamada : canais.fase === "pronto" ? canais.canais.find((c) => c.id === alvoDoChat?.channelId) : undefined)?.name ?? "voz";
-  const telaDaChamada = verChamada && chamada !== null && faseChamada !== undefined && faseChamada.fase !== "fora" && usuario !== null;
   const chat = alvoDoChat && conversaDaChamada && usuario && (
     <aside className="chamada__lateral" aria-label={`Chat de ${nomeDoChat}`}>
       <header className="chamada__lateral-cabeca">

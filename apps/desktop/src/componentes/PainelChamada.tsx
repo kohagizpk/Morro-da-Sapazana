@@ -205,6 +205,7 @@ function Participante({ id, idConta, membros, chamada, falando, aoAbrir, moderac
 
 // Lista de canais com quem está em cada chamada. Qualquer canal pode ter chamada.
 export default function PainelChamada({
+  selecionado,
   servidor,
   canais,
   chamada,
@@ -220,6 +221,7 @@ export default function PainelChamada({
   moderacao,
 }: {
   moderacao: Moderacao | null;
+  selecionado: string | null;
   // Clicar no canal de voz (entrando ou já dentro) abre a tela da chamada.
   aoAbrirChamada: () => void;
   // Ícone que aparece ao passar o mouse no canal: abre o chat dele, mesmo sem estar na chamada.
@@ -304,7 +306,7 @@ export default function PainelChamada({
                 <button
                   type="button"
                   className="canais__item chamada__linha"
-                  aria-current={estouAqui ? "true" : undefined}
+                  aria-current={canal.id === selecionado ? "true" : undefined}
                   aria-haspopup={aoMenu ? "menu" : undefined}
                   data-canal={canal.id}
                   onContextMenu={aoMenu && ((evento) => aoMenu(canal, evento))}

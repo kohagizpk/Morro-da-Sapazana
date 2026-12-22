@@ -11,24 +11,31 @@
   height: 46px;
   padding: 0;
   border: 0;
-  border-radius: 14px;
-  background: var(--seletor-ativo);
+  border-radius: 50%;
+  background: var(--superficie-elevada);
   color: var(--seletor-inativo);
+  box-shadow: inset 0 0 0 1px var(--linha);
   cursor: pointer;
+  transition:
+    background-color var(--duracao) ease,
+    color var(--duracao) ease,
+    border-radius var(--duracao) ease;
 }
 
 .servidores__amigos:hover,
 .servidores__amigos[aria-current="page"] {
+  border-radius: 14px;
   background: var(--acao);
   color: var(--acao-texto);
+  box-shadow: none;
 }
 
 .servidores__amigos[aria-current="page"]::before {
   content: "";
   position: absolute;
   left: -14px;
-  top: 10px;
-  bottom: 10px;
+  top: 8px;
+  bottom: 8px;
   width: 4px;
   border-radius: 0 4px 4px 0;
   background: var(--acao);
@@ -75,15 +82,18 @@
   gap: 8px;
   width: 100%;
   min-height: 36px;
-  padding: 6px 8px;
+  padding: 6px 10px;
   border: 0;
-  border-radius: 6px;
+  border-radius: 8px;
   background: transparent;
   color: var(--texto-suave);
   font: inherit;
   font-size: 14px;
   text-align: left;
   cursor: pointer;
+  transition:
+    background-color var(--duracao) ease,
+    color var(--duracao) ease;
 }
 
 .amigos__aba:hover {
@@ -93,7 +103,7 @@
 
 .amigos__aba[aria-current="page"],
 .amigos__nav .botao-conta[aria-current="page"]:not(.botao-conta--principal) {
-  background: rgba(115, 55, 225, 0.2);
+  background: color-mix(in srgb, var(--acao) 16%, transparent);
   color: var(--texto);
   font-weight: 700;
 }
@@ -362,7 +372,7 @@
   border-radius: 50%;
   background: currentColor;
 }
-.presenca[data-estado="online"]::before { background: #22b378; }
+.presenca[data-estado="online"]::before { background: var(--turquesa); }
 .presenca[data-estado="away"]::before { background: #e4a62d; }
 .presenca[data-estado="dnd"]::before {
   background: linear-gradient(white, white) center / 5px 2px no-repeat #e34255;

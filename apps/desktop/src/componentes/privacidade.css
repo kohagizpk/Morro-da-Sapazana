@@ -7,9 +7,15 @@
 .privacidade textarea {
   width: 100%;
   min-height: 150px;
-  padding: 10px;
+  padding: 10px 12px;
   color: var(--texto);
   background: var(--campo-fundo);
   border: 1px solid var(--campo-borda);
-  border-radius: 8px;
+  border-radius: 10px;
+}
+
+.privacidade textarea:focus-visible {
+  border-color: var(--destaque);
+  outline: none;
+  box-shadow: 0 0 0 3px var(--anel-foco);
 }
