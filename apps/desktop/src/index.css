@@ -3321,3 +3321,7 @@ button.servidores__cabeca:hover {
 .juntos__agora { background: var(--acao); color: var(--acao-texto); }
 .juntos__fila { border: 1px solid var(--linha); background: var(--campo-fundo); }
 @media (max-width: 520px) { .juntos__capa { flex-basis: 88px; } }
+
+/* Links nas mensagens */
+.link { color: #6cb2ff; text-decoration: underline; overflow-wrap: anywhere; }
+:root[data-tema="claro"] .link { color: #0a58ca; }

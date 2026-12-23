@@ -2,14 +2,25 @@
 import { Fragment, useEffect, useState, type KeyboardEvent, type RefObject } from "react";
 import { MARCACAO } from "@sapazana/shared";
 import type { PessoaAmizade } from "../api";
+import { hrefDoLink, partirLinks } from "../links";
 
 export type CarregarMarcaveis = () => Promise<PessoaAmizade[]>;
 
+// Texto de uma mensagem: links clicáveis (nova aba; no app, o navegador) e marcações.
 export function TextoComMarcacoes({ texto }: { texto: string }) {
-  // split com um grupo: os índices ímpares são os nomes marcados.
-  return texto.split(MARCACAO).map((parte, i) =>
+  return partirLinks(texto).map((trecho, i) => (
     // biome-ignore lint/suspicious/noArrayIndexKey: pedaços de um texto, na ordem.
-    <Fragment key={i}>{i % 2 ? <span className="marcacao">@{parte}</span> : parte}</Fragment>);
+    <Fragment key={i}>
+      {i % 2 ? (
+        <a className="link" href={hrefDoLink(trecho)} target="_blank" rel="noopener noreferrer">{trecho}</a>
+      ) : (
+        // split com um grupo: os índices ímpares são os nomes marcados.
+        trecho.split(MARCACAO).map((parte, j) =>
+          // biome-ignore lint/suspicious/noArrayIndexKey: pedaços de um texto, na ordem.
+          <Fragment key={j}>{j % 2 ? <span className="marcacao">@{parte}</span> : parte}</Fragment>)
+      )}
+    </Fragment>
+  ));
 }
 
 interface Sugestao {

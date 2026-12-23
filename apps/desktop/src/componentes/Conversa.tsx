@@ -740,7 +740,7 @@ function Fixadas({ acoes, revisao, podeFixar, aoIr, aoDesafixar, fechar }: {
                 <strong className="mensagem__nome">{m.author.displayName}</strong>
                 <time className="mensagem__hora" dateTime={m.createdAt}>{DATA_COMPLETA.format(new Date(m.createdAt))}</time>
               </p>
-              {m.text !== "" && <p className="mensagem__texto">{m.text}</p>}
+              {m.text !== "" && <p className="mensagem__texto"><TextoComMarcacoes texto={m.text} /></p>}
               {m.media && <MidiaDaMensagem midia={m.media} />}
               <div className="conversa__acoes">
                 <button type="button" className="botao-conta" onClick={() => aoIr(m.id)}>Ir para a mensagem</button>
