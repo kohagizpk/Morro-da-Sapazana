@@ -1,6 +1,6 @@
 import { consultarTurn, aceitarConviteDireto, listarConvitesDiretos, gerarConviteDireto, listarAmigos as buscarAmigos } from "./api.ts";
 import type { Presenca } from "@sapazana/shared";
-import { agirNaMensagem, listarFixadas, silenciar, trocarSenha, alterarContato, alterarMembro, expulsarMembro, lerModeracao, consultarPerfilDe, desfavoritarGif, DIRETA, baixarAnexo, enviarAnexo, enviarImagem, favoritarGif, listarBloqueados, listarFavoritosGif, listarMembros, listarSons, enviarSom, apagarSom, baixarSom, buscarNoYoutube, lerFilaJuntos, mudarFilaJuntos, salvarProgressoJuntos, type AcaoDaFila, pesquisarGifs, removerImagem, type AcaoContato, type AlvoImagem, type Gif, type MudancaDeMembro } from "./api.ts";
+import { agirNaMensagem, listarFixadas, silenciar, trocarSenha, alterarContato, alterarMembro, expulsarMembro, apagarCanal, apagarServidor, baixarMeusDados, listarBanidos, mudarBanimento, lerModeracao, consultarPerfilDe, desfavoritarGif, DIRETA, baixarAnexo, enviarAnexo, enviarImagem, favoritarGif, listarBloqueados, listarFavoritosGif, listarMembros, listarSons, enviarSom, apagarSom, baixarSom, buscarNoYoutube, lerFilaJuntos, mudarFilaJuntos, salvarProgressoJuntos, type AcaoDaFila, pesquisarGifs, removerImagem, type AcaoContato, type AlvoImagem, type Gif, type MudancaDeMembro } from "./api.ts";
 // Sessão do aplicativo (1.1c.5), só na memória.
 //
 // - O token do login fica num campo privado deste objeto: nunca vai para o
@@ -55,8 +55,9 @@ import type {
   Usuario,
 } from "./api";
 import { GerenciadorAmizades } from "./amizades.ts";
-import { GerenciadorConversa, type PortaConversa } from "./conversa.ts";
+import { GerenciadorConversa, rascunhos, type PortaConversa } from "./conversa.ts";
 import { tocarSom } from "./sons.ts";
+import { avisarNoSistema } from "./avisos.ts";
 import { ClienteTempoReal, type EstadoTempoReal, type SocketTempoReal } from "./tempoReal.ts";
 import { Chamada } from "./chamada.ts";
 import { lerPreferencias } from "./preferenciasChamada.ts";
@@ -681,6 +682,10 @@ export class GerenciadorSessao {
     if (contar) copia.set(chave, (copia.get(chave) ?? 0) + 1);
     this.#naoLidas = copia;
     this.#avisar();
+    if (this.#presenca !== "dnd") {
+      const nome = this.#servidores.fase === "pronto" ? this.#servidores.servidores.find((s) => s.id === serverId)?.name : undefined;
+      avisarNoSistema(chave, marcado, serverId === null ? null : (nome ?? ""));
+    }
     if (!contar) return;
     if (!this.chamada?.surdo) tocarSom("mensagem");
   }
@@ -719,6 +724,29 @@ export class GerenciadorSessao {
     this.#comToken((token, sinal) => alterarMembro(token, serverId, userId, mudanca, { sinal }));
   readonly expulsarMembro = (serverId: string, userId: string) =>
     this.#comToken((token, sinal) => expulsarMembro(token, serverId, userId, { sinal }));
+  readonly listarBanidos = (serverId: string, sinal?: AbortSignal) =>
+    this.#comToken((token, s) => listarBanidos(token, serverId, { sinal: s }), sinal);
+  readonly mudarBanimento = (serverId: string, userId: string, banir: boolean) =>
+    this.#comToken((token, sinal) => mudarBanimento(token, serverId, userId, banir, { sinal }));
+  // Apagar e sair: a lista é relida mesmo se a resposta se perdeu.
+  readonly apagarCanal = async (serverId: string, channelId: string) => {
+    const r = await this.#comToken((token, sinal) => apagarCanal(token, serverId, channelId, { sinal }));
+    if (this.#canais.fase !== "vazio" && this.#canais.serverId === serverId) this.carregarCanais(serverId);
+    return r;
+  };
+  readonly apagarServidor = async (serverId: string) => {
+    const r = await this.#comToken((token, sinal) => apagarServidor(token, serverId, { sinal }));
+    this.carregarServidores();
+    return r;
+  };
+  readonly sairDoServidor = async (serverId: string) => {
+    const eu = this.#idDaConta;
+    if (eu === null) return null;
+    const r = await this.#comToken((token, sinal) => expulsarMembro(token, serverId, eu, { sinal }));
+    this.carregarServidores();
+    return r;
+  };
+  readonly baixarMeusDados = () => this.#comToken((token, sinal) => baixarMeusDados(token, { sinal }));
   // GIFs e anexos do chat.
   readonly pesquisarGifs = (q: string, sinal?: AbortSignal) => this.#comToken((token, s) => pesquisarGifs(token, q, { sinal: s }), sinal);
   readonly favoritosGif = (sinal?: AbortSignal) => this.#comToken((token, s) => listarFavoritosGif(token, { sinal: s }), sinal);
@@ -736,7 +764,9 @@ export class GerenciadorSessao {
     return resultado;
   };
 
+  #presenca: Presenca = "online";
   readonly definirPresenca = (estado: Presenca): void => {
+    this.#presenca = estado;
     if (this.#token !== null) this.#tempoReal?.definirPresenca(estado);
   };
 
@@ -1604,6 +1634,7 @@ export class GerenciadorSessao {
     this.#canaisIncertos.clear();
     this.conversas.limpar();
     this.conversaDaChamada.limpar();
+    rascunhos.clear();
     this.#naoLidas = new Map();
     this.#silenciados = new Set();
     this.amizades.limpar();

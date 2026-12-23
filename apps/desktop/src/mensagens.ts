@@ -162,7 +162,7 @@ export const MENSAGENS_DA_CHAMADA = {
   cheia: "A chamada está cheia (até 8 pessoas).",
   "sem-acesso": "Você não tem acesso a esta chamada.",
   "outra-janela": "Você entrou na chamada por outra janela.",
-  caiu: "A conexão caiu e você saiu da chamada. Entre de novo.",
+  caiu: "O computador ficou parado e você saiu da chamada. Entre de novo.",
   camera: "Não foi possível ligar a câmera. Libere o acesso a ela nas configurações do navegador ou do sistema.",
   live: "Não foi possível compartilhar a tela. Libere a gravação de tela nas configurações do sistema e tente de novo.",
   "live-sem-imagem":

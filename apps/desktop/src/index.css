@@ -3128,6 +3128,15 @@ button.servidores__cabeca:hover {
   width: 100%;
 }
 
+.config__marcar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
 /* Caixa de seleção do app (no lugar da <select> do navegador) */
 .selecao {
   position: relative;

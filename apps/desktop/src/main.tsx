@@ -7,6 +7,7 @@ import "@fontsource/dm-sans/latin-700.css";
 import "@fontsource/barlow-condensed/latin-900-italic.css";
 import App from "./App";
 import AvisoAtualizacao from "./componentes/AvisoAtualizacao";
+import AvisoVersaoNova from "./componentes/AvisoVersaoNova";
 import { aplicarTema, lerTemaSalvo } from "./tema";
 import { iniciarTraducaoDoDom } from "./traducaoDoDom";
 import "./index.css";
@@ -24,7 +25,9 @@ iniciarTraducaoDoDom();
 
 createRoot(raiz).render(
   <StrictMode>
-    <App />
+    <AvisoVersaoNova>
+      <App />
+    </AvisoVersaoNova>
     <AvisoAtualizacao />
   </StrictMode>,
 );

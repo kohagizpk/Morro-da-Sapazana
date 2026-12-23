@@ -222,7 +222,54 @@ describe("2.1 · motor da chamada", () => {
     assert.equal(chamada.pessoas().get(ANA)?.estado, "falhou");
   });
 
-  it("erros: microfone negado, sem conexão, cheia, outra janela e queda do tempo real", async () => {
+  it("cada queda depois de conectar tem direito a uma nova tentativa", async () => {
+    const { chamada } = montar();
+    await chamada.entrar(S, C);
+    chamada.receber({ type: "call.joined", serverId: S, channelId: C, participants: [ANA] });
+    await tick();
+    for (const n of [0, 1, 2]) {
+      ConexaoFalsa.todas[n].estado("connected");
+      ConexaoFalsa.todas[n].estado("failed");
+      await tick();
+      assert.equal(ConexaoFalsa.todas.length, n + 2, "refez a conexão");
+    }
+  });
+
+  it("queda do tempo real: volta sozinha ao mesmo canal, ainda no mudo", async () => {
+    const { chamada, enviados, trilha } = montar();
+    await chamada.entrar(S, C);
+    chamada.receber({ type: "call.joined", serverId: S, channelId: C, participants: [ANA] });
+    await tick();
+    chamada.alternarMudo();
+    const antes = enviados.length;
+    chamada.receber({ type: "reconectou" });
+    await tick();
+    assert.equal(ConexaoFalsa.todas[0].fechada, true);
+    assert.deepEqual(chamada.fase, { fase: "entrando", serverId: S, channelId: C });
+    assert.deepEqual(enviados.slice(antes), [{ type: "call.chat.enable" }, { type: "call.join", serverId: S, channelId: C }]);
+    chamada.receber({ type: "call.joined", serverId: S, channelId: C, participants: [] });
+    assert.equal(chamada.fase.fase, "dentro");
+    assert.equal(chamada.mudo, true);
+    assert.equal(trilha.enabled, false);
+    assert.deepEqual(enviados.at(-1), { type: "call.status", muted: true, deafened: false });
+
+    // O computador dormiu no meio: não reabre o microfone sozinho.
+    const agora = Date.now;
+    try {
+      Date.now = () => agora() + 10 * 60_000;
+      chamada.receber({ type: "reconectou" });
+    } finally {
+      Date.now = agora;
+    }
+    assert.deepEqual(chamada.fase, { fase: "fora", erro: "caiu" });
+
+    // Fora de uma chamada, a reconexão não entra em nenhuma.
+    chamada.sair();
+    chamada.receber({ type: "reconectou" });
+    assert.equal(chamada.fase.fase, "fora");
+  });
+
+  it("erros: microfone negado, sem conexão, cheia e outra janela", async () => {
     let m = montar({ microfone: "negado" });
     await m.chamada.entrar(S, C);
     assert.deepEqual(m.chamada.fase, { fase: "fora", erro: "microfone" });
@@ -252,12 +299,6 @@ describe("2.1 · motor da chamada", () => {
     m.chamada.receber({ type: "call.left", reason: "elsewhere" });
     assert.deepEqual(m.chamada.fase, { fase: "fora", erro: "outra-janela" });
     assert.equal(ConexaoFalsa.todas[0].fechada, true);
-
-    m = montar();
-    await m.chamada.entrar(S, C);
-    m.chamada.receber({ type: "call.joined", serverId: S, channelId: C, participants: [] });
-    m.chamada.receber({ type: "reconectou" });
-    assert.deepEqual(m.chamada.fase, { fase: "fora", erro: "caiu" });
   });
 
   it("guarda quem está em cada chamada do servidor e ignora sinais fora da chamada", async () => {

@@ -1,7 +1,7 @@
 import ConvitesNaDm, { type AcoesConvitesDaDm } from "./ConvitesNaDm";
 import type { AcoesContatos } from "./Contatos";
 import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore, type FormEvent, type KeyboardEvent, type MouseEvent as EventoMouse, type ReactNode } from "react";
-import { Settings, CircleAlert, HeadphoneOff, MicOff, ShieldCheck, ShieldOff, UserX, Hash, ImagePlus, Pencil, Ticket, Trash2, UserPlus, LoaderCircle, LogOut, MessageCircle, MessageSquare, Plus, RotateCw, UserRound, Users, Volume2, X } from "lucide-react";
+import { Ban, Settings, CircleAlert, HeadphoneOff, MicOff, ShieldCheck, ShieldOff, UserX, Hash, ImagePlus, Pencil, Ticket, Trash2, UserPlus, LoaderCircle, LogOut, MessageCircle, MessageSquare, Plus, RotateCw, UserRound, Users, Volume2, X } from "lucide-react";
 import { NOME_SERVIDOR_MAXIMO } from "@sapazana/shared";
 import type { AlteracaoPerfil, Canal, MudancaDeMembro, PessoaAmizade, Servidor, TipoCanal } from "../api";
 import { inicialDoNome } from "../mensagens";
@@ -24,7 +24,7 @@ import {
 } from "../servidores";
 import type { Tema } from "../tema";
 const Configuracoes = lazy(() => import("./Configuracoes"));
-import { useIdioma } from "../idioma";
+import { lerIdioma, useIdioma } from "../idioma";
 import Convites, { type AcoesConvites } from "./Convites";
 import type { AcoesImagem, ImagemDoPerfil, VersoesDaConta } from "./TelaConta";
 const TelaConta = lazy(() => import("./TelaConta"));
@@ -33,6 +33,8 @@ import type { Chamada } from "../chamada";
 import { IconeDoServidor, JanelaDoIcone, removerIcone, type AcoesIcone } from "./IconeDoServidor";
 import PainelChamada, { BarraDaChamada, CenaDaChamada, SomDaChamada, useMembrosDaChamada, type AcoesMembros } from "./PainelChamada";
 import Foto from "./Foto";
+import { JanelaApagarServidor, JanelaBanidos, type AcoesBanidos } from "./AdministrarServidor";
+import AvisoVersaoNova from "./AvisoVersaoNova";
 import CartaoPerfil, { type AcoesPerfil, type MenuDaPessoa, type RelacaoAmizade } from "./CartaoPerfil";
 import ListaMembros from "./ListaMembros";
 import Contagem, { NaoLidas } from "./Contagem";
@@ -45,7 +47,7 @@ import { AvisosDeSom, type AcoesSons, type DadosDeSons } from "./Soundboard";
 import MenuContexto, { posicaoDoMenu, type ItemMenu, type PosicaoMenu } from "./MenuContexto";
 import { urlDaImagem } from "../api";
 
-export type AcoesCanais = Pick<GerenciadorSessao, "abrirCanais" | "fecharCanais" | "carregarCanais" | "criarCanal" | "renomearCanal">;
+export type AcoesCanais = Pick<GerenciadorSessao, "abrirCanais" | "fecharCanais" | "carregarCanais" | "criarCanal" | "renomearCanal" | "apagarCanal">;
 
 // Mesmo limite do CSS: abaixo dele a coluna de canais some e a lista vai para
 // os detalhes. Só uma lista existe na página por vez.
@@ -94,9 +96,11 @@ interface Props {
   aoCriarServidor: (nome: string) => Promise<ResultadoCriarServidor>;
   aoSair: () => void;
   // Fotos, ícone e pessoas do servidor; a chamada de voz (null sem tempo real).
-  imagens: AcoesImagem & AcoesIcone & AcoesMembros & AcoesPerfil & AcoesMidia & AcoesModeracao & AcoesSons & Pick<GerenciadorSessao, "alterarMembro" | "expulsarMembro">;
+  imagens: AcoesImagem & AcoesIcone & AcoesMembros & AcoesPerfil & AcoesMidia & AcoesModeracao & AcoesSons & Pick<GerenciadorSessao, "alterarMembro" | "expulsarMembro" | "apagarServidor" | "sairDoServidor" | "baixarMeusDados"> & AcoesBanidos;
   chamada: Chamada | null;
 }
+
+const FALHA_AO_ADMINISTRAR = "Não foi possível fazer isso agora. Tente de novo.";
 
 type Visao = "servidores" | "conta" | "amigos";
 
@@ -225,6 +229,11 @@ export default function TelaServidores({
     if (primeiro) setCanalId(primeiro.id);
   }, [estreita, canalId, criando, criandoCanal, visao, canais, idAtivo]);
 
+  // O canal aberto sumiu (apagado, ou a pessoa saiu do servidor): libera a escolha do primeiro.
+  useEffect(() => {
+    if (canalId !== null && canais.fase === "pronto" && canais.serverId === idAtivo && !canais.canais.some((c) => c.id === canalId)) setCanalId(null);
+  }, [canalId, canais, idAtivo]);
+
   // Cartão de perfil de quem foi clicado (membros, chamada). "Conversar" leva à DM.
   const [cartao, setCartao] = useState<{ pessoa: PessoaAmizade; gatilho: HTMLElement } | null>(null);
   const falando = useFalando(chamada, usuario?.id ?? "");
@@ -271,7 +280,16 @@ export default function TelaServidores({
         icone: icone(UserX),
         perigo: true,
         agir: () => {
-          if (window.confirm(`Expulsar ${pessoa.displayName} do servidor? A pessoa só volta com um convite novo.`)) void imagens.expulsarMembro(id, pessoa.id);
+          if (window.confirm(lerIdioma() === "en" ? `Kick ${pessoa.displayName} from the server? The person can only return with a new invite.` : `Expulsar ${pessoa.displayName} do servidor? A pessoa só volta com um convite novo.`)) void imagens.expulsarMembro(id, pessoa.id);
+        },
+      });
+      itens.push({
+        rotulo: "Banir do servidor",
+        icone: icone(Ban),
+        perigo: true,
+        agir: () => {
+          if (!window.confirm(lerIdioma() === "en" ? `Ban ${pessoa.displayName} from the server? The person leaves now and no invite works until you unban them.` : `Banir ${pessoa.displayName} do servidor? A pessoa sai agora e nenhum convite funciona para ela até você desfazer.`)) return;
+          void imagens.mudarBanimento(id, pessoa.id, true).then((r) => r && setAnuncio(r.ok ? `${pessoa.displayName} não entra mais neste servidor.` : FALHA_AO_ADMINISTRAR));
         },
       });
     }
@@ -344,7 +362,7 @@ export default function TelaServidores({
     const deu = (await silenciar?.(id, ligar)) ?? false;
     setAnuncio(!deu ? "Não foi possível mudar as notificações agora. Tente de novo." : ligar ? "Silenciado: sem som e sem contador de mensagens." : "Notificações ligadas de novo.");
   }
-  // Botão direito num canal: silenciar e, só para o dono, renomear (abre uma janela).
+  // Botão direito num canal: silenciar e, só para o dono, renomear (abre uma janela) e apagar.
   const [menuCanal, setMenuCanal] = useState<(PosicaoMenu & { canal: Canal }) | null>(null);
   const [renomeando, setRenomeando] = useState<Canal | null>(null);
   function abrirMenuCanal(canal: Canal, evento: EventoMouse<HTMLElement>) {
@@ -355,6 +373,19 @@ export default function TelaServidores({
     const origem = menuCanal?.origem;
     setMenuCanal(null);
     if (devolverFoco) requestAnimationFrame(() => origem?.focus());
+  }
+
+  const [janelaBanidos, setJanelaBanidos] = useState<Servidor | null>(null);
+  const [apagando, setApagando] = useState<Servidor | null>(null);
+  async function sairDoServidor(servidor: Servidor) {
+    if (!window.confirm(lerIdioma() === "en" ? `Leave ${servidor.name}? You can only return with a new invite. Your messages stay there.` : `Sair de ${servidor.name}? Você só volta com um convite novo. Suas mensagens continuam lá.`)) return;
+    const r = await imagens.sairDoServidor(servidor.id);
+    if (r) setAnuncio(r.ok ? `Você saiu de ${servidor.name}.` : FALHA_AO_ADMINISTRAR);
+  }
+  async function apagarCanal(canal: Canal) {
+    if (!window.confirm(lerIdioma() === "en" ? `Delete the channel ${canal.name}? All its messages are deleted for everyone. This can't be undone.` : `Apagar o canal ${canal.name}? Todas as mensagens dele somem para todo mundo. Não dá para desfazer.`)) return;
+    const r = await acoesCanais.apagarCanal(canal.serverId, canal.id);
+    if (r) setAnuncio(r.ok ? `Canal ${canal.name} apagado.` : FALHA_AO_ADMINISTRAR);
   }
 
   async function tirarIcone(servidor: Servidor) {
@@ -699,7 +730,7 @@ export default function TelaServidores({
       <Conversa
         key={`voz/${alvoDoChat.channelId}`}
         midia={imagens}
-        administra={papelNo(alvoDaChamada ? moderacaoDaChamada : moderacao, usuario.id) >= 1}
+        moderacao={alvoDaChamada ? moderacaoDaChamada : moderacao}
         eu={usuario.username}
         carregarMarcaveis={() => membrosDe(alvoDoChat.serverId)}
         canal={{ id: alvoDoChat.channelId, name: nomeDoChat }}
@@ -838,15 +869,18 @@ export default function TelaServidores({
         {estreita && barraDaChamada}
         {estreita && chat}
         {configAberta && (
+          <AvisoVersaoNova>
           <Suspense fallback={null}>
             <Configuracoes tema={tema} aoMudarTema={aoMudarTema} chamada={chamada} aoFechar={() => setConfigAberta(false)} />
           </Suspense>
+          </AvisoVersaoNova>
         )}
         {chamada !== null && <CenaDaChamada chamada={chamada} />}
         {chamada !== null && usuario !== null && <AvisosDeSom chamada={chamada} nomes={nomesDaChamada} idConta={usuario.id} />}
 
         {telaDaChamada ? (
           <div className="servidores__conteudo servidores__conteudo--chamada">
+            <AvisoVersaoNova>
             <Suspense fallback={null}>
             <TelaDaChamada
               chamada={chamada}
@@ -861,13 +895,15 @@ export default function TelaServidores({
               sons={dadosDeSons}
             />
             </Suspense>
+            </AvisoVersaoNova>
           </div>
         ) : mostrarConta ? (
           <div className="servidores__conteudo">
+            <AvisoVersaoNova>
             <Suspense fallback={null}>
             <TelaConta
               key={usuario?.id}
-              servidores={servidores}
+              aoBaixar={imagens.baixarMeusDados}
               aoExcluir={aoExcluir}
               aoTrocarSenha={aoTrocarSenha}
               sessao={sessao}
@@ -881,6 +917,7 @@ export default function TelaServidores({
               aoMudarVersao={(tipo: ImagemDoPerfil, versao: string) => setVersoesConta((atual) => ({ ...atual, [tipo]: versao }))}
             />
             </Suspense>
+            </AvisoVersaoNova>
           </div>
         ) : amigo && usuario ? (
           <div className="servidores__conteudo servidores__conteudo--conversa">
@@ -977,7 +1014,7 @@ export default function TelaServidores({
               aoReconectar={aoReconectar}
               aoVoltar={estreita ? voltarAosCanais : undefined}
               midia={imagens}
-              administra={papelNo(moderacao, usuario.id) >= 1}
+              moderacao={moderacao}
               eu={usuario.username}
               carregarMarcaveis={() => membrosDe(ativo.id)}
               aoAbrirPessoa={abrirCartao}
@@ -1041,6 +1078,12 @@ export default function TelaServidores({
             { rotulo: "Alterar ícone", icone: <ImagePlus aria-hidden="true" focusable="false" size={16} />, agir: () => setJanelaIcone(menu.servidor) },
             { rotulo: "Remover ícone", icone: <Trash2 aria-hidden="true" focusable="false" size={16} />, agir: () => void tirarIcone(menu.servidor), perigo: true },
             ] : []),
+            // O cargo de admin só é conhecido no servidor aberto.
+            ...(menu.servidor.isOwner || (menu.servidor.id === ativo?.id && papelNo(moderacao, idDaConta) >= 1)
+              ? [{ rotulo: "Pessoas banidas", icone: <Ban aria-hidden="true" focusable="false" size={16} />, agir: () => setJanelaBanidos(menu.servidor) }] : []),
+            menu.servidor.isOwner
+              ? { rotulo: "Apagar servidor", icone: <Trash2 aria-hidden="true" focusable="false" size={16} />, agir: () => setApagando(menu.servidor), perigo: true }
+              : { rotulo: "Sair do servidor", icone: <LogOut aria-hidden="true" focusable="false" size={16} />, agir: () => void sairDoServidor(menu.servidor), perigo: true },
           ]}
         />
       )}
@@ -1052,7 +1095,8 @@ export default function TelaServidores({
           fechar={fecharMenuCanal}
           itens={[
             itemSilenciar(silenciados, (id) => void alternarSilencio(id), menuCanal.canal.id, "canal"),
-            ...(ativo?.isOwner ? [{ rotulo: "Renomear canal", icone: <Pencil aria-hidden="true" focusable="false" size={16} />, agir: () => setRenomeando(menuCanal.canal) }] : []),
+            ...(ativo?.isOwner ? [{ rotulo: "Renomear canal", icone: <Pencil aria-hidden="true" focusable="false" size={16} />, agir: () => setRenomeando(menuCanal.canal) },
+              { rotulo: "Apagar canal", icone: <Trash2 aria-hidden="true" focusable="false" size={16} />, agir: () => void apagarCanal(menuCanal.canal), perigo: true }] : []),
           ]}
         />
       )}
@@ -1067,6 +1111,20 @@ export default function TelaServidores({
             setRenomeando(null);
             requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-canal="${id}"]`)?.focus());
           }}
+        />
+      )}
+      {janelaBanidos && <JanelaBanidos key={janelaBanidos.id} servidor={janelaBanidos} acoes={imagens} fechar={() => setJanelaBanidos(null)} />}
+      {apagando && (
+        <JanelaApagarServidor
+          key={apagando.id}
+          servidor={apagando}
+          aoApagar={async () => {
+            const r = await imagens.apagarServidor(apagando.id);
+            if (r && !r.ok) return FALHA_AO_ADMINISTRAR;
+            setAnuncio(`Servidor ${apagando.name} apagado.`);
+            return null;
+          }}
+          fechar={() => setApagando(null)}
         />
       )}
       {janelaIcone && (
@@ -1132,7 +1190,7 @@ function BotaoServidorFaixa({
       className={ativo ? "servidores__icone servidores__icone--ativo" : "servidores__icone"}
       aria-label={nomeAcessivel}
       aria-current={ativo ? "true" : undefined}
-      aria-haspopup={servidor.isOwner ? "menu" : undefined}
+      aria-haspopup="menu"
       title={nomeAcessivel}
       onClick={aoEscolher}
       onContextMenu={aoMenu}

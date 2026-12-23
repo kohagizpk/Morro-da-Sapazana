@@ -141,6 +141,13 @@
       "when": 1797987691444,
       "tag": "0019_juntos_historico",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "6",
+      "when": 1797991652323,
+      "tag": "0020_banidos",
+      "breakpoints": true
     }
   ]
 }

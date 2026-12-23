@@ -137,6 +137,10 @@ export function juntarAnteriores(janela: Mensagem[], pagina: PaginaMensagens): M
   return [...pagina.messages.filter((m) => !ids.has(m.id)), ...janela];
 }
 
+// O que ficou escrito e não enviado em cada conversa, só na memória. Some ao
+// sair da conta (sessao.ts).
+export const rascunhos = new Map<string, string>();
+
 export class GerenciadorConversa {
   readonly #porta: PortaConversa;
   #estado: EstadoConversa = VAZIO;

@@ -207,9 +207,10 @@ function Player({
     }
     async function tocarProxima() {
       const fase = chamada.fase;
-      // Só a janela de quem colocou avança: assim não pula duas de uma vez.
-      if (acoes === undefined || fase.fase === "fora" || !chamada.juntosEhMeu) return;
-      const r = await acoes.mudarFilaJuntos(fase.serverId, fase.channelId, { tipo: "proximo" });
+      // Só quem colocou avança. Se saiu da chamada, todas as janelas avisam e o
+      // servidor puxa a fila uma vez por vídeo.
+      if (midia.tipo !== "youtube" || acoes === undefined || fase.fase === "fora" || !chamada.juntosEhMeu) return;
+      const r = await acoes.mudarFilaJuntos(fase.serverId, fase.channelId, { tipo: "proximo", acabou: midia.id });
       // A próxima segue o modo de agora (só o som ou com vídeo).
       const atual = chamada.juntos?.midia;
       if (r?.ok && r.item) chamada.definirJuntos({ tipo: "youtube", id: r.item.id, ...(atual?.tipo === "youtube" && atual.musica ? { musica: true as const } : {}) }, true, 0);

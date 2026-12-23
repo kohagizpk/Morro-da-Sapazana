@@ -193,6 +193,7 @@ export function registrarRotasConvites(app: FastifyInstance, opcoes: OpcoesConvi
           FROM servers s JOIN friendships f ON ${parDeAmigos(idConta, destinatario)}
           WHERE s.id = ${serverId} AND s.owner_id = ${idConta} AND ${semBloqueio(idConta, destinatario)}
             AND NOT EXISTS (SELECT 1 FROM server_members WHERE server_id = s.id AND user_id = ${destinatario})
+            AND NOT EXISTS (SELECT 1 FROM server_bans WHERE server_id = s.id AND user_id = ${destinatario})
             AND NOT EXISTS (SELECT 1 FROM server_invites
               WHERE server_id = s.id AND recipient_id = ${destinatario} AND friendship_id = f.id
                 AND revoked_at IS NULL AND expires_at > ${convite.createdAt})
@@ -378,6 +379,7 @@ export function registrarRotasConvites(app: FastifyInstance, opcoes: OpcoesConvi
             SELECT server_id, ${idConta} FROM server_invites
             WHERE ${alvo} AND revoked_at IS NULL AND expires_at > ${agoraIso}
               AND (SELECT count(*) FROM server_members WHERE server_id = server_invites.server_id) < 500
+              AND NOT EXISTS (SELECT 1 FROM server_bans b WHERE b.server_id = server_invites.server_id AND b.user_id = ${idConta})
             ON CONFLICT (server_id, user_id) DO NOTHING`),
           db
             .select({ id: servers.id, name: servers.name, createdAt: servers.createdAt, ownerId: servers.ownerId, friendshipId: serverInvites.friendshipId })

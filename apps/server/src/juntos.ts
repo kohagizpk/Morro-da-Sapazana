@@ -3,7 +3,8 @@
 //   não precisa de chave; busca por nome usa SAPAZANA_YOUTUBE, que fica só aqui.
 // GET  /servers/:serverId/channels/:channelId/juntos → { queue, history }
 // POST .../juntos/queue (um vídeo) → 204. DELETE .../juntos/queue/:key → 204.
-// POST .../juntos/next → { item } (tira o primeiro da fila; null se vazia).
+// POST .../juntos/next ({ id } do vídeo que acabou) → { item } (tira o primeiro da
+//   fila; null se vazia ou se outra janela já avisou). Mexer na fila: só na chamada.
 // POST /servers/:serverId/juntos/history (vídeo + position) → 204.
 import { randomUUID } from "node:crypto";
 import { FILA_JUNTOS_MAXIMA, FORMATO_UUID, type ItemDaFila, lerLinkJuntos, type VideoJuntos, videoJuntosValido } from "@sapazana/shared";
@@ -34,7 +35,16 @@ export function segundosIso(texto: unknown): number {
   return m === null ? 0 : Number(m[1] ?? 0) * 86400 + Number(m[2] ?? 0) * 3600 + Number(m[3] ?? 0) * 60 + Number(m[4] ?? 0);
 }
 
-export function registrarRotasJuntos(app: FastifyInstance, opcoes: { db: Banco; agora: () => number } & OpcoesJuntos): void {
+// Quantas buscas novas (que gastam a cota do YouTube) cada conta faz por dia.
+export const BUSCAS_POR_DIA = 25;
+// Avisos de "acabou" do mesmo vídeo dentro deste prazo são de outras janelas da mesma chamada.
+const MESMO_FIM_MS = 5_000;
+
+export function registrarRotasJuntos(
+  app: FastifyInstance,
+  // naChamada: a conta está agora na chamada deste canal de voz.
+  opcoes: { db: Banco; agora: () => number; naChamada: (conta: string, channelId: string) => boolean } & OpcoesJuntos,
+): void {
   const { db, agora } = opcoes;
   const buscar = opcoes.buscar ?? globalThis.fetch.bind(globalThis);
   const contaDaSessao = consultarSessao(app, db);
@@ -42,6 +52,11 @@ export function registrarRotasJuntos(app: FastifyInstance, opcoes: { db: Banco; 
   const filas = new Map<string, ItemDaFila[]>();
   // A cota da chave é de todo mundo (cerca de 100 buscas por dia): repetida não gasta.
   const cache = new Map<string, { em: number; results: VideoJuntos[] }>();
+  // Buscas novas de cada conta no dia. Esvazia quando o dia muda.
+  let diaDasBuscas = "";
+  const buscas = new Map<string, number>();
+  // O último fim de vídeo que já puxou a fila, por canal.
+  const ultimoFim = new Map<string, { video: string; em: number }>();
 
   async function pedir(url: string): Promise<Bruto | null> {
     try {
@@ -76,8 +91,15 @@ export function registrarRotasJuntos(app: FastifyInstance, opcoes: { db: Banco; 
       if (voz.length === 0) return resposta.code(404).send({ erro: "Canal não encontrado." });
     }
   };
-  const rota = (acao: string, max: number) => ({
-    onRequest: [semCache, soMembro],
+  // Mexer na fila é só para quem está na chamada.
+  const soNaChamada = async (requisicao: FastifyRequest, resposta: FastifyReply) => {
+    const conta = await contaDaSessao(requisicao.headers.authorization);
+    if (conta === null) return sessaoInvalida(resposta);
+    if (!opcoes.naChamada(conta, (requisicao.params as { channelId: string }).channelId))
+      return resposta.code(403).send({ erro: "Entre na chamada para mexer na fila." });
+  };
+  const rota = (acao: string, max: number, naChamada = false) => ({
+    onRequest: naChamada ? [semCache, soMembro, soNaChamada] : [semCache, soMembro],
     config: limitePorConta(app, acao, max),
     bodyLimit: 4 * 1024,
     schema: { response: { "4xx": ESQUEMA_ERRO, "5xx": ESQUEMA_ERRO } },
@@ -100,6 +122,16 @@ export function registrarRotasJuntos(app: FastifyInstance, opcoes: { db: Banco; 
     const chaveCache = `${musica ? 1 : 0}:${q.toLowerCase()}`;
     const guardado = cache.get(chaveCache);
     if (guardado && agora() - guardado.em < CACHE_MS) return { results: guardado.results };
+    const conta = (await contaDaSessao(requisicao.headers.authorization)) ?? "";
+    const hoje = new Date(agora()).toISOString().slice(0, 10);
+    if (hoje !== diaDasBuscas) {
+      diaDasBuscas = hoje;
+      buscas.clear();
+    }
+    const feitas = buscas.get(conta) ?? 0;
+    // 503: o app já mostra o motivo que vem nesta resposta.
+    if (feitas >= BUSCAS_POR_DIA) return resposta.code(503).send({ erro: "Você já fez muitas buscas hoje. Cole o link do vídeo ou tente amanhã." });
+    buscas.set(conta, feitas + 1);
     const results = await procurar(q, musica, opcoes.youtube);
     if (results === null) return resposta.code(502).send({ erro: "O YouTube não respondeu (ou a cota de buscas de hoje acabou). Cole o link." });
     if (cache.size >= CACHE_MAXIMO) cache.delete(cache.keys().next().value as string);
@@ -114,7 +146,7 @@ export function registrarRotasJuntos(app: FastifyInstance, opcoes: { db: Banco; 
     return { queue: filas.get(channelId) ?? [], history: linhas.map(([id, title, duration, position]) => ({ id, title, duration, position })) };
   });
 
-  app.post<NoCanal>(`${BASE}/queue`, rota("fila do Juntos", 200), async (requisicao, resposta) => {
+  app.post<NoCanal>(`${BASE}/queue`, rota("fila do Juntos", 200, true), async (requisicao, resposta) => {
     const video = videoJuntosValido(requisicao.body);
     if (video === null) return resposta.code(400).send({ erro: "Vídeo inválido." });
     const fila = filas.get(requisicao.params.channelId) ?? [];
@@ -123,15 +155,24 @@ export function registrarRotasJuntos(app: FastifyInstance, opcoes: { db: Banco; 
     return resposta.code(204).send();
   });
 
-  app.delete<NoCanal>(`${BASE}/queue/:key`, rota("fila do Juntos", 200), async (requisicao, resposta) => {
+  app.delete<NoCanal>(`${BASE}/queue/:key`, rota("fila do Juntos", 200, true), async (requisicao, resposta) => {
     const { channelId, key } = requisicao.params;
     filas.set(channelId, (filas.get(channelId) ?? []).filter((item) => item.key !== key));
     return resposta.code(204).send();
   });
 
-  app.post<NoCanal>(`${BASE}/next`, rota("fila do Juntos", 200), async (requisicao) => ({
-    item: filas.get(requisicao.params.channelId)?.shift() ?? null,
-  }));
+  // Corpo { id }: o vídeo que acabou. Sem o dono na chamada, todas as janelas avisam;
+  // só a primeira puxa a fila. Sem id (versões antigas), sempre puxa.
+  app.post<NoCanal>(`${BASE}/next`, rota("fila do Juntos", 200, true), async (requisicao) => {
+    const { channelId } = requisicao.params;
+    const video = (requisicao.body as Bruto | null)?.id;
+    if (typeof video === "string") {
+      const fim = ultimoFim.get(channelId);
+      if (fim?.video === video && agora() - fim.em < MESMO_FIM_MS) return { item: null };
+      ultimoFim.set(channelId, { video: video.slice(0, 20), em: agora() });
+    }
+    return { item: filas.get(channelId)?.shift() ?? null };
+  });
 
   app.post<NoServidor>("/servers/:serverId/juntos/history", rota("histórico do Juntos", 400), async (requisicao, resposta) => {
     const video = videoJuntosValido(requisicao.body);

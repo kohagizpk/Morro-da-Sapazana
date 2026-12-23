@@ -7,8 +7,9 @@
 //   e manda uma descrição completa por pessoa. Poucos comandos no socket.
 // - Conexão com alguém falhou: quem ofereceu refaz do zero; o outro aceita a
 //   nova oferta no lugar da antiga.
-// - Caiu o tempo real: o servidor já tirou esta janela da chamada. Fecha tudo;
-//   a pessoa entra de novo.
+// - Caiu o tempo real: o servidor já tirou esta janela da chamada. Quando ele
+//   volta, a janela entra de novo sozinha no mesmo canal. Se o computador
+//   dormiu no meio, não volta sozinha.
 // - TURN opcional por chamada quando a conexão direta não funciona.
 //   O par fica "falhou" e a tela avisa.
 import { type DescricaoSessao, type EstadoChamada, type MidiaJuntos, POSICAO_JUNTOS_MAXIMA, SDP_MAXIMO_CARACTERES, type SomDoServidor } from "@sapazana/shared";
@@ -20,7 +21,10 @@ import { type AvisoDeSom, Soundboard, type PortaSoundboard } from "./soundboard.
 export const SERVIDORES_ICE: RTCIceServer[] = [{ urls: "stun:stun.cloudflare.com:3478" }];
 export const ESPERA_CANDIDATOS_MS = 3000;
 // Uma nova tentativa com quem falhou; depois fica "falhou".
-export const TENTATIVAS_POR_PESSOA = 2;
+export // Sem dar sinal por este tempo, o computador dormiu (o vigia roda a cada 15 s).
+const SONO_MS = 2 * 60_000;
+const VIGIA_SONO_MS = 15_000;
+const TENTATIVAS_POR_PESSOA = 2;
 // Quanto tempo o aviso "fulano tocou tal som" fica na tela.
 export const DURACAO_AVISO_SOM_MS = 4000;
 
@@ -246,6 +250,7 @@ export class Chamada {
   #infos = new Map<string, { desde: number; status: string }>();
   // Muda a cada entrada e saída: respostas de uma chamada antiga são ignoradas.
   #geracao = 0;
+  #acordadaEm = Date.now();
 
   // Muda a cada novidade: o React compara este número para redesenhar.
   #versao = 0;
@@ -476,6 +481,7 @@ export class Chamada {
     this.#microfone = microfone;
     this.#abrirOuFecharMicrofone();
     this.#vigiarMicrofone(microfone);
+    this.#vigiarSono();
     if (turn) {
       const servidor = await turn;
       if (geracao !== this.#geracao) return;
@@ -485,6 +491,19 @@ export class Chamada {
     this.#porta.enviar({ type: "call.chat.enable" });
     if (this.#soundboard) this.#porta.enviar({ type: "call.sound.enable" });
     if (!this.#porta.enviar({ type: "call.join", serverId, channelId })) this.#sairCom("sem-conexao");
+  }
+
+  // O computador dormiu durante a chamada: ao acordar, sai em vez de voltar
+  // sozinho com o microfone aberto.
+  #vigiarSono(): void {
+    const geracao = this.#geracao;
+    this.#acordadaEm = Date.now();
+    this.#porta.agendar(() => {
+      if (geracao !== this.#geracao) return;
+      if (Date.now() - this.#acordadaEm <= SONO_MS) return this.#vigiarSono();
+      this.#porta.enviar({ type: "call.leave" });
+      this.#sairCom("caiu");
+    }, VIGIA_SONO_MS);
   }
 
   sair(): void {
@@ -841,10 +860,15 @@ export class Chamada {
     const fase = this.#fase;
     switch (evento.type) {
       case "reconectou":
-        if (fase.fase !== "fora") this.#sairCom("caiu");
         this.#chamadas.clear();
         this.#infos.clear();
         this.#avisar();
+        // O servidor já tirou esta janela da chamada: entra de novo no mesmo canal,
+        // com o mudo e o surdo de antes. Câmera e Live precisam ser ligadas outra vez.
+        // shortcut: se a pessoa entrou por outro aparelho durante a queda, este aparelho a traz de volta; o servidor teria de avisar.
+        if (fase.fase === "fora") return;
+        if (Date.now() - this.#acordadaEm > SONO_MS) this.#sairCom("caiu");
+        else void this.entrar(fase.serverId, fase.channelId);
         return;
       case "call.info":
         for (const c of evento.calls) this.#infos.set(c.channelId, { desde: Date.now() - c.elapsed, status: c.status });
@@ -995,8 +1019,11 @@ export class Chamada {
     conexao.addEventListener("connectionstatechange", () => {
       if (this.#pares.get(id) !== par) return;
       const estado = conexao.connectionState;
-      if (estado === "connected") this.#estadoDe(par, "conectado");
-      else if (estado === "failed") {
+      if (estado === "connected") {
+        // Deu certo: uma queda futura tem direito a novas tentativas.
+        par.tentativas = 0;
+        this.#estadoDe(par, "conectado");
+      } else if (estado === "failed") {
         if (par.ofereci && par.tentativas + 1 < TENTATIVAS_POR_PESSOA) void this.#oferecer(id, par.tentativas + 1);
         else this.#estadoDe(par, "falhou");
       }

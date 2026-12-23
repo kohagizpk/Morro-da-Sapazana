@@ -111,13 +111,14 @@ interface Ambiente {
 }
 
 // Monta uma instância isolada, roda o teste e fecha tudo, mesmo com falha.
-async function comServidor(tempoReal: Partial<OpcoesTempoReal>, teste: (a: Ambiente) => Promise<void>): Promise<void> {
+async function comServidor(tempoReal: Partial<OpcoesTempoReal>, teste: (a: Ambiente) => Promise<void>, agora?: () => number): Promise<void> {
   const pasta = await criarPastaTemporaria();
   const app = await construirApp({
     caminhoBanco: pasta.caminhoBanco,
     limiteCadastro: { maximo: 100, janelaMs: 60_000 },
     limiteEnvioMensagens: { maximo: 500, janelaMs: 60_000 },
     tempoReal,
+    agora,
   });
   const clientes: Cliente[] = [];
   try {
@@ -791,8 +792,69 @@ describe("2.1 · chamadas de voz", () => {
       assert.deepEqual(await B.proximo(), { type: "chat.mention", serverId: S, channelId: geral, from: ana.id });
       assert.equal((await enviar(ana, geral, "sem marcar, só email@bia")).status, 201);
       await B.nada();
+      // De quem não é dono nem admin, @everyone e @here não avisam ninguém.
+      assert.equal((await enviar(bia, geral, "oi @everyone @here")).status, 201);
       await A.nada();
       await C.nada();
+    });
+  });
+
+  it("Juntos: só quem está na chamada mexe na fila, e o fim do mesmo vídeo puxa uma vez só", async () => {
+    let agora = Date.now();
+    await comServidor({}, async (a) => {
+      const { ana, bia, S, vozGeral } = await comunidade(a);
+      const base = `/servers/${S}/channels/${vozGeral}/juntos`;
+      const video = (n: number) => ({ id: `dQw4w9WgXc${n}`, title: `Vídeo ${n}`, duration: 10 });
+      const A = a.cliente();
+      await A.autenticar(ana.token);
+      A.enviar({ type: "call.join", serverId: S, channelId: vozGeral });
+      await ate(A, "call.joined");
+      for (const [metodo, url] of [["POST", "queue"], ["DELETE", "queue/x"], ["POST", "next"]] as const)
+        assert.equal((await a.pedir(metodo, `${base}/${url}`, bia.token, metodo === "POST" ? video(1) : undefined)).status, 403, url);
+      for (const n of [1, 2, 3]) assert.equal((await a.pedir("POST", `${base}/queue`, ana.token, video(n))).status, 204);
+      const proximo = async (corpo: object) => ((await a.pedir("POST", `${base}/next`, ana.token, corpo)).corpo.item as { id: string } | null)?.id;
+      assert.equal(await proximo({ id: video(0).id }), video(1).id);
+      assert.equal(await proximo({ id: video(0).id }), undefined, "a outra janela avisou o mesmo fim");
+      assert.equal(await proximo({ id: video(1).id }), video(2).id);
+      agora += 10_000;
+      assert.equal(await proximo({ id: video(1).id }), video(3).id, "o mesmo vídeo tocado de novo");
+      assert.equal(await proximo({}), undefined, "fila vazia");
+    }, () => agora);
+  });
+
+  it("sair, apagar canal e apagar servidor fecham a chamada e avisam quem estava", async () => {
+    await comServidor({}, async (a) => {
+      const { ana, bia, S, geral, vozGeral, vozOutro } = await comunidade(a);
+      const [A, B] = [a.cliente(), a.cliente()];
+      await A.autenticar(ana.token);
+      await B.autenticar(bia.token);
+      await A.inscrever(S, geral);
+      A.enviar({ type: "call.join", serverId: S, channelId: vozGeral });
+      await ate(A, "call.joined");
+      B.enviar({ type: "call.join", serverId: S, channelId: vozOutro });
+      await ate(B, "call.joined");
+
+      // Só a dona apaga; quem está em outro canal continua.
+      assert.equal((await a.pedir("DELETE", `/servers/${S}/channels/${vozGeral}`, bia.token)).status, 404);
+      assert.equal((await a.pedir("DELETE", `/servers/${S}/channels/${vozGeral}`, ana.token)).status, 204);
+      assert.equal((await ate(A, "call.left")).reason, "removed");
+      assert.equal((await a.pedir("DELETE", `/servers/${S}/channels/${geral}`, ana.token)).status, 204);
+      assert.equal((await ate(A, "subscription.ended")).channelId, geral);
+      await espera(100);
+      assert.ok(!B.eventos.some((e) => e.type === "call.left"));
+
+      // A dona não sai; a Bia sai sozinha.
+      assert.equal((await a.pedir("DELETE", `/servers/${S}/members/${ana.id}`, ana.token)).status, 403);
+      B.eventos.length = 0;
+      assert.equal((await a.pedir("DELETE", `/servers/${S}/members/${bia.id}`, bia.token)).status, 204);
+      assert.equal((await ate(B, "call.left")).reason, "removed");
+      assert.deepEqual((await a.pedir("GET", "/servers", bia.token)).corpo, { servers: [] });
+
+      assert.equal((await a.pedir("DELETE", `/servers/${S}`, bia.token)).status, 404);
+      A.eventos.length = 0;
+      assert.equal((await a.pedir("DELETE", `/servers/${S}`, ana.token)).status, 204);
+      await ate(A, "servers.changed");
+      assert.deepEqual((await a.pedir("GET", "/servers", ana.token)).corpo, { servers: [] });
     });
   });
 

@@ -32,7 +32,8 @@ import {
   tamanhoDaMensagem,
   type ProblemaTextoMensagem,
 } from "@sapazana/shared";
-import { DIRETA, urlDaImagem, type AcaoMensagem, type Canal, type Mensagem } from "../api";
+import { DIRETA, urlDaImagem, type AcaoMensagem, type Canal, type Mensagem, type Moderacao } from "../api";
+import { papelNo } from "../moderacao";
 import PainelEmoji from "./PainelEmoji";
 import PainelGif, { type AcoesMidia } from "./PainelGif";
 import { BotaoSilenciar } from "./Silenciar";
@@ -40,6 +41,7 @@ import Foto from "./Foto";
 import VisualizadorImagem from "./VisualizadorImagem";
 import {
   mensagensAgrupadas,
+  rascunhos,
   type Conversa as EstadoAberto,
   type EstadoConversa,
   type GerenciadorConversa,
@@ -113,15 +115,15 @@ export default function Conversa({
   privada = false,
   aoAbrirPessoa,
   midia,
-  administra = false,
+  moderacao = null,
   eu,
   carregarMarcaveis,
 }: {
   // Meu @, para destacar quando me marcam, e quem posso marcar.
   eu?: string;
   carregarMarcaveis?: CarregarMarcaveis;
-  // Dono ou admin do servidor: fixa e apaga mensagens de todos.
-  administra?: boolean;
+  // Cargos do servidor: dono e admin fixam, apagam mensagens de todos e usam @everyone e @here.
+  moderacao?: Moderacao | null;
   // GIFs e anexos (sem isto, os botões não aparecem).
   midia?: AcoesMidia;
   privada?: boolean;
@@ -137,7 +139,12 @@ export default function Conversa({
   barra: (atualizar: () => void, lendo: boolean) => ReactNode;
 }) {
   const deste: EstadoAberto | null = estado.fase !== "vazio" && estado.channelId === canal.id && (estado.serverId === DIRETA) === privada ? estado : null;
-  const [rascunho, setRascunho] = useState("");
+  const administra = papelNo(moderacao, idConta) >= 1;
+  const [rascunho, setRascunho] = useState(() => rascunhos.get(canal.id) ?? "");
+  useEffect(() => {
+    if (rascunho === "") rascunhos.delete(canal.id);
+    else rascunhos.set(canal.id, rascunho);
+  }, [canal.id, rascunho]);
   const [erro, setErro] = useState<string | null>(null);
   const [arrastando, setArrastando] = useState(false);
   const [anuncio, setAnuncio] = useState("");
@@ -169,7 +176,7 @@ export default function Conversa({
   const ultima = useRef<string | null>(null);
   const [novas, setNovas] = useState(false);
   const espera = useEspera(bloqueio);
-  const sugestoes = useSugestoes(campo, rascunho, setRascunho, carregarMarcaveis, !privada);
+  const sugestoes = useSugestoes(campo, rascunho, setRascunho, carregarMarcaveis, !privada && administra);
   const contador = tamanhoDaMensagem(rascunho);
   const lendo = deste?.lendo ?? null;
 
@@ -307,6 +314,8 @@ export default function Conversa({
     // Só apaga o que foi enviado: o que for digitado depois do início fica.
     if (texto !== null && (resultado.tipo === "enviada" || resultado.tipo === "incerto")) {
       setRascunho((atual) => (atual === texto ? "" : atual));
+      // Quem trocou de canal durante o envio não reencontra o que já foi.
+      if (rascunhos.get(canal.id) === texto) rascunhos.delete(canal.id);
     }
     // A resposta vai junto do envio; escolher outra enquanto envia a mantém.
     if (texto !== null && (resultado.tipo === "enviada" || resultado.tipo === "incerto")) {
@@ -493,6 +502,7 @@ export default function Conversa({
             opcoes={{
               podeFixar: privada || administra,
               podeApagarTodas: administra && !privada,
+              marcaTodos: (id) => papelNo(moderacao, id) >= 1,
               agir: (m, acao) => void agir(m, acao),
               responder,
               escolherReacao: setPainelEmoji,
@@ -763,6 +773,7 @@ function Fixadas({ acoes, revisao, podeFixar, aoIr, aoDesafixar, fechar }: {
 interface OpcoesDaMensagem {
   podeFixar: boolean;
   podeApagarTodas: boolean;
+  marcaTodos: (idAutor: string) => boolean;
   agir: (mensagem: Mensagem, acao: AcaoMensagem) => void;
   responder: (mensagem: Mensagem) => void;
   escolherReacao: (mensagem: Mensagem) => void;
@@ -937,7 +948,7 @@ function ItemMensagem({
     />
   );
   const marcadas = lerMarcacoes(mensagem.text);
-  const meMarca = opcoes.eu !== undefined && !propria && (reply?.author?.username === opcoes.eu || marcadas.has(opcoes.eu) || marcadas.has("everyone") || marcadas.has("here"));
+  const meMarca = opcoes.eu !== undefined && !propria && (reply?.author?.username === opcoes.eu || marcadas.has(opcoes.eu) || ((marcadas.has("everyone") || marcadas.has("here")) && opcoes.marcaTodos(mensagem.author.id)));
   return (
     // tabIndex: no celular, tocar na mensagem mostra as ações.
     <li className={`mensagem${agrupada ? " mensagem--agrupada" : ""}${meMarca ? " mensagem--marcado" : ""}`} data-mensagem={mensagem.id} tabIndex={-1}>

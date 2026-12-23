@@ -5,17 +5,20 @@
 //   está abaixo: o admin não mexe em outro admin nem no dono; o dono mexe em todos
 //   (menos nele mesmo).
 // - Admin e dono declaram novos admins. Só o dono tira o cargo de admin.
+// - Banir é expulsar e impedir a volta por qualquer convite. Admin e dono banem,
+//   veem a lista e desbanem.
+// - Qualquer membro sai sozinho (DELETE do próprio id). O dono não sai: apaga o servidor.
 // - Para quem não é membro, o servidor "não existe" (404), sem revelar nada.
 // - Silêncio e ensurdecimento são do servidor: a chamada é direta entre as pessoas,
 //   então quem cumpre são os apps (o do silenciado fecha o microfone e os outros
 //   deixam de tocar a voz dele).
 import { FORMATO_UUID } from "@sapazana/shared";
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import { consultarSessao, limitePorConta, sessaoInvalida } from "./auth/conta.ts";
 import { ESQUEMA_ERRO, invalido, LIMITE_CORPO_BYTES, semCache } from "./auth/credenciais.ts";
 import type { Banco } from "./db/banco.ts";
-import { serverInvites, serverMembers, servers } from "./db/schema.ts";
+import { serverBans, serverInvites, serverMembers, servers, users } from "./db/schema.ts";
 
 // 0 membro, 1 admin, 2 dono. null: não participa do servidor.
 export type Papel = 0 | 1 | 2;
@@ -33,6 +36,8 @@ const ERRO_NAO_ENCONTRADO = { erro: "Servidor não encontrado." };
 const ERRO_ID = { erro: "Identificador inválido." };
 const ERRO_PESSOA = { erro: "Essa pessoa não está neste servidor." };
 const ERRO_SEM_PERMISSAO = { erro: "Você não tem permissão para isso." };
+
+const PARAMS_SERVIDOR = { type: "object", required: ["serverId"], properties: { serverId: { type: "string" } } } as const;
 
 const PARAMS_MEMBRO = {
   type: "object",
@@ -79,7 +84,7 @@ export function registrarRotasModeracao(
     {
       onRequest: semCache,
       schema: {
-        params: { type: "object", required: ["serverId"], properties: { serverId: { type: "string" } } },
+        params: PARAMS_SERVIDOR,
         response: {
           200: {
             type: "object",
@@ -139,11 +144,13 @@ export function registrarRotasModeracao(
         ((muted !== undefined || deafened !== undefined) && eu <= alvo);
       if (semPermissao) return resposta.code(403).send(ERRO_SEM_PERMISSAO);
       // shortcut: confere e grava em dois passos; um cargo que mude entre eles vale até a próxima ação.
-      // Quem vira admin deixa de estar silenciado ou ensurdecido.
+      // Quem vira admin deixa de estar silenciado ou ensurdecido. Quem já era não
+      // ganha nada: senão um admin tiraria de outro o silêncio posto pelo dono.
+      const virouAdmin = admin === true && alvo === 0 ? 1 : 0;
       await db.run(sql`UPDATE server_members SET
         admin = COALESCE(${admin === undefined ? null : Number(admin)}, admin),
-        muted = CASE WHEN ${admin === true ? 1 : 0} = 1 THEN 0 ELSE COALESCE(${muted === undefined ? null : Number(muted)}, muted) END,
-        deafened = CASE WHEN ${admin === true ? 1 : 0} = 1 THEN 0 ELSE COALESCE(${deafened === undefined ? null : Number(deafened)}, deafened) END
+        muted = CASE WHEN ${virouAdmin} = 1 THEN 0 ELSE COALESCE(${muted === undefined ? null : Number(muted)}, muted) END,
+        deafened = CASE WHEN ${virouAdmin} = 1 THEN 0 ELSE COALESCE(${deafened === undefined ? null : Number(deafened)}, deafened) END
         WHERE server_id = ${serverId} AND user_id = ${userId}`);
       opcoes.aoMudar(serverId);
       return resposta.code(204).send();
@@ -152,6 +159,8 @@ export function registrarRotasModeracao(
 
   // Expulsar: sai do servidor na hora. Os convites ativos são revogados junto:
   // sem isso, a pessoa voltava com o mesmo código. Um convite novo ainda vale.
+  // Com o próprio id, a pessoa sai sozinha, e os convites continuam.
+  // shortcut: quem sai e volta por convite perde o silêncio; banir resolve, guardar o silêncio à parte se virar abuso.
   app.delete<{ Params: { serverId: string; userId: string } }>(
     "/servers/:serverId/members/:userId",
     {
@@ -164,6 +173,18 @@ export function registrarRotasModeracao(
       if (conta === null) return sessaoInvalida(resposta);
       const { serverId, userId } = requisicao.params;
       if (!FORMATO_UUID.test(serverId) || !FORMATO_UUID.test(userId)) return resposta.code(400).send(ERRO_ID);
+      if (userId === conta) {
+        // Permissão e saída num comando só: quem virou dono no meio não sai.
+        const saiu = await db.get(sql`DELETE FROM server_members WHERE server_id = ${serverId} AND user_id = ${conta}
+          AND NOT EXISTS (SELECT 1 FROM servers WHERE id = ${serverId} AND owner_id = ${conta}) RETURNING user_id`);
+        if (saiu === undefined) {
+          if ((await papelDe(db, serverId, conta)) === null) return resposta.code(404).send(ERRO_NAO_ENCONTRADO);
+          return resposta.code(403).send({ erro: "Quem é dono não sai do servidor. Você pode apagá-lo." });
+        }
+        opcoes.aoExpulsar(serverId, conta);
+        opcoes.aoMudar(serverId);
+        return resposta.code(204).send();
+      }
       const papeis = await conferir(serverId, userId, conta, resposta);
       if (!papeis) return;
       if (papeis.alvo >= papeis.eu) return resposta.code(403).send(ERRO_SEM_PERMISSAO);
@@ -178,4 +199,86 @@ export function registrarRotasModeracao(
       return resposta.code(204).send();
     },
   );
+
+  // Banidos do servidor, do mais antigo ao mais novo. Só admin e dono leem.
+  app.get<{ Params: { serverId: string } }>(
+    "/servers/:serverId/bans",
+    {
+      onRequest: semCache,
+      schema: {
+        params: PARAMS_SERVIDOR,
+        response: {
+          200: {
+            type: "object",
+            additionalProperties: false,
+            required: ["bans"],
+            properties: {
+              bans: {
+                type: "array",
+                items: {
+                  type: "object",
+                  additionalProperties: false,
+                  required: ["id", "username", "displayName"],
+                  properties: { id: { type: "string" }, username: { type: "string" }, displayName: { type: "string" } },
+                },
+              },
+            },
+          },
+          "4xx": ESQUEMA_ERRO,
+        },
+      },
+    },
+    async (requisicao, resposta) => {
+      const conta = await contaDaSessao(requisicao.headers.authorization);
+      if (conta === null) return sessaoInvalida(resposta);
+      const { serverId } = requisicao.params;
+      if (!FORMATO_UUID.test(serverId)) return resposta.code(400).send(ERRO_ID);
+      const eu = await papelDe(db, serverId, conta);
+      if (eu === null) return resposta.code(404).send(ERRO_NAO_ENCONTRADO);
+      if (eu === 0) return resposta.code(403).send(ERRO_SEM_PERMISSAO);
+      const bans = await db
+        .select({ id: users.id, username: users.username, displayName: users.displayName })
+        .from(serverBans)
+        .innerJoin(users, eq(users.id, serverBans.userId))
+        .where(eq(serverBans.serverId, serverId))
+        .orderBy(asc(serverBans.createdAt), asc(users.id));
+      return resposta.code(200).send({ bans });
+    },
+  );
+
+  const rotaDeBan = {
+    config: limitePorConta(app, "administração do servidor", 120),
+    onRequest: semCache,
+    schema: { params: PARAMS_MEMBRO, response: { "4xx": ESQUEMA_ERRO } },
+  };
+
+  // Banir quem está no servidor: sai agora e não volta. Os convites dos outros continuam.
+  app.put<{ Params: { serverId: string; userId: string } }>("/servers/:serverId/bans/:userId", rotaDeBan, async (requisicao, resposta) => {
+    const conta = await contaDaSessao(requisicao.headers.authorization);
+    if (conta === null) return sessaoInvalida(resposta);
+    const { serverId, userId } = requisicao.params;
+    if (!FORMATO_UUID.test(serverId) || !FORMATO_UUID.test(userId)) return resposta.code(400).send(ERRO_ID);
+    const papeis = await conferir(serverId, userId, conta, resposta);
+    if (!papeis) return;
+    if (papeis.alvo >= papeis.eu) return resposta.code(403).send(ERRO_SEM_PERMISSAO);
+    await db.batch([
+      db.insert(serverBans).values({ serverId, userId, createdAt: new Date(opcoes.agora()).toISOString() }).onConflictDoNothing(),
+      db.delete(serverMembers).where(and(eq(serverMembers.serverId, serverId), eq(serverMembers.userId, userId))),
+    ]);
+    opcoes.aoExpulsar(serverId, userId);
+    opcoes.aoMudar(serverId);
+    return resposta.code(204).send();
+  });
+
+  app.delete<{ Params: { serverId: string; userId: string } }>("/servers/:serverId/bans/:userId", rotaDeBan, async (requisicao, resposta) => {
+    const conta = await contaDaSessao(requisicao.headers.authorization);
+    if (conta === null) return sessaoInvalida(resposta);
+    const { serverId, userId } = requisicao.params;
+    if (!FORMATO_UUID.test(serverId) || !FORMATO_UUID.test(userId)) return resposta.code(400).send(ERRO_ID);
+    const eu = await papelDe(db, serverId, conta);
+    if (eu === null) return resposta.code(404).send(ERRO_NAO_ENCONTRADO);
+    if (eu === 0) return resposta.code(403).send(ERRO_SEM_PERMISSAO);
+    await db.delete(serverBans).where(and(eq(serverBans.serverId, serverId), eq(serverBans.userId, userId)));
+    return resposta.code(204).send();
+  });
 }

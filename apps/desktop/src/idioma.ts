@@ -44,6 +44,12 @@ const TEXTOS = {
     baixar: "Baixar",
     tentarDeNovo: "Tentar de novo",
     depois: "Depois",
+    avisos: "Avisar no computador quando chegar mensagem",
+    avisosNota: "Aparece quando o app está em segundo plano, sem mostrar o texto da mensagem.",
+    avisosBloqueados: "Os avisos estão bloqueados. Libere as notificações deste site no navegador ou, no app instalado, atualize para a versão mais nova.",
+    avisoMensagem: "Mensagem nova em {servidor}",
+    avisoMarcado: "Marcaram você em {servidor}",
+    avisoPrivada: "Mensagem privada nova",
   },
   en: {
     configuracoes: "Settings",
@@ -82,6 +88,12 @@ const TEXTOS = {
     baixar: "Download",
     tentarDeNovo: "Try again",
     depois: "Later",
+    avisos: "Notify me on this computer when a message arrives",
+    avisosNota: "Shown while the app is in the background, without the message text.",
+    avisosBloqueados: "Notifications are blocked. Allow them for this site in your browser or, in the installed app, update to the latest version.",
+    avisoMensagem: "New message in {servidor}",
+    avisoMarcado: "You were mentioned in {servidor}",
+    avisoPrivada: "New private message",
   },
 } as const;
 

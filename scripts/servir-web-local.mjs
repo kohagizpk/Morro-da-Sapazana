@@ -13,8 +13,16 @@ const config = JSON.parse(readFileSync(path.resolve(import.meta.dirname, "../app
 const regex = (fonte) => new RegExp(`^${fonte}$`);
 const tipos = { ".svg": "image/svg+xml", ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".png": "image/png", ".webp": "image/webp", ".woff2": "font/woff2", ".woff": "font/woff", ".txt": "text/plain; charset=utf-8" };
 
-createServer(async (req, res) => {
+const portaPedida = Number(process.argv[2] ?? process.env.PORT ?? 1420);
+let portaAtual = portaPedida;
+const servidor = createServer(async (req, res) => {
   const caminho = decodeURIComponent(new URL(req.url, "http://x").pathname);
+  // Em outra porta (Vite já em 1420), /app leva ao app em desenvolvimento,
+  // que já tem permissão CORS na API local (127.0.0.1:3000).
+  if (portaAtual !== 1420 && (caminho === "/app" || caminho === "/app/")) {
+    res.writeHead(307, { location: "http://127.0.0.1:1420/" }).end();
+    return;
+  }
   const redir = config.redirects.find((r) => r.source === caminho);
   if (redir) {
     res.writeHead(307, { location: redir.destination }).end();
@@ -32,4 +40,18 @@ createServer(async (req, res) => {
   } catch {
     res.writeHead(404).end("404");
   }
-}).listen(1420, "127.0.0.1", () => console.log("Versão web em http://127.0.0.1:1420/ (Ctrl+C para parar)"));
+});
+
+// Se 1420 estiver ocupada (ex.: Vite do app rodando), cai para outra porta livre.
+servidor.on("error", (err) => {
+  if (err.code === "EADDRINUSE" && !process.argv[2] && !process.env.PORT && portaPedida === 1420) {
+    servidor.listen(0, "127.0.0.1");
+    return;
+  }
+  throw err;
+});
+
+servidor.listen(portaPedida, "127.0.0.1", () => {
+  portaAtual = servidor.address().port;
+  console.log(`Versão web em http://127.0.0.1:${portaAtual}/ (Ctrl+C para parar)`);
+});

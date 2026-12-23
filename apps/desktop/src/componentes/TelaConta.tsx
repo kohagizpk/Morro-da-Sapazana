@@ -14,7 +14,7 @@ import {
 } from "../mensagens";
 import Privacidade from "./Privacidade";
 import TrocarSenha from "./TrocarSenha";
-import type { EstadoServidores, EstadoPerfil, EstadoSessao, GerenciadorSessao, ResultadoSalvar } from "../sessao";
+import type { EstadoPerfil, EstadoSessao, GerenciadorSessao, ResultadoSalvar } from "../sessao";
 import { atualizarRascunho } from "../validacao";
 import EdicaoPerfil, { type Edicao } from "./EdicaoPerfil";
 import EditorImagem from "./EditorImagem";
@@ -26,7 +26,7 @@ export type VersoesDaConta = Partial<Record<ImagemDoPerfil, string>>;
 const NOME_DA_IMAGEM: Record<ImagemDoPerfil, string> = { avatar: "Foto de perfil", banner: "Banner" };
 
 interface Props {
-  servidores: EstadoServidores;
+  aoBaixar: GerenciadorSessao["baixarMeusDados"];
   aoExcluir: (senha: string) => Promise<string>;
   aoTrocarSenha: (atual: string, nova: string) => Promise<string>;
   // Qualquer estado com sessão (nunca "fora": aí o App mostra o login).
@@ -48,7 +48,7 @@ interface Props {
 // o servidor confirmou: @ e data em GET /auth/me, nome de exibição e bio em
 // GET /auth/me/profile (1.1d.2). O id interno e o token nunca aparecem.
 export default function TelaConta({
-  servidores, aoExcluir, aoTrocarSenha,
+  aoBaixar, aoExcluir, aoTrocarSenha,
   sessao,
   perfil,
   aoTentarNovamente,
@@ -202,7 +202,7 @@ export default function TelaConta({
                     </p>
                   </section>
                   <TrocarSenha usuario={usuario.username} aoTrocar={aoTrocarSenha} />
-                  <Privacidade conta={{ usuario, perfil, servidores, aoExcluir }} />
+                  <Privacidade conta={{ aoExcluir, aoBaixar }} />
                 </>
               )}
               <p role="status" className="conta__anuncio">

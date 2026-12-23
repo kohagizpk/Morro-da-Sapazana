@@ -93,7 +93,8 @@ function ehNomeRepetido(erro: unknown): boolean {
 }
 
 // aoMudar: depois de gravar um canal, avisa os membros do servidor (1.4.8c).
-export function registrarRotasCanais(app: FastifyInstance, opcoes: { db: Banco; aoMudar: (serverId: string) => void; presenca: (id: string) => Presenca | undefined }): void {
+// aoApagar: fecha a chamada e a conversa abertas no canal apagado.
+export function registrarRotasCanais(app: FastifyInstance, opcoes: { db: Banco; aoMudar: (serverId: string) => void; aoApagar: (serverId: string, channelId: string) => void; presenca: (id: string) => Presenca | undefined }): void {
   const { db } = opcoes;
 
   const contaDaSessao = consultarSessao(app, db);
@@ -344,6 +345,29 @@ export function registrarRotasCanais(app: FastifyInstance, opcoes: { db: Banco; 
       const [id, server, name, kind, createdAt] = gravado as [string, string, string, TipoCanal, string];
       opcoes.aoMudar(serverId);
       return resposta.code(200).send({ channel: { id, serverId: server, name, kind, createdAt } satisfies Canal });
+    },
+  );
+
+  // Apagar um canal: só o dono, com as mensagens dele (cascata). Os anexos sem uso
+  // saem na limpeza diária.
+  app.delete<{ Params: { serverId: string; channelId: string } }>(
+    "/servers/:serverId/channels/:channelId",
+    {
+      config: limitePorConta(app, "apagar canais", 60),
+      onRequest: semCache,
+      schema: { params: PARAMS_CANAL, response: { "4xx": ESQUEMA_ERRO } },
+    },
+    async (requisicao, resposta) => {
+      const idConta = await contaDaSessao(requisicao.headers.authorization);
+      if (idConta === null) return sessaoInvalida(resposta);
+      const { serverId, channelId } = requisicao.params;
+      if (!FORMATO_UUID.test(serverId) || !FORMATO_UUID.test(channelId)) return resposta.code(400).send(ERRO_ID);
+      const apagado = await db.get(sql`DELETE FROM server_channels WHERE id = ${channelId} AND server_id = ${serverId}
+        AND EXISTS (SELECT 1 FROM servers WHERE id = ${serverId} AND owner_id = ${idConta}) RETURNING id`);
+      if (apagado === undefined) return resposta.code(404).send(ERRO_NAO_ENCONTRADO);
+      opcoes.aoApagar(serverId, channelId);
+      opcoes.aoMudar(serverId);
+      return resposta.code(204).send();
     },
   );
 }

@@ -434,6 +434,14 @@ img.mensagem__foto {
   opacity: 1;
 }
 
+.chamada__previa {
+  width: 96px;
+  height: 54px;
+  flex: none;
+  object-fit: contain;
+  border-radius: 4px;
+}
+
 .chamada__menu-item:disabled {
   cursor: default;
   opacity: 0.5;

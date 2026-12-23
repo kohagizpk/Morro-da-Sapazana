@@ -134,6 +134,13 @@ export default function Configuracoes({ tema, aoMudarTema, chamada, aoFechar }: 
     setPreferencias(guardarPreferencias({ volumeSons: v }));
   }
 
+  const [avisosBloqueados, setAvisosBloqueados] = useState(false);
+  async function mudarAvisos(ligar: boolean) {
+    const permitido = !ligar || (typeof Notification !== "undefined" && (await Notification.requestPermission()) === "granted");
+    setAvisosBloqueados(!permitido);
+    if (permitido) setPreferencias(guardarPreferencias({ avisos: ligar }));
+  }
+
   function testarSaida() {
     const url = bipe();
     const som = new Audio(url);
@@ -210,6 +217,13 @@ export default function Configuracoes({ tema, aoMudarTema, chamada, aoFechar }: 
           </span>
           <input type="range" min={0} max={100} step={5} value={Math.round(preferencias.volumeSons * 100)} onChange={(e) => escolherVolumeDosSons(Number(e.target.value) / 100)} />
         </label>
+
+        <label className="config__marcar">
+          <input type="checkbox" checked={preferencias.avisos} aria-describedby="cfg-avisos-nota" onChange={(e) => void mudarAvisos(e.target.checked)} />
+          <span>{t("avisos")}</span>
+        </label>
+        <p id="cfg-avisos-nota" className="chamada__nota">{t("avisosNota")}</p>
+        {avisosBloqueados && <p role="alert" className="chamada__nota chamada__nota--erro">{t("avisosBloqueados")}</p>}
 
         <div className="config__campo">
           <span id="cfg-idioma">{t("idioma")}</span>

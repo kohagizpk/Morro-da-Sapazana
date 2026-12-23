@@ -13,7 +13,7 @@ import { registrarRotasModeracao } from "./moderacao.ts";
 import { registrarRotaConta } from "./auth/conta.ts";
 import { erroDeLimite, type LimiteTentativas } from "./auth/credenciais.ts";
 import { registrarExclusao } from "./auth/exclusao.ts";
-import { registrarRotaLogin } from "./auth/login.ts";
+import { Conhecidos, registrarRotaLogin } from "./auth/login.ts";
 import { registrarTrocaDeSenha } from "./auth/trocaDeSenha.ts";
 import { registrarRotasSessao } from "./auth/renovacao.ts";
 import { registrarRotasPerfil } from "./auth/perfil.ts";
@@ -29,6 +29,7 @@ import { ORIGENS_DO_APP, registrarCors, validarOrigensExtras } from "./cors.ts";
 import { type OpcoesTempoReal, registrarTempoReal, TEMPO_REAL_PADRAO } from "./tempoReal.ts";
 import { abrirBanco } from "./db/banco.ts";
 import { registrarRotasServidores } from "./servidores.ts";
+import { registrarMeusDados } from "./meusDados.ts";
 import { registrarRotasSilenciados } from "./silenciados.ts";
 import { registrarRotasSons } from "./sons.ts";
 
@@ -247,14 +248,17 @@ export async function construirApp(opcoes: OpcoesApp): Promise<FastifyInstance> 
       db: conexao.db,
       limite: opcoes.limiteCadastro ?? LIMITE_CADASTRO_PADRAO,
     });
+    const conhecidos = new Conhecidos();
     registrarRotaLogin(app, {
       db: conexao.db,
+      conhecidos,
       limite: opcoes.limiteLogin ?? LIMITE_LOGIN_PADRAO,
       hashFicticio,
       agora: opcoes.agora ?? Date.now,
     });
     registrarRotasSessao(app, {
       db: conexao.db,
+      conhecidos,
       agora: opcoes.agora ?? Date.now,
       limite: opcoes.limiteRenovacao ?? LIMITE_RENOVACAO_PADRAO,
     });
@@ -264,13 +268,21 @@ export async function construirApp(opcoes: OpcoesApp): Promise<FastifyInstance> 
     // Soundboard: a pasta "sounds" fica ao lado de "anexos".
     const pastaSons = path.join(path.dirname(pastaAnexosSons), "sounds");
     registrarRotasSons(app, { db: conexao.db, pasta: pastaSons, agora: opcoes.agora ?? Date.now });
-    registrarExclusao(app, conexao.db, avisar.amizades, avisar.servidores, async (ids) => {
+    const apagarSons = async (ids: string[]) => {
       for (const sid of ids) await rm(path.join(pastaSons, sid), { force: true });
-    });
+    };
+    registrarExclusao(app, conexao.db, avisar.amizades, avisar.servidores, apagarSons);
     registrarRotasPerfil(app, { db: conexao.db, aoMudar: avisar.amizades });
     registrarRotasFotos(app, { db: conexao.db });
-    registrarRotasServidores(app, { db: conexao.db, aoMudar: avisar.servidores });
-    registrarRotasCanais(app, { db: conexao.db, aoMudar: avisar.canais, presenca: avisar.presenca });
+    registrarRotasServidores(app, {
+      db: conexao.db,
+      aoMudar: avisar.servidores,
+      aoApagar: async (serverId, sons) => {
+        avisar.tirar(serverId);
+        await apagarSons(sons);
+      },
+    });
+    registrarRotasCanais(app, { db: conexao.db, aoMudar: avisar.canais, aoApagar: (serverId, channelId) => avisar.tirar(serverId, { channelId }), presenca: avisar.presenca });
     registrarRotasModeracao(app, { db: conexao.db, agora: opcoes.agora ?? Date.now, aoMudar: avisar.canais, aoRevogar: avisar.convites, aoExpulsar: avisar.expulsar });
     registrarRotasConvites(app, {
       avisarConviteDireto: (id) => avisar.direta(id, "direct.invites.changed"),
@@ -282,6 +294,7 @@ export async function construirApp(opcoes: OpcoesApp): Promise<FastifyInstance> 
       limiteEntrada: opcoes.limiteEntradaConvite ?? LIMITE_ENTRADA_CONVITE_PADRAO,
     });
     registrarRotasSilenciados(app, conexao.db);
+    registrarMeusDados(app, conexao.db);
     const pastaAnexos = opcoes.pastaAnexos ?? path.join(path.dirname(opcoes.caminhoBanco), "anexos");
     registrarRotasMensagens(app, {
       db: conexao.db,
@@ -301,7 +314,7 @@ export async function construirApp(opcoes: OpcoesApp): Promise<FastifyInstance> 
       cotaTotal: opcoes.cotaTotalAnexos,
     });
     registrarRotasGifs(app, { db: conexao.db, agora: opcoes.agora ?? Date.now, ...opcoes.gifs });
-    registrarRotasJuntos(app, { db: conexao.db, agora: opcoes.agora ?? Date.now, ...opcoes.juntos });
+    registrarRotasJuntos(app, { db: conexao.db, agora: opcoes.agora ?? Date.now, naChamada: avisar.naChamada, ...opcoes.juntos });
     registrarRotasAmizades(app, {
       presenca: avisar.presenca,
       aoMudar: avisar.amizades,

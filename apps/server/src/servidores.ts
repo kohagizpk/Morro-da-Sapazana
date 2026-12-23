@@ -1,8 +1,9 @@
-// Rotas POST e GET /servers (1.2.1). Um servidor é o espaço de uma
+// Rotas POST e GET /servers (1.2.1) e DELETE /servers/:serverId (só o dono). Um servidor é o espaço de uma
 // comunidade. A conta é sempre a da sessão (UUID do token): o cliente nunca
 // informa dono, membros ou permissões.
 import { randomUUID } from "node:crypto";
 import {
+  FORMATO_UUID,
   NOME_SERVIDOR_MAXIMO,
   limparNomeDoServidor,
   problemaNoNomeDoServidor,
@@ -49,8 +50,12 @@ export function lerNovoServidor(corpo: unknown): { ok: true; name: string } | { 
   return { ok: true, name: limparNomeDoServidor(name) };
 }
 
-// aoMudar: depois de criar, avisa as outras janelas da mesma conta (1.4.8c).
-export function registrarRotasServidores(app: FastifyInstance, opcoes: { db: Banco; aoMudar: (ids: string[]) => void }): void {
+// aoMudar: a lista de servidores destas contas mudou (1.4.8c).
+// aoApagar: fecha chamadas e conversas abertas no servidor apagado e remove os arquivos dos sons dele.
+export function registrarRotasServidores(
+  app: FastifyInstance,
+  opcoes: { db: Banco; aoMudar: (ids: string[]) => void; aoApagar: (serverId: string, sons: string[]) => Promise<void> },
+): void {
   const { db } = opcoes;
 
   const contaDaSessao = consultarSessao(app, db);
@@ -124,6 +129,32 @@ export function registrarRotasServidores(app: FastifyInstance, opcoes: { db: Ban
         .orderBy(asc(servers.createdAt), asc(servers.id));
       const lista: Servidor[] = linhas.map(({ ownerId, ...servidor }) => ({ ...servidor, isOwner: ownerId === idConta }));
       return resposta.code(200).send({ servers: lista });
+    },
+  );
+
+  // Apaga o servidor com canais, mensagens, convites, ícone e sons (cascata).
+  app.delete<{ Params: { serverId: string } }>(
+    "/servers/:serverId",
+    {
+      config: limitePorConta(app, "apagar servidores", 30),
+      onRequest: semCache,
+      schema: { response: { "4xx": ESQUEMA_ERRO } },
+    },
+    async (requisicao, resposta) => {
+      const idConta = await contaDaSessao(requisicao.headers.authorization);
+      if (idConta === null) return sessaoInvalida(resposta);
+      const { serverId } = requisicao.params;
+      if (!FORMATO_UUID.test(serverId)) return resposta.code(400).send({ erro: "Identificador inválido." });
+      // Membros e sons lidos na mesma transação que apaga: depois não há de onde ler.
+      const [membros, sons, apagados] = (await db.batch([
+        db.all(sql`SELECT user_id FROM server_members WHERE server_id = ${serverId}`),
+        db.all(sql`SELECT id FROM server_sounds WHERE server_id = ${serverId}`),
+        db.all(sql`DELETE FROM servers WHERE id = ${serverId} AND owner_id = ${idConta} RETURNING id`),
+      ])) as [string][][];
+      if (!apagados?.length) return resposta.code(404).send({ erro: "Servidor não encontrado." });
+      await opcoes.aoApagar(serverId, (sons ?? []).map(([id]) => id));
+      opcoes.aoMudar((membros ?? []).map(([id]) => id));
+      return resposta.code(204).send();
     },
   );
 }

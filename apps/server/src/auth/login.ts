@@ -28,11 +28,28 @@ export const ERROS_POR_CONTA = 20;
 const JANELA_ERROS_MS = 5 * 60 * 1000;
 const NOMES_GUARDADOS = 10_000;
 
+// Endereços de onde cada conta já entrou ou renovou o login. Só em memória. A
+// pausa por @ não vale para eles: quem erra a senha de propósito não tranca o
+// dono em casa. O limite por IP continua valendo.
+// shortcut: por IP e perdido ao reiniciar (cada renovação, a cada ~14 min, repõe); usar um código guardado no aparelho se não bastar.
+export class Conhecidos {
+  readonly #pares = new Set<string>();
+  lembrar(username: string, ip: string): void {
+    const par = `${username} ${ip}`;
+    this.#pares.delete(par);
+    this.#pares.add(par);
+    if (this.#pares.size > NOMES_GUARDADOS) this.#pares.delete(this.#pares.values().next().value as string);
+  }
+  tem(username: string, ip: string): boolean {
+    return this.#pares.has(`${username} ${ip}`);
+  }
+}
+
 export function registrarRotaLogin(
   app: FastifyInstance,
-  opcoes: { db: Banco; limite: LimiteTentativas; hashFicticio: string; agora: () => number },
+  opcoes: { db: Banco; limite: LimiteTentativas; hashFicticio: string; agora: () => number; conhecidos: Conhecidos },
 ): void {
-  const { db, limite, hashFicticio, agora } = opcoes;
+  const { db, limite, hashFicticio, agora, conhecidos } = opcoes;
   const erros = new Map<string, { total: number; fim: number }>();
 
   app.post(
@@ -61,7 +78,7 @@ export function registrarRotaLogin(
       // nomeCanonico confere o formato ASCII ANTES de passar para minúsculas.
       // Consulta com parâmetros pelo Drizzle (sem montar SQL com texto).
       const username = nomeCanonico(dados.username);
-      if (username !== null) {
+      if (username !== null && !conhecidos.tem(username, requisicao.ip)) {
         const momento = agora();
         const atual = erros.get(username);
         if (atual !== undefined && atual.fim > momento) {
@@ -103,6 +120,7 @@ export function registrarRotaLogin(
         return resposta.code(401).send(ERRO_CREDENCIAIS);
       }
       erros.delete(conta.username);
+      conhecidos.lembrar(conta.username, requisicao.ip);
 
       return resposta.code(200).send({
         accessToken: emitirToken(app, conta.id),

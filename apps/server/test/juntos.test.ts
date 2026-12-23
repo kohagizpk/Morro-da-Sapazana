@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, it } from "node:test";
 import { midiaJuntosValida } from "@sapazana/shared";
 import type { FastifyInstance } from "fastify";
 import { construirApp } from "../src/app.ts";
-import { segundosIso } from "../src/juntos.ts";
+import { BUSCAS_POR_DIA, segundosIso } from "../src/juntos.ts";
 import { CHAVE_TESTE, cadastrar, criarPastaTemporaria, criarServidor, entrar, type PastaTemporaria, SENHA_FICTICIA } from "./ajudantes.ts";
 
 const FOLGA = { maximo: 1000, janelaMs: 60_000 };
@@ -64,21 +64,26 @@ describe("juntos (REST)", () => {
     assert.equal((await pedir(fora, "GET", base)).statusCode, 404);
 
     const video = { id: ID, title: "Achado", duration: 245 };
-    assert.equal((await pedir(dona, "POST", `${base}/queue`, video)).statusCode, 204);
-    assert.equal((await pedir(dona, "POST", `${base}/queue`, { id: "x", title: "a", duration: 1 })).statusCode, 400);
-    const { queue } = (await pedir(dona, "GET", base)).json();
-    assert.equal(queue.length, 1);
-    assert.equal((await pedir(dona, "POST", `${base}/next`, {})).json().item.id, ID);
-    assert.equal((await pedir(dona, "POST", `${base}/next`, {})).json().item, null);
-    await pedir(dona, "POST", `${base}/queue`, video);
-    const outra = (await pedir(dona, "GET", base)).json().queue[0].key;
-    assert.equal((await pedir(dona, "DELETE", `${base}/queue/${outra}`)).statusCode, 204);
+    // A fila com alguém na chamada está em tempoReal.test.ts.
+    assert.equal((await pedir(dona, "POST", `${base}/queue`, video)).statusCode, 403);
 
     const historico = `/servers/${serverId}/juntos/history`;
     await pedir(dona, "POST", historico, { ...video, position: 30 });
     assert.equal((await pedir(dona, "POST", historico, { ...video, position: 90 })).statusCode, 204);
     const fim = (await pedir(dona, "GET", base)).json();
     assert.deepEqual(fim, { queue: [], history: [{ ...video, position: 90 }] });
+  });
+
+  it("limita as buscas novas por conta e por dia; link e busca repetida continuam", async () => {
+    const [dona, outra] = [await conta("dona_juntos"), await conta("outra_juntos")];
+    const casa = async (quem: string) => (await criarServidor(app, quem, { name: "Casa" })).json().server.id as string;
+    const [a, b] = [await casa(dona), await casa(outra)];
+    const buscar = async (quem: string, id: string, q: string) => (await pedir(quem, "GET", `/servers/${id}/juntos/search?q=${encodeURIComponent(q)}`)).statusCode;
+    for (let i = 0; i < BUSCAS_POR_DIA; i++) assert.equal(await buscar(dona, a, `musica ${i}`), 200);
+    assert.equal(await buscar(dona, a, "mais uma"), 503);
+    assert.equal(await buscar(dona, a, "musica 1"), 200);
+    assert.equal(await buscar(dona, a, `https://youtu.be/${ID}`), 200);
+    assert.equal(await buscar(outra, b, "mais uma"), 200);
   });
 });
 

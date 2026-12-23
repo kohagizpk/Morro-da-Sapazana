@@ -925,6 +925,30 @@ export function expulsarMembro(token: string, serverId: string, userId: string, 
   if (!FORMATO_UUID.test(serverId) || !FORMATO_UUID.test(userId)) return Promise.resolve(ID_INVALIDO);
   return requisitar({ metodo: "DELETE", caminho: `/servers/${serverId}/members/${userId}`, token }, opcoes, resultadoDeMembro);
 }
+// Banidos (admin e dono): quem está na lista não volta nem com convite.
+export function listarBanidos(token: string, serverId: string, opcoes: Opcoes = {}): Promise<ResultadoBloqueados> {
+  if (!FORMATO_UUID.test(serverId)) return Promise.resolve(ID_INVALIDO);
+  return requisitar({ metodo: "GET", caminho: `/servers/${serverId}/bans`, token }, opcoes, (status, corpo) => {
+    if (status === 401) return SESSAO_INVALIDA;
+    if (status === 404) return NAO_ENCONTRADO;
+    if (status !== 200) return null;
+    const pessoas = ehObjeto(corpo) ? listaValida(corpo.bans, pessoaValida) : null;
+    return pessoas === null ? INESPERADA : { ok: true, pessoas };
+  });
+}
+export function mudarBanimento(token: string, serverId: string, userId: string, banir: boolean, opcoes: Opcoes = {}): Promise<ResultadoRevogacao> {
+  if (!FORMATO_UUID.test(serverId) || !FORMATO_UUID.test(userId)) return Promise.resolve(ID_INVALIDO);
+  return requisitar({ metodo: banir ? "PUT" : "DELETE", caminho: `/servers/${serverId}/bans/${userId}`, token }, opcoes, resultadoDeMembro);
+}
+// Só o dono apaga, e não dá para desfazer.
+export function apagarCanal(token: string, serverId: string, channelId: string, opcoes: Opcoes = {}): Promise<ResultadoRevogacao> {
+  if (!FORMATO_UUID.test(serverId) || !FORMATO_UUID.test(channelId)) return Promise.resolve(ID_INVALIDO);
+  return requisitar({ metodo: "DELETE", caminho: `/servers/${serverId}/channels/${channelId}`, token }, opcoes, resultadoDeMembro);
+}
+export function apagarServidor(token: string, serverId: string, opcoes: Opcoes = {}): Promise<ResultadoRevogacao> {
+  if (!FORMATO_UUID.test(serverId)) return Promise.resolve(ID_INVALIDO);
+  return requisitar({ metodo: "DELETE", caminho: `/servers/${serverId}`, token }, opcoes, resultadoDeMembro);
+}
 function resultadoDeMembro(status: number): ResultadoRevogacao | Falhou | null {
   if (status === 204) return { ok: true };
   if (status === 401) return SESSAO_INVALIDA;
@@ -962,6 +986,15 @@ export function lerRetryAfter(valor: string | null): number | null {
   if (valor === null || !SO_SEGUNDOS.test(valor.trim())) return null;
   const segundos = Number(valor.trim());
   return segundos > 0 && segundos <= UM_DIA_EM_SEGUNDOS ? segundos : null;
+}
+
+// Cópia dos dados da conta: perfil, servidores, amizades, mensagens enviadas e reações.
+export function baixarMeusDados(token: string, opcoes: Opcoes = {}): Promise<{ ok: true; dados: object } | Falhou> {
+  return requisitar({ metodo: "GET", caminho: "/auth/me/data", token }, { prazoMs: 60_000, ...opcoes }, (status, corpo) => {
+    if (status === 401) return SESSAO_INVALIDA;
+    if (status !== 200) return null;
+    return ehObjeto(corpo) ? { ok: true, dados: corpo } : INESPERADA;
+  });
 }
 
 export function excluirConta(token: string, password: string, opcoes: Opcoes = {}) {
@@ -1029,6 +1062,8 @@ type Pedido =
         | `/servers/${string}/channels`
         | `/servers/${string}/members`
         | `/servers/${string}/moderation`
+        | `/servers/${string}/bans`
+        | "/auth/me/data"
         | `/users/${string}/profile`
         | `/friends/${string}/messages${string}`
         | `/servers/${string}/channels/${string}/messages${string}`
@@ -1042,10 +1077,10 @@ type Pedido =
         | `/servers/${string}/sounds`;
       token: string;
     }
-  // Sem corpo: fixar, reagir, apagar e silenciar.
+  // Sem corpo: fixar, reagir, apagar, silenciar e banir.
   | {
       metodo: "PUT" | "DELETE";
-      caminho: `/friends/${string}/messages/${string}` | `/servers/${string}/channels/${string}/messages/${string}` | `/mutes/${string}` | `/servers/${string}/sounds/${string}` | `/servers/${string}/channels/${string}/juntos/queue/${string}`;
+      caminho: `/friends/${string}/messages/${string}` | `/servers/${string}/channels/${string}/messages/${string}` | `/mutes/${string}` | `/servers/${string}/bans/${string}` | `/servers/${string}/sounds/${string}` | `/servers/${string}/channels/${string}/juntos/queue/${string}`;
       token: string;
     }
   | { metodo: "POST"; caminho: `/servers/${string}/channels/${string}/juntos/${"queue" | "next"}` | `/servers/${string}/juntos/history`; token: string; corpo: Partial<VideoTocado> }
@@ -1055,7 +1090,7 @@ type Pedido =
   | { metodo: "PATCH"; caminho: "/auth/me/profile"; token: string; campos: AlteracaoPerfil }
   | { metodo: "PATCH"; caminho: `/servers/${string}/channels/${string}`; token: string; corpo: { name: string } }
   | { metodo: "PATCH"; caminho: `/servers/${string}/members/${string}`; token: string; mudanca: MudancaDeMembro }
-  | { metodo: "DELETE"; caminho: `/servers/${string}/members/${string}`; token: string }
+  | { metodo: "DELETE"; caminho: `/servers/${string}` | `/servers/${string}/channels/${string}` | `/servers/${string}/members/${string}`; token: string }
   | { metodo: "PUT"; caminho: CaminhoImagem; token: string; imagem: Blob }
   | { metodo: "DELETE"; caminho: CaminhoImagem; token: string };
 
@@ -1404,7 +1439,7 @@ function loginConfirmado(corpo: unknown, enviadoEm: number): SessaoDoLogin | nul
 
 // Juntos: busca no YouTube, fila do canal de voz e histórico do servidor.
 export interface FilaEHistorico { queue: ItemDaFila[]; history: VideoTocado[] }
-export type AcaoDaFila = { tipo: "por"; video: VideoJuntos } | { tipo: "tirar"; key: string } | { tipo: "proximo" };
+export type AcaoDaFila = { tipo: "por"; video: VideoJuntos } | { tipo: "tirar"; key: string } | { tipo: "proximo"; acabou: string };
 
 const itemDaFila = (v: unknown): ItemDaFila | null => {
   const video = videoJuntosValido(v);
@@ -1445,7 +1480,7 @@ export async function mudarFilaJuntos(token: string, serverId: string, channelId
   const pedido: Pedido =
     acao.tipo === "tirar"
       ? { metodo: "DELETE", caminho: `${base}/queue/${acao.key}`, token }
-      : { metodo: "POST", caminho: `${base}/${acao.tipo === "por" ? "queue" : "next"}`, token, corpo: acao.tipo === "por" ? acao.video : {} };
+      : { metodo: "POST", caminho: `${base}/${acao.tipo === "por" ? "queue" : "next"}`, token, corpo: acao.tipo === "por" ? acao.video : { id: acao.acabou } };
   return requisitar(pedido, opcoes, (status, corpo) => {
     if (status === 401) return SESSAO_INVALIDA;
     if (status === 204) return { ok: true, item: null };

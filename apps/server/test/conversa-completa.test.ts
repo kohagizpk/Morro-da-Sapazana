@@ -165,6 +165,47 @@ describe("correções da auditoria", () => {
     assert.equal((await pedir("POST", "/invites/accept", bia, { code: s.code })).statusCode, 404);
   });
 
+  it("banida não volta por convite nenhum até ser desbanida; os outros convites continuam", async () => {
+    const [ana, bia, eva] = [await conta("ana"), await conta("bia"), await conta("eva")];
+    const s = await comunidade(ana, bia, eva);
+    const ban = (quem: Conta, alvo: Conta, metodo = "PUT") => pedir(metodo, `/servers/${s.id}/bans/${alvo.id}`, quem);
+    assert.equal((await ban(bia, eva)).statusCode, 403);
+    assert.equal((await pedir("PATCH", `/servers/${s.id}/members/${eva.id}`, ana, { admin: true })).statusCode, 204);
+    assert.equal((await ban(eva, ana)).statusCode, 403, "admin não bane a dona");
+    assert.equal((await ban(eva, bia)).statusCode, 204);
+    assert.deepEqual((await pedir("GET", "/servers", bia)).json(), { servers: [] });
+    const novo = (await pedir("POST", `/servers/${s.id}/invites`, ana, {})).json().invite.code;
+    for (const code of [s.code, novo]) assert.equal((await pedir("POST", "/invites/accept", bia, { code })).statusCode, 404);
+    assert.deepEqual((await pedir("GET", `/servers/${s.id}/bans`, ana)).json(), { bans: [{ id: bia.id, username: "bia", displayName: "bia" }] });
+    assert.equal((await pedir("GET", `/servers/${s.id}/bans`, bia)).statusCode, 404);
+    assert.equal((await ban(ana, bia, "DELETE")).statusCode, 204);
+    assert.equal((await pedir("POST", "/invites/accept", bia, { code: s.code })).statusCode, 200);
+  });
+
+  it("admin não tira de outro admin o silêncio posto pela dona", async () => {
+    const [ana, bia, eva] = [await conta("ana"), await conta("bia"), await conta("eva")];
+    const s = await comunidade(ana, bia, eva);
+    const mudar = (quem: Conta, alvo: Conta, m: object) => pedir("PATCH", `/servers/${s.id}/members/${alvo.id}`, quem, m);
+    const silenciados = async () => (await pedir("GET", `/servers/${s.id}/moderation`, ana)).json().muted;
+    await mudar(ana, bia, { muted: true });
+    await mudar(ana, bia, { admin: true });
+    assert.deepEqual(await silenciados(), [], "virar admin tira o silêncio");
+    await mudar(ana, eva, { admin: true });
+    await mudar(ana, bia, { muted: true });
+    assert.equal((await mudar(eva, bia, { admin: true })).statusCode, 204);
+    assert.deepEqual(await silenciados(), [bia.id]);
+  });
+
+  it("apagar o servidor leva canais, mensagens e convites", async () => {
+    const [ana, bia] = [await conta("ana"), await conta("bia")];
+    const s = await comunidade(ana, bia);
+    await dizer(bia, s.base, "oi");
+    assert.equal((await pedir("DELETE", `/servers/${s.id}`, ana)).statusCode, 204);
+    assert.equal((await pedir("GET", `${s.base}/messages`, bia)).statusCode, 404);
+    assert.equal((await pedir("POST", "/invites/accept", bia, { code: s.code })).statusCode, 404);
+    assert.equal((await pedir("DELETE", `/servers/${s.id}`, ana)).statusCode, 404);
+  });
+
   it("quem herda o servidor perde o silêncio; o de outros membros fica", async () => {
     const [ana, bia, eva] = [await conta("ana"), await conta("bia"), await conta("eva")];
     const s = await comunidade(ana, bia, eva);
@@ -193,12 +234,16 @@ describe("correções da auditoria", () => {
   it("muitos erros no mesmo @ pausam o login dele, e só dele, por 5 minutos", async () => {
     await conta("ana");
     await conta("bia");
-    const tentar = (username: string, password: string) => entrar(app, { username, password });
+    // De outro endereço: a pausa não vale para onde a conta já entrou.
+    const tentar = (username: string, password: string) => entrar(app, { username, password }, { remoteAddress: "203.0.113.9" });
     for (let i = 0; i < ERROS_POR_CONTA; i++) assert.equal((await tentar("ana", "errada")).statusCode, 401);
     const pausada = await tentar("ANA", SENHA_FICTICIA);
     assert.equal(pausada.statusCode, 429);
     assert.ok(Number(pausada.headers["retry-after"]) <= 300);
     assert.equal((await tentar("bia", SENHA_FICTICIA)).statusCode, 200);
+    assert.equal((await entrar(app, { username: "ana", password: SENHA_FICTICIA })).statusCode, 200, "a dona entra de onde já entrava");
+    for (let i = 0; i < ERROS_POR_CONTA; i++) assert.equal((await tentar("ana", "errada")).statusCode, 401);
+    assert.equal((await tentar("ana", SENHA_FICTICIA)).statusCode, 429);
     relogio += 5 * 60_000;
     assert.equal((await tentar("ana", SENHA_FICTICIA)).statusCode, 200);
   });

@@ -132,3 +132,31 @@ test("limites por conta e operação contam conflitos e informam Retry-After", a
     assert.notEqual((await enviar(outra)).statusCode, 429);
   }
 });
+
+test("a cópia dos dados traz o que a conta escreveu e nada do que os outros escreveram", async t => {
+  const { app, banco, dona, outra, servidor } = await preparar(t);
+  const id = (nome: string) => (banco.prepare("SELECT id FROM users WHERE username = ?").get(nome) as { id: string }).id;
+  const agora = new Date().toISOString();
+  banco.prepare("INSERT INTO server_members (server_id, user_id) VALUES (?, ?)").run(servidor, id("outra"));
+  banco.prepare("INSERT INTO server_channels (id, server_id, name, created_at) VALUES ('c1', ?, 'geral', ?)").run(servidor, agora);
+  banco.prepare("INSERT INTO friendships (id, requester_id, addressee_id, status, created_at, accepted_at) VALUES ('a1', ?, ?, 'accepted', ?, ?)").run(id("outra"), id("dona"), agora, agora);
+  for (const [tabela, canal] of [["channel_messages", "c1"], ["direct_messages", "a1"]] as const) {
+    for (const nome of ["dona", "outra"]) {
+      banco.prepare(`INSERT INTO ${tabela} (id, channel_id, author_id, client_message_id, text, created_at) VALUES (?, ?, ?, 'x', ?, ?)`)
+        .run(`${tabela}-${nome}`, canal, id(nome), `texto de ${nome}`, agora);
+    }
+  }
+  const pedir = (authorization: string) => app.inject({ url: "/auth/me/data", headers: { authorization } });
+  assert.equal((await pedir("Bearer invalido")).statusCode, 401);
+  const resposta = await pedir(dona);
+  assert.equal(resposta.statusCode, 200);
+  assert.ok(!/password|argon2|hash/i.test(resposta.body));
+  assert.ok(!resposta.body.includes("texto de outra"));
+  const copia = resposta.json();
+  assert.equal(copia.account.username, "dona");
+  assert.equal(copia.servers[0].isOwner, true);
+  assert.deepEqual(copia.friendships.map((a: { username: string; requestedByMe: boolean }) => [a.username, a.requestedByMe]), [["outra", false]]);
+  assert.deepEqual(copia.channelMessages, [{ server: "Comunidade", channel: "geral", text: "texto de dona", media: null, createdAt: agora }]);
+  assert.deepEqual(copia.directMessages, [{ with: "outra", text: "texto de dona", media: null, createdAt: agora }]);
+  assert.deepEqual((await pedir(outra)).json().directMessages[0].with, "dona");
+});

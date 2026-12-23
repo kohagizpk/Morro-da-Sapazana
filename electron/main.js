@@ -38,7 +38,21 @@ const doSiteUrl = (url) => {
 // wc pode vir nulo (verificações que não são de uma página, como as do próprio Chromium).
 const daPagina = (wc) => wc != null && doSiteUrl(wc.getURL());
 
+// Uma janela só: abrir de novo traz a que já está aberta (duas brigavam pelo login e pelo microfone).
+const unica = app.requestSingleInstanceLock();
+if (!unica) app.quit();
+app.on("second-instance", () => {
+  const [janela] = BrowserWindow.getAllWindows();
+  if (!janela) return;
+  if (janela.isMinimized()) janela.restore();
+  janela.focus();
+});
+
+// Windows: a tela ou janela que a pessoa escolheu no menu da Live, para o próximo pedido.
+let telaEscolhida = null;
+
 app.whenReady().then(() => {
+  if (!unica) return;
   // Atalhos gerados por instaladores antigos podem desativar o isolamento.
   if (app.commandLine.hasSwitch("no-sandbox")) {
     dialog.showErrorBox("Morro da Sapazana", "Reinstale o app pelo instalador atualizado ou use a versão web. O isolamento do Chromium está desativado.");
@@ -46,8 +60,8 @@ app.whenReady().then(() => {
     return;
   }
   const sessao = session.defaultSession;
-  // Só a nossa página (nunca um quadro externo embutido) usa microfone, câmera e tela.
-  const permissaoAceita = (permissao) => ["media", "display-capture", "fullscreen"].includes(permissao);
+  // Só a nossa página (nunca um quadro externo embutido) usa microfone, câmera, tela e avisos.
+  const permissaoAceita = (permissao) => ["media", "display-capture", "fullscreen", "notifications"].includes(permissao);
   sessao.setPermissionRequestHandler((wc, permissao, ok, detalhes) =>
     ok(daPagina(wc) && (!detalhes?.requestingUrl || doSiteUrl(detalhes.requestingUrl)) && permissaoAceita(permissao)),
   );
@@ -55,10 +69,14 @@ app.whenReady().then(() => {
     daPagina(wc) && (!origem || doSiteUrl(origem)) && permissaoAceita(permissao),
   );
   // O seletor da tela é o do sistema (portal); aqui só entregamos o que foi escolhido.
-  // No Windows não há seletor do sistema: vai a tela principal.
+  // No Windows não há seletor do sistema: vale a do menu da Live ou, sem escolha, a tela principal.
   sessao.setDisplayMediaRequestHandler(async (pedido, responder) => {
+    const escolhida = telaEscolhida;
+    telaEscolhida = null;
     try {
-      const [fonte] = await desktopCapturer.getSources({ types: LINUX ? ["screen", "window"] : ["screen"] });
+      const fontes = await desktopCapturer.getSources({ types: LINUX || escolhida ? ["screen", "window"] : ["screen"] });
+      // Se a janela escolhida fechou, não troca por outra coisa: recusa.
+      const fonte = escolhida ? fontes.find((f) => f.id === escolhida) : fontes[0];
       // No Linux o som vai por audio.js; no Windows, o do sistema menos o nosso.
       const som = !LINUX && pedido.audioRequested ? { audio: "loopbackWithoutChrome" } : {};
       responder(fonte ? { video: fonte, ...som } : {});
@@ -75,6 +93,19 @@ app.whenReady().then(() => {
     if (!doSite(e)) throw new Error("recusado");
     await atualizacao.instalar((porcento) => !e.sender.isDestroyed() && e.sender.send("app:progresso", porcento));
   });
+
+  // Telas e janelas para o menu da Live. No Linux, quem mostra é o portal do sistema.
+  if (!LINUX) {
+    ipcMain.handle("tela:listar", async (e, tipo) => {
+      if (!doSite(e) || (tipo !== "screen" && tipo !== "window")) return [];
+      const fontes = await desktopCapturer.getSources({ types: [tipo], thumbnailSize: { width: 240, height: 135 } });
+      return fontes.map((f) => ({ id: f.id, nome: f.name, previa: f.thumbnail.isEmpty() ? null : f.thumbnail.toPNG() }));
+    });
+    ipcMain.handle("tela:escolher", (e, id) => {
+      if (!doSite(e) || typeof id !== "string") throw new Error("recusado");
+      telaEscolhida = id;
+    });
+  }
 
   // Só a nossa página fala com o som da Live (só no Linux).
   if (audio) {

@@ -306,7 +306,10 @@ export class ClienteTempoReal {
   // 1.8: token renovado. Na conexão já autenticada, estende o prazo dela sem
   // reconectar; numa conexão nova, o auth normal já usa o token novo.
   renovar(token: string): void {
-    if (this.#autenticado && this.#socket !== null) this.#socket.send(JSON.stringify({ type: "auth.renew", token }));
+    if (!this.#autenticado || this.#socket === null) return;
+    // Conta no limite de comandos do servidor como os outros.
+    this.#registrarEnvio();
+    this.#socket.send(JSON.stringify({ type: "auth.renew", token }));
   }
 
   // 2.1: comando de chamada. Sem folga no limite, espera na fila: descartar um

@@ -53,6 +53,8 @@ node scripts/baixar-backups-square.mjs "$APP_ID" --diario
 
 O programa baixa as cópias novas em `~/sapazana-backups`, confere a integridade e restaura a mais recente em uma pasta temporária. Espere a mensagem de restauração conferida. Ele repete a cada 24 horas enquanto estiver aberto e tenta de novo em uma hora se falhar. Use Ctrl+C para parar. Para executar uma vez, omita `--diario`.
 
+No computador da Julia isso já é automático: `~/sapazana-backups/iniciar.sh` abre junto com a sessão (linha em `~/.config/mango/local/autostart.sh`; apague a linha para desligar). O resultado fica em `~/sapazana-backups/ultima-execucao.log`.
+
 Proteja o disco e controle a retenção das cópias externas. O programa nunca apaga cópias locais anteriores. Não use uma pasta compartilhada ou dentro do repositório. O teste de restauração não substitui o banco em uso.
 
 ## Publicação

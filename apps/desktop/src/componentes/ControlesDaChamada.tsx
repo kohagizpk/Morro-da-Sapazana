@@ -15,7 +15,7 @@ import {
 import { ALTURAS_DA_LIVE, FPS_DA_LIVE, type AlturaDaLive, type Chamada, type FpsDaLive, type NivelRuido, type OpcoesLive } from "../chamada";
 import { nivelDoSom } from "../falando";
 import Selecao from "./Selecao";
-import { appElectron, nativo } from "../nativo";
+import { appElectron, nativo, type TelaParaLive } from "../nativo";
 import { guardarPreferencias, lerPreferencias } from "../preferenciasChamada";
 import {
   type AplicativoComSom,
@@ -221,14 +221,28 @@ const OPCOES_LIVE: { rotulo: string; opcoes: OpcoesLive; icone: typeof Monitor }
   { rotulo: "Só uma janela, sem som", opcoes: { superficie: "window", som: false }, icone: AppWindow },
 ];
 
-// O app do Windows ainda não tem seletor de janelas: "Só uma janela" mostraria a tela inteira.
-const OPCOES_AQUI = appElectron !== undefined && nativo === undefined ? OPCOES_LIVE.filter((o) => o.opcoes.superficie === "monitor") : OPCOES_LIVE;
+// O app do Windows até a 0.3.3 não lista janelas: "Só uma janela" mostraria a tela inteira.
+const OPCOES_AQUI = appElectron !== undefined && nativo === undefined && appElectron.listarTelas === undefined ? OPCOES_LIVE.filter((o) => o.opcoes.superficie === "monitor") : OPCOES_LIVE;
 
 type Escolha =
   | { passo: "fechado" }
   | { passo: "modo" }
+  // App do Windows: qual tela ou janela.
+  | { passo: "tela"; opcoes: OpcoesLive; lista: TelaParaLive[] | "carregando" | "falha" }
   // App Linux e Windows, "com som": de qual aplicativo vem o som (2.5b).
   | { passo: "aplicativo"; opcoes: OpcoesLive; lista: AplicativoComSom[] | "carregando" | "sem-pipewire" };
+
+// Prévia em blob: (a política do site não aceita imagem em data:).
+function PreviaDaTela({ png }: { png: Uint8Array<ArrayBuffer> | null }) {
+  const [url, setUrl] = useState<string | null>(null);
+  useEffect(() => {
+    if (png === null) return;
+    const nova = URL.createObjectURL(new Blob([png], { type: "image/png" }));
+    setUrl(nova);
+    return () => URL.revokeObjectURL(nova);
+  }, [png]);
+  return url === null ? <Monitor aria-hidden="true" focusable="false" size={16} /> : <img className="chamada__previa" src={url} alt="" />;
+}
 
 function ListaDeAplicativos({
   escolha,
@@ -321,7 +335,23 @@ export function MenuDaLive({ chamada }: { chamada: Chamada }) {
       carregar(opcoes);
       return;
     }
+    if (appElectron?.listarTelas) {
+      void listarTelas(opcoes);
+      return;
+    }
     setEscolha({ passo: "fechado" });
+    void chamada.iniciarLive(opcoes);
+  }
+
+  async function listarTelas(opcoes: OpcoesLive) {
+    setEscolha({ passo: "tela", opcoes, lista: "carregando" });
+    const lista = await appElectron?.listarTelas?.(opcoes.superficie === "window" ? "window" : "screen").catch(() => "falha" as const);
+    setEscolha((atual) => (atual.passo === "tela" ? { ...atual, lista: lista ?? "falha" } : atual));
+  }
+
+  async function transmitirTela(id: string, opcoes: OpcoesLive) {
+    setEscolha({ passo: "fechado" });
+    await appElectron?.escolherTela?.(id);
     void chamada.iniciarLive(opcoes);
   }
 
@@ -373,6 +403,29 @@ export function MenuDaLive({ chamada }: { chamada: Chamada }) {
               Neste navegador, o som da tela pode levar junto as vozes da chamada. Use fones ou transmita sem som.
             </p>
           )}
+        </div>
+      )}
+      {escolha.passo === "tela" && (
+        <div className="chamada__menu" role="menu" aria-label="O que transmitir?">
+          <p className="chamada__nota chamada__nota--titulo">O que transmitir?</p>
+          {escolha.lista === "carregando" && <p role="status" className="chamada__nota">Procurando telas e janelas…</p>}
+          {escolha.lista === "falha" && <p role="alert" className="chamada__nota chamada__nota--erro">Não foi possível listar as telas e janelas. Tente de novo.</p>}
+          {Array.isArray(escolha.lista) && escolha.lista.length === 0 && <p className="chamada__nota">Nenhuma janela aberta agora.</p>}
+          {Array.isArray(escolha.lista) && escolha.lista.map((tela) => (
+            <button key={tela.id} type="button" role="menuitem" className="chamada__menu-item" onClick={() => void transmitirTela(tela.id, escolha.opcoes)}>
+              <PreviaDaTela png={tela.previa} />
+              <span data-nao-traduzir>{tela.nome}</span>
+            </button>
+          ))}
+          <button type="button" role="menuitem" className="chamada__menu-item" onClick={() => void listarTelas(escolha.opcoes)}>
+            <RefreshCw aria-hidden="true" focusable="false" size={16} />
+            Atualizar lista
+          </button>
+          <button type="button" role="menuitem" className="chamada__menu-item" onClick={() => setEscolha({ passo: "modo" })}>
+            <ArrowLeft aria-hidden="true" focusable="false" size={16} />
+            Voltar
+          </button>
+          {escolha.opcoes.som && <p className="chamada__nota">O som é o do computador inteiro, sem as vozes da chamada.</p>}
         </div>
       )}
       {escolha.passo === "aplicativo" && (

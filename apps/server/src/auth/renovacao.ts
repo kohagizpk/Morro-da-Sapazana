@@ -16,6 +16,7 @@ import {
   semCache,
   type LimiteTentativas,
 } from "./credenciais.ts";
+import type { Conhecidos } from "./login.ts";
 import { DURACAO_TOKEN_SEGUNDOS, emitirToken } from "./token.ts";
 
 // Sem uso por 90 dias, a sessão acaba. Usada ao menos uma vez nesse prazo,
@@ -85,9 +86,9 @@ function renovacaoRecusada(resposta: FastifyReply) {
 
 export function registrarRotasSessao(
   app: FastifyInstance,
-  opcoes: { db: Banco; agora: () => number; limite: LimiteTentativas },
+  opcoes: { db: Banco; agora: () => number; limite: LimiteTentativas; conhecidos: Conhecidos },
 ): void {
-  const { db, agora, limite } = opcoes;
+  const { db, agora, limite, conhecidos } = opcoes;
   const configuracao = (acao: string) => ({
     bodyLimit: LIMITE_CORPO_BYTES,
     onRequest: semCache,
@@ -141,6 +142,7 @@ export function registrarRotasSessao(
         .where(eq(users.id, sessao.userId))
         .get();
       if (conta === undefined) return renovacaoRecusada(resposta); // apagada no meio (a cascata leva a sessão)
+      conhecidos.lembrar(conta.username, requisicao.ip);
 
       return resposta.code(200).send({
         accessToken: emitirToken(app, conta.id),

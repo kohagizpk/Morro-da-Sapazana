@@ -14,6 +14,13 @@ contextBridge.exposeInMainWorld("sapazanaApp", {
       ipcRenderer.off("app:progresso", ouvir);
     }
   },
+  // Só no Windows: o que dá para transmitir na Live. [{ id, nome, previa: PNG ou null }]
+  ...(process.platform === "linux"
+    ? {}
+    : {
+        listarTelas: (tipo) => ipcRenderer.invoke("tela:listar", tipo),
+        escolherTela: (id) => ipcRenderer.invoke("tela:escolher", id),
+      }),
 });
 
 if (process.platform === "linux") {

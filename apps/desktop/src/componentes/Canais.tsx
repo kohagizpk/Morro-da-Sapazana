@@ -10,7 +10,7 @@ import { MarcaSilenciado } from "./Silenciar";
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject } from "react";
 import { ArrowLeft, CircleAlert, Hash, LoaderCircle, Plus, RotateCw } from "lucide-react";
 import { NOME_CANAL_MAXIMO } from "@sapazana/shared";
-import type { Canal, Servidor, TipoCanal } from "../api";
+import type { Canal, Moderacao, Servidor, TipoCanal } from "../api";
 import type { EstadoConversa } from "../conversa";
 import type { EstadoTempoReal } from "../tempoReal";
 import type { EstadoCanais, ResultadoCriarCanal } from "../sessao";
@@ -41,7 +41,7 @@ export function ListaCanais({
   aoCriar: (gatilho: HTMLElement) => void;
   aoAtualizar: () => void;
   aoAtualizarServidores: () => void;
-  // Botão direito num canal: silenciar e, para o dono, renomear.
+  // Botão direito num canal: silenciar e, para o dono, renomear e apagar.
   aoMenu?: (canal: Canal, evento: MouseEvent<HTMLElement>) => void;
   // 2.1: as chamadas de voz (PainelChamada). Sem tempo real, fica vazio.
   voz: ReactNode;
@@ -140,13 +140,13 @@ export function VisaoCanal({
   aoVoltar,
   aoAbrirPessoa,
   midia,
-  administra,
+  moderacao,
   eu,
   carregarMarcaveis,
 }: {
   eu: string;
   carregarMarcaveis: CarregarMarcaveis;
-  administra: boolean;
+  moderacao: Moderacao | null;
   aoAbrirPessoa?: AbrirPessoa;
   midia?: AcoesMidia;
   servidor: Servidor;
@@ -191,7 +191,7 @@ export function VisaoCanal({
       barra={barra}
       aoAbrirPessoa={aoAbrirPessoa}
       midia={midia}
-      administra={administra}
+      moderacao={moderacao}
     />
   );
 }

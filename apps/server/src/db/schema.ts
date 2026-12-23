@@ -131,6 +131,21 @@ export const serverMembers = sqliteTable(
   ],
 );
 
+// Banidos de cada servidor: nenhum convite funciona para eles até alguém desbanir.
+export const serverBans = sqliteTable(
+  "server_bans",
+  {
+    serverId: text("server_id")
+      .notNull()
+      .references(() => servers.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    createdAt: text("created_at").notNull(),
+  },
+  (tabela) => [primaryKey({ columns: [tabela.serverId, tabela.userId] }), index("server_bans_user_id_idx").on(tabela.userId)],
+);
+
 // Amizades (1.4.1). Uma linha por par de contas, nas duas direções: o índice
 // único usa o menor e o maior id, então A→B e B→A não convivem. requester_id
 // é sempre quem pediu primeiro. 'pending' vira 'accepted' só pelo aceite do

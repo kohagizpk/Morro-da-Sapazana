@@ -22,7 +22,7 @@ import { RETENCAO_MENSAGENS_MS } from "./mensagens.ts";
 import type { Banco } from "./db/banco.ts";
 
 // Soma dos anexos guardados de uma conta (os de mais de 30 dias já sumiram com as mensagens).
-export const COTA_ANEXOS_BYTES = 100 * 1024 * 1024;
+export const COTA_ANEXOS_BYTES = 50 * 1024 * 1024;
 // Soma de todos os anexos do servidor: várias contas cheias não enchem o disco
 // (disco cheio pode estragar o banco). shortcut: valor fixo, subir se a hospedagem tiver mais disco.
 export const COTA_TOTAL_ANEXOS_BYTES = 1024 * 1024 * 1024;
@@ -194,7 +194,7 @@ export function registrarRotasAnexos(
     if (!salvo) {
       const [usado] = await db.get(sql`SELECT COALESCE(SUM(size), 0) FROM attachments WHERE owner_id = ${idConta}`) as [number];
       if (usado + daConta + tamanho > COTA_ANEXOS_BYTES)
-        return resposta.code(413).send({ erro: "Você chegou ao limite de 100 MB em anexos." });
+        return resposta.code(413).send({ erro: "Você chegou ao limite de 50 MB em anexos." });
       return resposta.code(507).send({ erro: "O espaço de anexos do servidor está cheio. Tente de novo mais tarde." });
     }
     return resposta.code(201).send({ attachment: { id, type: tipo, name: nome, size: tamanho } });
@@ -209,6 +209,8 @@ export function registrarRotasAnexos(
       string,
     ][];
     for (const [id] of vencidos) await rm(arquivo(id), { force: true });
+    const [total] = (await db.get(sql`SELECT COALESCE(SUM(size), 0) FROM attachments`)) as [number];
+    if (total > cotaTotal * 0.8) console.warn(`Atenção: os anexos já ocupam ${Math.round((total / cotaTotal) * 100)}% do espaço reservado.`);
     const ids = new Set(((await db.all(sql`SELECT id FROM attachments`)) as [string][]).map(([id]) => id));
     // A pasta só nasce no primeiro envio.
     for (const nome of await readdir(pasta).catch(() => [] as string[])) {
@@ -277,7 +279,7 @@ export function registrarRotasAnexos(
         const reservadoDaConta = reservas.get(idConta) ?? 0;
         if (usado + reservadoDaConta + declarado > COTA_ANEXOS_BYTES)
           return resposta.code(413).send({
-            erro: "Você chegou ao limite de 100 MB em anexos. Apague mensagens com anexos para liberar espaço.",
+            erro: "Você chegou ao limite de 50 MB em anexos. Apague mensagens com anexos para liberar espaço.",
           });
         if (todos + reservadoTotal + declarado > cotaTotal)
           return resposta.code(507).send({ erro: "O espaço de anexos do servidor está cheio. Tente de novo mais tarde." });

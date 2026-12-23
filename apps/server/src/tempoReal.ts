@@ -597,21 +597,34 @@ export async function registrarTempoReal(
     }
   }
 
-  // Expulso do servidor: sai da chamada e da conversa agora, e a lista de servidores dele se atualiza.
+  // Saiu ou foi expulso do servidor: sai da chamada e da conversa agora, e a lista de servidores dele se atualiza.
   function expulsar(serverId: string, userId: string): void {
     servidores([userId]);
+    tirar(serverId, { userId });
+  }
+
+  // Fecha a chamada e a conversa abertas no servidor: de uma pessoa, de um canal
+  // apagado ou, sem filtro, de todo mundo (servidor apagado).
+  function tirar(serverId: string, so: { userId?: string; channelId?: string } = {}): void {
+    const vale = (onde: { serverId: string; channelId: string } | null) =>
+      onde?.serverId === serverId && (so.channelId === undefined || onde.channelId === so.channelId);
     for (const c of conexoes) {
-      if (c.conta !== userId) continue;
+      if (so.userId !== undefined && c.conta !== so.userId) continue;
       const inscricao = c.inscricao;
-      if (c.chamada?.serverId === serverId) {
+      if (vale(c.chamada)) {
         sairDaChamada(c);
         enfileirar(c, async () => enviar(c, { type: "call.left", reason: "removed" }));
       }
-      if (inscricao?.serverId === serverId) {
+      if (inscricao !== null && vale(inscricao)) {
         desinscrever(c);
         enfileirar(c, async () => enviar(c, { type: "subscription.ended", ...inscricao }));
       }
     }
+  }
+
+  // A conta está agora na chamada deste canal de voz.
+  function naChamada(conta: string, channelId: string): boolean {
+    return [...conexoes].some((c) => c.conta === conta && c.chamada?.channelId === channelId);
   }
 
   function sairDaChamada(conexao: Conexao): void {
@@ -823,9 +836,14 @@ export async function registrarTempoReal(
 
   function avisarMarcados({ serverId, channelId }: AvisoMensagem, autor: string, marcados: Set<string>): void {
     if (marcados.size === 0 || conexoes.size === 0) return;
-    const todos = marcados.has("everyone") || marcados.has("here");
-    void db.all(sql`SELECT u.id, u.username FROM server_members sm JOIN users u ON u.id = sm.user_id WHERE sm.server_id = ${serverId}`)
-      .then((linhas) => {
+    // @everyone e @here só valem vindos do dono ou de admin; dos outros, são texto comum.
+    const pediuTodos = marcados.has("everyone") || marcados.has("here");
+    void Promise.all([
+      pediuTodos ? papelDe(db, serverId, autor) : null,
+      db.all(sql`SELECT u.id, u.username FROM server_members sm JOIN users u ON u.id = sm.user_id WHERE sm.server_id = ${serverId}`),
+    ])
+      .then(([papel, linhas]) => {
+        const todos = (papel ?? 0) >= 1;
         const destino = new Set((linhas as [string, string][])
           .filter(([id, nome]) => id !== autor && (todos || marcados.has(nome.toLowerCase())))
           .map(([id]) => id));
@@ -954,5 +972,5 @@ export async function registrarTempoReal(
       .catch(() => console.error("Falha ao sincronizar presença."));
   }
 
-  return { mensagem, amizades, direta, presenca, servidores, canais, convites, expulsar };
+  return { mensagem, amizades, direta, presenca, servidores, canais, convites, expulsar, tirar, naChamada };
 }

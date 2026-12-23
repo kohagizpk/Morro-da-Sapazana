@@ -29,6 +29,7 @@
 .convites p:empty { display: none; }
 .convites p[role] { margin-top: 12px; }
 .convites p[role=alert] { color: var(--erro-campo); }
+.convites .apagar { color: var(--erro-campo); }
 .convites button { cursor: pointer; }
 .convites button:disabled { opacity: .6; cursor: not-allowed; }
 .convites button:focus-visible, .convites input:focus { outline: 2px solid var(--destaque); outline-offset: 2px; }
