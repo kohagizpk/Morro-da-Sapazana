@@ -48,16 +48,20 @@ export default function AvisoAtualizacao() {
         // Sem internet ou GitHub fora do ar: tenta de novo na próxima hora.
       }
     }
-    void verificar(procurar);
-    const relogio = setInterval(() => void verificar(procurar), INTERVALO_MS);
+    const consultar = () => void verificar(procurar);
+    consultar();
+    window.addEventListener("online", consultar);
+    const relogio = setInterval(consultar, INTERVALO_MS);
     return () => {
       ativo = false;
+      window.removeEventListener("online", consultar);
       clearInterval(relogio);
     };
   }, []);
 
   if (estado.fase === "nada" || (estado.fase === "disponivel" && dispensada === estado.versao.nova)) return null;
   const { versao } = estado;
+  const aviso = versao.instalar ? "atualizacaoAutomatica" : versao.pacote ? "atualizacaoPacote" : "atualizacaoAtual";
 
   async function atualizar() {
     if (!versao.instalar) {
@@ -80,10 +84,12 @@ export default function AvisoAtualizacao() {
         <p id="atualizacao-titulo" className="atualizacao__titulo">{t("atualizacaoTitulo")}</p>
         <p>
           {estado.fase === "baixando"
-            ? t("atualizacaoBaixando", { nova: versao.nova, progresso: estado.porcento === null ? "…" : ` (${estado.porcento}%)` })
+            ? estado.porcento === 100
+              ? t("atualizacaoInstalando", { nova: versao.nova })
+              : t("atualizacaoBaixando", { nova: versao.nova, progresso: estado.porcento === null ? "…" : ` (${estado.porcento}%)` })
             : estado.fase === "erro"
               ? t("atualizacaoErro")
-              : t(versao.pacote ? "atualizacaoPacote" : "atualizacaoAtual", { atual: versao.atual, nova: versao.nova })}
+              : t(aviso, { atual: versao.atual, nova: versao.nova })}
         </p>
         {estado.fase !== "baixando" && (
           <div className="atualizacao__acoes">

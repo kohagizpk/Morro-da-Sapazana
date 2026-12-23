@@ -2,6 +2,7 @@
 // O estado vem de conversa.ts (memória). Texto sempre como texto React: nada de
 // HTML, Markdown, links automáticos ou prévias. GIFs e anexos só pelo campo
 // media da mensagem, já conferido (domínio do GIF, tipo do anexo).
+import { appCelular, salvarNoCelular } from "../nativo";
 import { TextoComMarcacoes, useSugestoes, type CarregarMarcaveis } from "./Marcacoes";
 import { lerMarcacoes } from "@sapazana/shared";
 import { formatoDeData, lerIdioma, localeAtual } from "../idioma";
@@ -425,6 +426,11 @@ export default function Conversa({
     // biome-ignore lint/a11y/noStaticElementInteractions: soltar arquivo é um atalho; o botão de anexar faz o mesmo pelo teclado.
     <div
       className={arrastando ? "conversa conversa--arrastando" : "conversa"}
+      onKeyDown={(e) => {
+        if (e.key !== "Escape" || e.defaultPrevented) return;
+        if (painelGif) setPainelGif(false);
+        else setVerFixadas(false);
+      }}
       onDragOver={(e) => {
         if (!comArquivos(e)) return;
         e.preventDefault();
@@ -1113,6 +1119,7 @@ function useFavoritosGif(midia: AcoesMidia | undefined): FavoritosDeGif | undefi
 function ArquivoPrivado({ midia }: { midia: Extract<MidiaMensagem, { kind: "file" }> }) {
   const baixar = useContext(LeitorAnexo);
   const [url, setUrl] = useState<string | null>(null);
+  const conteudo = useRef<Blob | null>(null);
   const [tentativa, tentar] = useState(0);
   const [falha, setFalha] = useState(false);
   const marcador = useRef<HTMLDivElement>(null);
@@ -1128,6 +1135,7 @@ function ArquivoPrivado({ midia }: { midia: Extract<MidiaMensagem, { kind: "file
       const resultado = await baixar({ id, name, size, type }, controle.signal);
       if (controle.signal.aborted) return;
       if (!resultado?.ok) return setFalha(true);
+      conteudo.current = resultado.arquivo;
       local = URL.createObjectURL(resultado.arquivo);
       setUrl(local);
     };
@@ -1174,7 +1182,11 @@ function ArquivoPrivado({ midia }: { midia: Extract<MidiaMensagem, { kind: "file
     );
   }
   return (
-    <a href={url} download={midia.name} className="mensagem__arquivo">
+    <a href={url} download={midia.name} className="mensagem__arquivo" onClick={(e) => {
+      if (!appCelular || !conteudo.current) return;
+      e.preventDefault();
+      void salvarNoCelular(conteudo.current, midia.name);
+    }}>
       Abrir {legenda}
     </a>
   );

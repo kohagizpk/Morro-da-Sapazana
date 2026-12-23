@@ -15,7 +15,7 @@ import {
 import { ALTURAS_DA_LIVE, FPS_DA_LIVE, type AlturaDaLive, type Chamada, type FpsDaLive, type NivelRuido, type OpcoesLive } from "../chamada";
 import { nivelDoSom } from "../falando";
 import Selecao from "./Selecao";
-import { appElectron, nativo, type TelaParaLive } from "../nativo";
+import { appCelular, appElectron, nativo, type TelaParaLive } from "../nativo";
 import { guardarPreferencias, lerPreferencias } from "../preferenciasChamada";
 import {
   type AplicativoComSom,
@@ -363,6 +363,8 @@ export function MenuDaLive({ chamada }: { chamada: Chamada }) {
       </button>
     );
   }
+  // Celular não transmite a tela, só assiste.
+  if (!navigator.mediaDevices?.getDisplayMedia || appCelular) return null;
   return (
     <div className="chamada__ajustes" ref={raiz}>
       <button

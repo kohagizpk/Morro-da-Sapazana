@@ -8,7 +8,7 @@ import type { AbrirPessoa } from "./CartaoPerfil";
 import Contagem from "./Contagem";
 import { MarcaSilenciado } from "./Silenciar";
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject } from "react";
-import { ArrowLeft, CircleAlert, Hash, LoaderCircle, Plus, RotateCw } from "lucide-react";
+import { CircleAlert, Hash, LoaderCircle, Plus, RotateCw } from "lucide-react";
 import { NOME_CANAL_MAXIMO } from "@sapazana/shared";
 import type { Canal, Moderacao, Servidor, TipoCanal } from "../api";
 import type { EstadoConversa } from "../conversa";
@@ -137,7 +137,6 @@ export function VisaoCanal({
   acoes,
   tempoReal,
   aoReconectar,
-  aoVoltar,
   aoAbrirPessoa,
   midia,
   moderacao,
@@ -157,8 +156,6 @@ export function VisaoCanal({
   acoes: AcoesConversa;
   tempoReal: EstadoTempoReal;
   aoReconectar: () => void;
-  // Só na janela estreita: volta para a lista de canais.
-  aoVoltar?: () => void;
 }) {
   const barra = () => (
     <div className="conversa__barra">
@@ -168,12 +165,6 @@ export function VisaoCanal({
           Canal de texto de <strong data-nao-traduzir>{servidor.name}</strong>
         </span>
       </p>
-      {aoVoltar && (
-        <button type="button" className="botao-conta" onClick={aoVoltar}>
-          <ArrowLeft aria-hidden="true" focusable="false" size={16} />
-          Voltar aos canais
-        </button>
-      )}
     </div>
   );
   return (

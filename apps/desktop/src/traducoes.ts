@@ -132,7 +132,6 @@ export const EN: Record<string, string> = {
   "Canais de texto": "Text channels",
   "Criar canal de texto": "Create text channel",
   "Canal de texto de": "Text channel of",
-  "Voltar aos canais": "Back to channels",
   "Já existe um canal com esse nome neste servidor.": "A channel with that name already exists on this server.",
   "O servidor não aceitou este nome. Confira o texto e tente de novo.": "The server did not accept this name. Check the text and try again.",
   "Aguarde a criação anterior terminar.": "Wait for the previous creation to finish.",

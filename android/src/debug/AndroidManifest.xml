@@ -1,0 +1,4 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Só na versão de teste: abre o site deste computador, sem https. -->
+    <application android:usesCleartextTraffic="true" />
+</manifest>

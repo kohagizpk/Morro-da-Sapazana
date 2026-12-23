@@ -1,0 +1,56 @@
+plugins {
+    id "com.android.application" version "9.5.3"
+}
+
+// A chave que assina o app fica fora do projeto. Sem ela, só a versão de teste é montada.
+// Perder a chave impede atualizar quem já instalou: veja docs/ANDROID.md.
+def assinatura = new Properties()
+def arquivoAssinatura = new File(System.getProperty("user.home"), ".sapazana-android/assinatura.properties")
+if (arquivoAssinatura.exists()) arquivoAssinatura.withInputStream { assinatura.load(it) }
+
+android {
+    namespace = "app.sapazana.celular"
+    compileSdk = 36
+
+    defaultConfig {
+        applicationId = "app.sapazana.celular"
+        minSdk = 29
+        targetSdk = 36
+        versionCode = 1
+        versionName = "0.1.0"
+        buildConfigField "String", "SITE", '"https://morro-da-sapazana.vercel.app/app/"'
+    }
+
+    buildFeatures { buildConfig = true }
+
+    signingConfigs {
+        if (!assinatura.isEmpty()) {
+            publicacao {
+                storeFile = new File(arquivoAssinatura.parentFile, assinatura.getProperty("arquivo"))
+                storePassword = assinatura.getProperty("senha")
+                keyAlias = assinatura.getProperty("apelido")
+                keyPassword = assinatura.getProperty("senha")
+            }
+        }
+    }
+
+    buildTypes {
+        debug {
+            applicationIdSuffix = ".teste"
+            // Teste com o site deste computador: -Psite=http://127.0.0.1:1420/ e "adb reverse".
+            if (project.hasProperty("site")) buildConfigField "String", "SITE", "\"${project.property('site')}\""
+        }
+        release {
+            if (!assinatura.isEmpty()) signingConfig = signingConfigs.publicacao
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    implementation "androidx.webkit:webkit:1.18.0"
+}

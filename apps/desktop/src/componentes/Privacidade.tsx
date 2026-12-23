@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { appCelular, salvarNoCelular } from "../nativo";
 import type { GerenciadorSessao } from "../sessao";
 import "./privacidade.css";
 
@@ -22,7 +23,9 @@ function Dados({ aoExcluir, aoBaixar }: Conta) {
     setBaixando(false);
     setFalhouCopia(!r?.ok);
     if (!r?.ok) return;
-    const url = URL.createObjectURL(new Blob([JSON.stringify(r.dados, null, 2)], { type: "application/json" }));
+    const copia = new Blob([JSON.stringify(r.dados, null, 2)], { type: "application/json" });
+    if (appCelular) return void salvarNoCelular(copia, "meus-dados-sapazana.json");
+    const url = URL.createObjectURL(copia);
     const link = document.createElement("a");
     link.href = url;
     link.download = "meus-dados-sapazana.json";

@@ -3334,3 +3334,186 @@ button.servidores__cabeca:hover {
 /* Links nas mensagens */
 .link { color: #6cb2ff; text-decoration: underline; overflow-wrap: anywhere; }
 :root[data-tema="claro"] .link { color: #0a58ca; }
+
+/* ── Celular ─────────────────────────────────────────────────────────────
+   A faixa e a lista ficam numa tela; o que se abre (canal, conversa, chamada,
+   conta) ocupa a tela toda, com o Voltar no topo. */
+.servidores__topo-botao {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  color: var(--texto-suave);
+  cursor: pointer;
+}
+
+.servidores__topo-botao[aria-pressed="true"] {
+  background: var(--botao-conta-hover);
+  color: var(--texto);
+}
+
+@media (max-width: 760px) {
+  .servidores {
+    position: relative;
+  }
+
+  .servidores--aberto {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .servidores--aberto .servidores__faixa {
+    display: none;
+  }
+
+  .servidores__topo {
+    gap: 4px;
+    height: 56px;
+    padding: 0 6px;
+  }
+
+  .servidores__titulo {
+    flex: 1;
+    padding-left: 12px;
+    font-size: 17px;
+  }
+
+  .servidores--aberto .servidores__titulo {
+    padding-left: 2px;
+  }
+
+  .servidores__conteudo {
+    padding: 16px 14px 24px;
+  }
+
+  .servidores__conteudo--conversa {
+    padding: 4px 10px 10px;
+  }
+
+  .servidores__conteudo--chamada {
+    padding: 10px;
+  }
+
+  .canais__origem,
+  .canais__origem > span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* Membros e chat da chamada por cima do conteúdo; o chat traz o próprio topo.
+     O ".servidores" na frente vence imagens.css, que carrega depois. */
+  .servidores--aberto > .membros,
+  .servidores .servidores__area > .chamada__lateral {
+    position: absolute;
+    inset: 56px 0 0;
+    z-index: 5;
+    height: auto;
+    margin: 0;
+    border: 0;
+    border-radius: 0;
+  }
+
+  .servidores .servidores__area > .chamada__lateral {
+    top: 0;
+    padding: 0 10px 10px;
+  }
+
+  .servidores .servidores__area > .chamada__controles {
+    margin: 8px;
+  }
+
+  /* Os menus da chamada saem da base da tela: não cabem ao lado do botão. */
+  .servidores .chamada__botoes .chamada__ajustes {
+    position: static;
+  }
+
+  .servidores .chamada__botoes .chamada__ajustes .chamada__menu {
+    position: fixed;
+    inset: auto 8px 8px;
+    width: auto;
+    z-index: 45;
+    max-width: none;
+    max-height: 75dvh;
+    overflow-y: auto;
+  }
+
+  /* Todos os botões numa linha só, dividindo a largura. */
+  .servidores .chamada__botoes {
+    display: grid;
+    grid-auto-columns: minmax(0, 1fr);
+    grid-auto-flow: column;
+    width: 100%;
+  }
+
+  .servidores .chamada__juntos-form {
+    min-width: 0;
+  }
+}
+
+/* Dedo no lugar do mouse: alvos maiores, sem depender de passar por cima. */
+@media (pointer: coarse) {
+  .servidores .conversa__ferramenta,
+  .servidores .chamada__quadro-botao,
+  .conversa__anexo-tirar {
+    min-width: 40px;
+    height: 40px;
+  }
+
+  /* Acima da mensagem, para o dedo não cobrir o texto dela. */
+  .mensagem .mensagem__ferramentas,
+  .conversa__dia + .mensagem .mensagem__ferramentas {
+    top: -40px;
+  }
+
+  .servidores .mensagem__ferramentas .conversa__ferramenta {
+    min-width: 36px;
+    width: 36px;
+  }
+
+  .servidores .chamada__botoes > .botao-conta,
+  .servidores .chamada__botoes > .chamada__ajustes > .botao-conta {
+    width: 100%;
+    min-width: 40px;
+    height: 44px;
+  }
+
+  .conversa__linha-envio .conversa__midia-botao,
+  .conversa__linha-envio .botao-conta {
+    height: 40px;
+  }
+
+  .menu-contexto__item,
+  .servidores .chamada__menu-item,
+  .membros__item {
+    min-height: 46px;
+  }
+
+  /* O botão do chat fica sempre à vista: o tempo da chamada sai de baixo dele. */
+  .servidores .chamada__tempo {
+    margin-right: 30px;
+  }
+
+  .servidores .chamada__quadro-acoes {
+    opacity: 1;
+  }
+
+  /* Abaixo de 16px alguns navegadores dão zoom ao tocar no campo. */
+  .conversa__campo,
+  .painel-gif__busca,
+  .convites input {
+    font-size: 16px;
+  }
+
+  /* Segurar o dedo abre o menu do app, não a seleção de texto. */
+  .servidores button {
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+  }
+}

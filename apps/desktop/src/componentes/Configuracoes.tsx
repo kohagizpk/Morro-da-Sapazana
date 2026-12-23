@@ -218,12 +218,17 @@ export default function Configuracoes({ tema, aoMudarTema, chamada, aoFechar }: 
           <input type="range" min={0} max={100} step={5} value={Math.round(preferencias.volumeSons * 100)} onChange={(e) => escolherVolumeDosSons(Number(e.target.value) / 100)} />
         </label>
 
+        {/* O app de celular não tem estes avisos: sem opção que não funciona. */}
+        {typeof Notification !== "undefined" && (
+        <>
         <label className="config__marcar">
           <input type="checkbox" checked={preferencias.avisos} aria-describedby="cfg-avisos-nota" onChange={(e) => void mudarAvisos(e.target.checked)} />
           <span>{t("avisos")}</span>
         </label>
         <p id="cfg-avisos-nota" className="chamada__nota">{t("avisosNota")}</p>
         {avisosBloqueados && <p role="alert" className="chamada__nota chamada__nota--erro">{t("avisosBloqueados")}</p>}
+        </>
+        )}
 
         <div className="config__campo">
           <span id="cfg-idioma">{t("idioma")}</span>

@@ -76,8 +76,8 @@ export default function PainelEmoji({ titulo, aoEscolher, fechar }: { titulo: st
           <X aria-hidden="true" focusable="false" size={16} />
         </button>
       </div>
-      {/* biome-ignore lint/a11y/noAutofocus: o painel abre para pesquisar. */}
-      <input className="painel-gif__busca" type="search" autoFocus value={busca} maxLength={60} placeholder="Pesquisar emojis" aria-label="Pesquisar emojis"
+      {/* biome-ignore lint/a11y/noAutofocus: o painel abre para pesquisar. No celular não: o teclado cobriria os emojis. */}
+      <input className="painel-gif__busca" type="search" autoFocus={!window.matchMedia("(pointer: coarse)").matches} value={busca} maxLength={60} placeholder="Pesquisar emojis" aria-label="Pesquisar emojis"
         onChange={(e) => setBusca(e.target.value)} />
       <div className="painel-emoji__grupos">
         {GRUPOS.map((g) => (

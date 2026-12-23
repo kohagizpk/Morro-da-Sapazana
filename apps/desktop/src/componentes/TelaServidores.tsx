@@ -1,7 +1,7 @@
 import ConvitesNaDm, { type AcoesConvitesDaDm } from "./ConvitesNaDm";
 import type { AcoesContatos } from "./Contatos";
 import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore, type FormEvent, type KeyboardEvent, type MouseEvent as EventoMouse, type ReactNode } from "react";
-import { Ban, Settings, CircleAlert, HeadphoneOff, MicOff, ShieldCheck, ShieldOff, UserX, Hash, ImagePlus, Pencil, Ticket, Trash2, UserPlus, LoaderCircle, LogOut, MessageCircle, MessageSquare, Plus, RotateCw, UserRound, Users, Volume2, X } from "lucide-react";
+import { ArrowLeft, Ban, Settings, CircleAlert, HeadphoneOff, MicOff, ShieldCheck, ShieldOff, UserX, Hash, ImagePlus, Pencil, Ticket, Trash2, UserPlus, LoaderCircle, LogOut, MessageCircle, MessageSquare, Plus, RotateCw, UserRound, Users, Volume2, X } from "lucide-react";
 import { NOME_SERVIDOR_MAXIMO } from "@sapazana/shared";
 import type { AlteracaoPerfil, Canal, MudancaDeMembro, PessoaAmizade, Servidor, TipoCanal } from "../api";
 import { inicialDoNome } from "../mensagens";
@@ -33,6 +33,7 @@ import type { Chamada } from "../chamada";
 import { IconeDoServidor, JanelaDoIcone, removerIcone, type AcoesIcone } from "./IconeDoServidor";
 import PainelChamada, { BarraDaChamada, CenaDaChamada, SomDaChamada, useMembrosDaChamada, type AcoesMembros } from "./PainelChamada";
 import Foto from "./Foto";
+import { appCelular, fecharPorCima } from "../nativo";
 import { JanelaApagarServidor, JanelaBanidos, type AcoesBanidos } from "./AdministrarServidor";
 import AvisoVersaoNova from "./AvisoVersaoNova";
 import CartaoPerfil, { type AcoesPerfil, type MenuDaPessoa, type RelacaoAmizade } from "./CartaoPerfil";
@@ -200,6 +201,8 @@ export default function TelaServidores({
   // Botão + que abriu o formulário de canal (recebe o foco ao cancelar).
   const acionadorCanal = useRef<HTMLElement | null>(null);
   const estreita = useSyncExternalStore(assinarJanela, janelaEstreita);
+  // Na janela estreita, os membros abrem por cima do canal ou da lista onde o botão foi tocado.
+  const [membrosEm, setMembrosEm] = useState<string | null>(null);
   // Versões das imagens trocadas nesta janela (a foto nova aparece na hora).
   const [versoesConta, setVersoesConta] = useState<VersoesDaConta>({});
   const [versoesIcone, setVersoesIcone] = useState<Record<string, string>>({});
@@ -638,6 +641,8 @@ export default function TelaServidores({
       : undefined;
   // Lista de membros na direita: só com o servidor aberto e a janela larga.
   const mostrarMembros = !estreita && usuario !== null && ativo !== null && visao === "servidores" && !criando;
+  const localDosMembros = estreita && usuario !== null && ativo !== null && visao === "servidores" && !criando && !criandoCanal && !telaDaChamada ? `${ativo.id}/${canalAtivo?.id ?? ""}` : null;
+  const membrosPorCima = localDosMembros !== null && membrosEm === localDosMembros;
   const ondeDaChamada = [canalDaChamada?.name, servidorDaChamada?.name].filter(Boolean).join(" · ") || "voz";
   const { membros: membrosDaChamada, nomes: nomesDaChamada } = useMembrosDaChamada(chamada, imagens);
   const emChamada = chamada !== null && chamada.fase.fase === "dentro";
@@ -665,6 +670,38 @@ export default function TelaServidores({
       setChatVisto({ serverId: ativo.id, channelId: canal.id });
     }
   }
+  // Janela estreita: o que está aberto ocupa a tela toda, e isto volta um passo.
+  const voltar = !estreita || usuario === null ? null
+    : alvoDoChat ? fecharChat
+    : telaDaChamada ? () => setVerChamada(false)
+    : visao === "conta" ? () => setVisao("servidores")
+    : mostrarAmigos ? (amigo ? () => {
+        const id = amigo.id;
+        escolherAba("todos");
+        requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-amizade="${id}"]`)?.focus());
+      } : null)
+    : criando ? () => fecharCriacao("Criação cancelada.")
+    : criandoCanal ? () => fecharCriacaoCanal("Criação de canal cancelada.")
+    : membrosPorCima ? () => setMembrosEm(null)
+    : canalAtivo ? voltarAosCanais
+    : null;
+  // Botão voltar do Android: o app pergunta aqui; "false" deixa o app ir para o fundo.
+  useEffect(() => {
+    if (!appCelular) return;
+    const alvo = globalThis as { sapazanaVoltar?: () => boolean };
+    alvo.sapazanaVoltar = () => {
+      if (fecharPorCima()) return true;
+      voltar?.();
+      return voltar !== null;
+    };
+    return () => { delete alvo.sapazanaVoltar; };
+  });
+  // O app de celular mantém a chamada viva com a tela bloqueada.
+  const fase = faseChamada?.fase ?? "fora";
+  useEffect(() => {
+    appCelular?.postMessage(JSON.stringify({ tipo: "chamada", ativa: fase !== "fora" }));
+  }, [fase]);
+  useEffect(() => () => appCelular?.postMessage(JSON.stringify({ tipo: "chamada", ativa: false })), []);
   const acoesDoChat = conversaDaChamada?.acoes;
   const chatServidor = alvoDoChat?.serverId;
   const chatCanal = alvoDoChat?.channelId;
@@ -749,7 +786,7 @@ export default function TelaServidores({
   return (
     <NaoLidas.Provider value={naoLidas}>
     <Silenciados.Provider value={{ ids: silenciados, alternar: (id) => void alternarSilencio(id) }}>
-    <div className={chat && !estreita ? "servidores servidores--chat-chamada" : mostrarMembros && !telaDaChamada ? "servidores servidores--membros" : "servidores"}>
+    <div className={chat && !estreita ? "servidores servidores--chat-chamada" : mostrarMembros && !telaDaChamada ? "servidores servidores--membros" : voltar ? "servidores servidores--aberto" : "servidores"}>
       {chamada !== null && <SomDaChamada chamada={chamada} />}
       <nav className="servidores__faixa" aria-label="Servidores">
         <button
@@ -849,16 +886,27 @@ export default function TelaServidores({
 
       <section className="servidores__area" aria-labelledby={mostrarConta ? "titulo-conta" : "titulo-area"}>
         <header className="servidores__topo">
+          {voltar && (
+            <button type="button" className="servidores__topo-botao" aria-label="Voltar" title="Voltar" onClick={voltar}>
+              <ArrowLeft aria-hidden="true" focusable="false" size={22} />
+            </button>
+          )}
           {/* Em "Minha conta" o título vem da própria tela da conta. */}
           {!mostrarConta && (
-            <h1 id="titulo-area" data-nao-traduzir={telaDaChamada || (mostrarAmigos ? amigo : !criando && ativo) ? "" : undefined} ref={titulo} className="servidores__titulo" tabIndex={-1} title={telaDaChamada ? nomeDoChat : tituloDaArea}>
+            <h1 id="titulo-area" data-nao-traduzir={telaDaChamada || (mostrarAmigos ? amigo : !criando && ativo) ? "" : undefined} ref={titulo} className="servidores__titulo" tabIndex={-1} title={telaDaChamada ? canalDaChamada?.name ?? "voz" : tituloDaArea}>
               {telaDaChamada ? (
                 <Volume2 aria-hidden="true" focusable="false" size={20} />
               ) : (
                 canalAtivo && !criandoCanal && !criando && !mostrarAmigos && <Hash aria-hidden="true" focusable="false" size={20} />
               )}
-              {telaDaChamada ? nomeDoChat : tituloDaArea}
+              {telaDaChamada ? canalDaChamada?.name ?? "voz" : tituloDaArea}
             </h1>
+          )}
+          {localDosMembros !== null && (
+            <button type="button" className="servidores__topo-botao" aria-label="Membros do servidor" title="Membros do servidor"
+              aria-pressed={membrosPorCima} onClick={() => setMembrosEm(membrosPorCima ? null : localDosMembros)}>
+              <Users aria-hidden="true" focusable="false" size={20} />
+            </button>
           )}
         </header>
 
@@ -866,7 +914,7 @@ export default function TelaServidores({
           {anuncio}
         </p>
 
-        {estreita && barraDaChamada}
+        {estreita && !telaDaChamada && barraDaChamada}
         {estreita && chat}
         {configAberta && (
           <AvisoVersaoNova>
@@ -940,10 +988,10 @@ export default function TelaServidores({
                   <div className="conversa__barra">
                     <p className="canais__origem"><span>Conversa privada com <strong>@{amigo.user.username}</strong></span></p>
                     <EstadoPessoa estado={amigo.presence} disponivel={tempoReal.fase === "ligado" && !amizades.falhaLeitura} />
-                    <button type="button" className="botao-conta" onClick={() => {
+                    {!estreita && <button type="button" className="botao-conta" onClick={() => {
                       escolherAba("todos");
                       requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-amizade="${amigo.id}"]`)?.focus());
-                    }}>Voltar aos amigos</button>
+                    }}>Voltar aos amigos</button>}
                   </div>
                   <ConvitesNaDm key={amigo.id} amizadeId={amigo.id}
                     servidores={lista} acoes={convites} abrirServidor={escolherServidor} />
@@ -1012,7 +1060,6 @@ export default function TelaServidores({
               acoes={acoesConversa}
               tempoReal={tempoReal}
               aoReconectar={aoReconectar}
-              aoVoltar={estreita ? voltarAosCanais : undefined}
               midia={imagens}
               moderacao={moderacao}
               eu={usuario.username}
@@ -1034,7 +1081,7 @@ export default function TelaServidores({
           </div>
         )}
       </section>
-      {chat && !estreita ? chat : mostrarMembros && !telaDaChamada && ativo && usuario && (
+      {chat && !estreita ? chat : ((mostrarMembros && !telaDaChamada) || membrosPorCima) && ativo && usuario && (
         <ListaMembros servidor={ativo} acoes={imagens} falando={falando} atualizar={canais} meuEstado={`${tempoReal.fase} ${presenca}`} aoAbrir={abrirCartao} moderacao={moderacao} />
       )}
       {cartao && usuario && (

@@ -1,0 +1,18 @@
+<resources>
+    <string name="nome">Morro da Sapazana</string>
+    <string name="chamada_canal">Chamada em andamento</string>
+    <string name="chamada_aviso">Você está em uma chamada. Toque para voltar.</string>
+    <string name="sem_conexao">Não foi possível abrir o Morro.\nConfira a sua internet.</string>
+    <string name="tentar">Tentar de novo</string>
+    <string name="salvo">Salvo em Downloads: %1$s</string>
+    <string name="nao_salvo">Não foi possível salvar o arquivo.</string>
+    <string name="sem_app">Nenhum aplicativo abre isso neste celular.</string>
+    <color name="fundo">#0d0c11</color>
+    <color name="icone_fundo">#6a35e0</color>
+    <style name="Tema" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/fundo</item>
+        <item name="android:statusBarColor">@color/fundo</item>
+        <item name="android:navigationBarColor">@color/fundo</item>
+        <item name="android:colorAccent">#7337e1</item>
+    </style>
+</resources>
