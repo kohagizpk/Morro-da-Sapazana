@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 540" fill="none" stroke="#18151e" stroke-linejoin="round" stroke-linecap="round" stroke-width="3.4">
+  <defs>
+    <pattern id="pontos" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(25)">
+      <circle cx="3.5" cy="3.5" r="1.3" fill="#672ada" stroke="none"/>
+    </pattern>
+    <path id="brilho" d="M0 -34Q4 -5 27 0Q4 4 0 34Q-4 4 -27 0Q-4 -5 0 -34Z"/>
+  </defs>
+  <circle cx="306" cy="276" r="219" fill="#18151e"/>
+  <circle cx="300" cy="268" r="219" fill="#bea3ff"/>
+  <path fill="url(#pontos)" opacity=".52" stroke="none" d="M421 88A219 219 0 0 1 138 416Q408 515 421 88"/>
+  <path stroke-width="2.5" d="M131 189C-208 504 560 294 565 177Q566 150 498 159"/>
+  <g transform="translate(5 49) scale(.88) rotate(-13 50 40)">
+    <path fill="#18151e" d="M43 80C-13 67 -2 4 60 5S141 73 82 81L92 103Z"/>
+    <path fill="#fffdf4" d="M40 74C-16 61 -5 -2 57 0S138 67 79 75L89 97Z"/>
+    <g stroke="none" fill="#672ada">
+      <circle cx="32" cy="37" r="7"/><circle cx="57" cy="37" r="7"/><circle cx="82" cy="37" r="7"/>
+    </g>
+  </g>
+  <g transform="translate(464 317) rotate(12 60 45)">
+    <path fill="#18151e" d="M28 6H99Q122 6 122 29V62Q122 85 99 85H53L26 105V85Q5 85 5 62V29Q5 6 28 6Z"/>
+    <path fill="#65e3c3" d="M24 1H95Q118 1 118 24V57Q118 80 95 80H49L22 100V80Q1 80 1 57V24Q1 1 24 1Z"/>
+    <path stroke-width="6.5" d="M24 37V45M36 30V52M48 19V63M60 32V50M72 24V58M84 30V52M96 37V45"/>
+  </g>
+  <use href="#brilho" x="405" y="48" fill="#ffcf48" transform="rotate(10 405 48)"/>
+  <use href="#brilho" x="115" y="420" fill="#ffcf48" transform="rotate(-10 115 420)"/>
+  <use href="#brilho" fill="#18151e" transform="translate(63 392) scale(.48)"/>
+  <use href="#brilho" fill="#672ada" transform="translate(542 269) scale(.58)"/>
+  <use href="#brilho" fill="#18151e" transform="translate(360 29) scale(.37)"/>
+  <path stroke-width="5" d="M72 214 34 201M85 179 63 159M65 242 44 246M530 96 557 68M541 117 580 108M508 72 518 42"/>
+  <path stroke-width="4" d="M390 495C494 528 503 441 462 461C430 478 481 511 530 466"/>
+</svg>

@@ -118,12 +118,15 @@ body {
 
 /* ── Painel de arte ────────────────────────────────────────────────────── */
 .arte {
+  --papel-ponto: #e6e2db;
   container-type: inline-size;
+  position: relative;
+  padding: 44px 0 2vh;
+  justify-content: center;
   display: flex;
   flex-direction: column;
   min-height: 0;
   overflow: hidden;
-  border-right: 1px solid color-mix(in srgb, var(--tinta) 10%, transparent);
   background-color: var(--papel);
   /* Retícula discreta: pontos pequenos numa grade de 6 px, sem imagem externa. */
   background-image: radial-gradient(circle, var(--papel-ponto) 0.9px, transparent 1.4px);
@@ -136,26 +139,16 @@ body {
   flex: none;
   align-items: center;
   justify-content: space-between;
-  padding: 20px 22px 0;
+  position: absolute;
+  inset: 20px 22px auto;
 }
 
 .arte__selo {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
   font-family: ui-monospace, "DejaVu Sans Mono", "Cascadia Mono", Consolas, monospace;
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.14em;
   line-height: 1;
-}
-
-.arte__selo::before {
-  content: "";
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: #0e9876;
 }
 
 .arte__faixa {
@@ -173,7 +166,8 @@ body {
   margin: 0;
   /* O título acompanha a largura do painel, mas não cresce demais em janelas baixas. */
   font-size: min(23.5cqi, 16vh);
-  padding: 0.28em 0 0 11.3cqi;
+  align-self: center;
+  padding-top: 0.35em;
   font-family: "Barlow Condensed", "Arial Narrow", sans-serif;
   font-style: italic;
   font-weight: 900;
@@ -201,26 +195,44 @@ body {
   display: flex;
   flex: 1 1 0;
   min-height: 0;
-  padding-top: 4px;
+  max-height: 85cqi;
+  padding-top: 1vh;
+  background: url("./assets/baloes.svg") center / contain no-repeat content-box;
 }
 
+/* O quadrado do gato ocupa 79% da largura da arte (600 × 540). */
 .arte__gato img {
-  width: 100%;
-  height: 100%;
+  width: 79%;
+  height: 87.78%;
+  margin: auto;
   object-fit: contain;
-  object-position: 50% 100%;
-  filter: drop-shadow(0 12px 18px rgb(20 19 22 / 0.1));
   user-select: none;
 }
 
 /* ── Conteúdo ──────────────────────────────────────────────────────────── */
 .conteudo {
   display: flex;
+  background: radial-gradient(ellipse at 85% 0%, #7337e111, transparent 55%), var(--fundo);
+  color: var(--texto);
   flex-direction: column;
   min-width: 0;
   min-height: 0;
   overflow-x: hidden;
   overflow-y: auto;
+}
+
+[data-tema="escuro"] .conteudo {
+  --fundo: #18181c;
+  --texto: #f7f6fb;
+  --texto-suave: #b5b2c2;
+  --destaque: #bf9aff;
+  --seletor-fundo: #0e0d13;
+  --seletor-ativo: #2d2938;
+  --seletor-inativo: #aaa9b6;
+  --campo-fundo: #121117;
+  --campo-borda: #413e4d;
+  --campo-dica: #9c98ac;
+  --linha: #32303c;
 }
 
 .conteudo__topo {
@@ -243,12 +255,21 @@ body {
   max-width: 374px;
 }
 
+.conteudo__coluna::before {
+  content: "";
+  display: block;
+  width: 56px;
+  height: 52px;
+  margin: 0 0 20px -3px;
+  background: url("./assets/gatinho.svg") center / contain no-repeat;
+}
+
 .conteudo__titulo {
   margin: 0;
   font-size: 36px;
   font-weight: 700;
   line-height: 1.15;
-  letter-spacing: -0.03em;
+  letter-spacing: -0.045em;
 }
 
 .conteudo__subtitulo {
@@ -263,7 +284,12 @@ body {
   display: flex;
   flex-direction: column;
   gap: 22px;
-  margin-top: 21px;
+  margin-top: 28px;
+}
+
+.formulario .campo__caixa {
+  height: 52px;
+  border-radius: 12px;
 }
 
 .campo__rotulo {
@@ -393,18 +419,16 @@ body {
   align-items: center;
   justify-content: center;
   gap: 9px;
-  height: 49px;
-  margin-top: 5px;
+  height: 52px;
+  margin-top: 4px;
   border: 0;
-  border-radius: 10px;
+  border-radius: 12px;
   background: var(--acao);
   color: var(--acao-texto);
   font: inherit;
   font-size: 15px;
   font-weight: 700;
-  box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 0.16),
-    0 2px 8px rgb(115 55 225 / 0.24);
+  box-shadow: inset 0 1px #ffffff30, 0 3px #4c20a0;
   cursor: pointer;
   transition:
     background-color var(--duracao) ease,
@@ -467,7 +491,7 @@ body {
 
 /* "Ainda não tem uma conta? Criar conta" / "Já tem uma conta? Entrar" */
 .troca {
-  margin: -6px 0 0;
+  margin: 3px 0 0;
   color: var(--seletor-inativo);
   font-size: 14px;
   line-height: 20px;
@@ -534,6 +558,18 @@ body {
 .seletor-tema__botao[aria-pressed="true"] {
   background: var(--seletor-ativo);
   color: var(--texto);
+}
+
+.conteudo .seletor-tema {
+  border-radius: 13px;
+}
+
+.conteudo .seletor-tema__botao {
+  border-radius: 10px;
+}
+
+.conteudo .seletor-tema__botao[aria-pressed="true"] svg {
+  color: var(--destaque);
 }
 
 .seletor-tema__botao:focus-visible {
@@ -994,25 +1030,24 @@ body {
   .arte {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
-    grid-template-rows: auto 1fr;
-    height: min(220px, 34vh);
+    padding: 0;
+    height: min(195px, 24vh, 46vw);
   }
 
   .arte__topo {
-    grid-column: 1 / -1;
+    display: none;
   }
 
   .arte__titulo {
     align-self: center;
-    font-size: min(13cqi, 10vh);
-    padding-left: 22px;
+    font-size: min(13cqi, 10vh, 78px);
+    justify-self: center;
   }
 
   .arte__gato {
     height: 100%;
-    max-width: 44cqi;
-    aspect-ratio: 1;
-    padding: 0 12px 0 0;
+    width: min(44cqi, 235px);
+    padding: 4px 10px 4px 0;
   }
 
   .conteudo__topo {
@@ -1020,7 +1055,7 @@ body {
   }
 
   .conteudo__centro {
-    padding: 24px 20px 32px;
+    padding: 20px 20px 32px;
   }
 
   .conteudo__titulo {
@@ -1059,6 +1094,12 @@ body {
     margin-left: 0;
     margin-right: 0;
   }
+}
+
+@media (max-width: 760px), (max-height: 740px) {
+  .conteudo__coluna::before { display: none; }
+  .formulario { margin-top: 21px; }
+  .formulario .campo__entrada { font-size: 16px; }
 }
 
 /* Janela muito estreita: o nome vai para baixo do avatar e usa a largura toda. */
@@ -1128,7 +1169,9 @@ body {
   min-height: 0;
   width: 100%;
   margin: 0;
-  padding: 2px 0;
+  /* O contorno de seleção e o foco ocupam 4px fora do ícone. */
+  padding: 5px 0;
+  scroll-padding-block: 5px;
   overflow-y: auto;
   /* Rola com a roda e com Tab, sem a barra roubar a largura dos ícones. */
   scrollbar-width: none;
