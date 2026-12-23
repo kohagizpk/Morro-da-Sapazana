@@ -21,7 +21,7 @@
   },
   "type": "module",
   "scripts": {
-    "dev": "node --conditions=sapazana-fonte src/server.ts",
+    "dev": "node --env-file-if-exists=../../.env --conditions=sapazana-fonte src/server.ts",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.test.json",
     "build": "npm run build -w @sapazana/shared && node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\" && tsc",
     "start": "node dist/server.js",

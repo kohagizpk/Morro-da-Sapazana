@@ -1,6 +1,7 @@
 // Soundboard da chamada: botão ao lado do Juntos, painel com os sons do servidor
 // (carregados só ao abrir), volume próprio e, para dono e admins, adicionar e apagar.
 // O som toca para todos pelo servidor (Chamada.tocarSom); aqui só a tela.
+import { useFecharFora } from "./useFecharFora";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { Music, Plus, SmilePlus, Trash2, Volume2, VolumeX } from "lucide-react";
 import { codificarMp3, decodificarAudio, TRECHO_MAXIMO_S } from "../cortarAudio.ts";
@@ -12,7 +13,8 @@ import type { Chamada } from "../chamada";
 import type { GerenciadorSessao } from "../sessao";
 import { guardarPreferencias } from "../preferenciasChamada";
 
-export type AcoesSons = Pick<GerenciadorSessao, "listarSons" | "enviarSom" | "apagarSom">;
+// As ações do Juntos vêm junto: os dois botões ficam na mesma barra da chamada.
+export type AcoesSons = Pick<GerenciadorSessao, "listarSons" | "enviarSom" | "apagarSom" | "buscarNoYoutube" | "lerFilaJuntos" | "mudarFilaJuntos" | "salvarProgressoJuntos">;
 export interface DadosDeSons {
   acoes: AcoesSons;
   idConta: string;
@@ -101,23 +103,7 @@ export function BotaoSoundboard({ chamada, sons }: { chamada: Chamada; sons: Dad
     return () => controle.abort();
   }, [aberto, serverId, sons.acoes, chamada]);
 
-  useEffect(() => {
-    if (!aberto) return;
-    const fora = (e: MouseEvent) => {
-      if (!raiz.current?.contains(e.target as Node)) setAberto(false);
-    };
-    const tecla = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
-      setAberto(false);
-      gatilho.current?.focus();
-    };
-    document.addEventListener("mousedown", fora);
-    document.addEventListener("keydown", tecla);
-    return () => {
-      document.removeEventListener("mousedown", fora);
-      document.removeEventListener("keydown", tecla);
-    };
-  }, [aberto]);
+  useFecharFora(aberto, raiz, () => setAberto(false));
 
   // Saiu da chamada com o painel aberto: fecha.
   useEffect(() => {

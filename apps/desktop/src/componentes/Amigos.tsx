@@ -4,7 +4,7 @@ import { AcoesDaPessoa, ListaBloqueados, type AcoesContatos } from "./Contatos";
 // amizades.ts (memória). Nomes sempre como texto React; nunca mostra UUID.
 // A sessão sincroniza as listas ao receber avisos ou reconectar.
 import { type Presenca, presencaValida } from "@sapazana/shared";
-import { useEffect, useRef, useState, type FormEvent, type RefObject } from "react";
+import { Fragment, useEffect, useRef, useState, type FormEvent, type RefObject } from "react";
 import { Check, CircleAlert, CircleCheck, LoaderCircle, RotateCw, Send, UserPlus, Users, X } from "lucide-react";
 import { DIRETA, urlDaImagem, type AcaoAmizade, type PessoaAmizade } from "../api";
 import Contagem from "./Contagem";
@@ -30,6 +30,30 @@ type Aviso = { tipo: "status" | "alerta"; texto: string } | null;
 const NOMES_ABAS = { todos: "Todos", recebidas: "Recebidas", enviadas: "Enviadas" } as const;
 
 const ROTULOS = { online: "Online", away: "Ausente", dnd: "Não perturbe", offline: "Offline" };
+
+// Bolinha no canto da foto. Sem rótulo quando o texto do status já está ao lado.
+export function BolinhaStatus({ estado, disponivel, rotulo = false }: { estado?: Presenca; disponivel: boolean; rotulo?: boolean }) {
+  const valor = estado ?? "offline";
+  return (
+    <span className="avatar-status__bolinha" data-estado={disponivel ? valor : "incerto"} title={disponivel ? ROTULOS[valor] : undefined} aria-hidden={rotulo ? undefined : true}>
+      {rotulo && disponivel && <span className="sr-only">{ROTULOS[valor]}</span>}
+    </span>
+  );
+}
+
+// Como no Discord: quem está conectado (inclusive ausente e não perturbe) vem antes de quem está offline.
+export function porStatus<T>(itens: T[], estado: (item: T) => Presenca | undefined) {
+  const online = itens.filter((item) => estado(item) !== undefined);
+  const offline = itens.filter((item) => estado(item) === undefined);
+  const titulo = (nome: string, total: number) => (
+    <li key={nome} className="status__titulo">
+      {nome}
+      {` — ${total}`}
+    </li>
+  );
+  return { itens: [...online, ...offline], titulo: (indice: number) =>
+    indice === 0 && online.length > 0 ? titulo("Online", online.length) : indice === online.length ? titulo("Offline", offline.length) : null };
+}
 
 export function EstadoPessoa({ estado, disponivel }: { estado?: Presenca; disponivel: boolean }) {
   const valor = estado ?? "offline";
@@ -195,18 +219,21 @@ function Situacao({ estado, aoAtualizar }: { estado: EstadoAmizades; aoAtualizar
   );
 }
 
-function Pessoa({ pessoa, estado }: { pessoa: PessoaAmizade; estado?: React.ReactNode }) {
+function Pessoa({ pessoa, estado, bolinha }: { pessoa: PessoaAmizade; estado?: React.ReactNode; bolinha?: React.ReactNode }) {
   return (
     <span className="amigos__pessoa">
-      <Foto
-        url={urlDaImagem({ tipo: "avatar", id: pessoa.id })}
-        className="servidores__avatar servidores__foto"
-        fallback={
-          <span className="servidores__avatar" aria-hidden="true">
-            {inicialDoNome(pessoa.username)}
-          </span>
-        }
-      />
+      <span className="avatar-status">
+        <Foto
+          url={urlDaImagem({ tipo: "avatar", id: pessoa.id })}
+          className="servidores__avatar servidores__foto"
+          fallback={
+            <span className="servidores__avatar" aria-hidden="true">
+              {inicialDoNome(pessoa.username)}
+            </span>
+          }
+        />
+        {bolinha}
+      </span>
       <span className="amigos__nomes">
         <span className="amigos__nome">{pessoa.displayName}</span>
         <span className="amigos__arroba">@{pessoa.username}</span>
@@ -268,6 +295,9 @@ function ListaAmigos({
     enviadas: "Nenhuma solicitação enviada aguardando resposta.",
   }[aba];
 
+  // Sem a presença (desconectado) ou em pedidos pendentes, não há o que dividir.
+  const grupos = aba === "todos" && conectado && !estado.falhaLeitura ? porStatus(itens, (item) => item.presence) : null;
+
   return (
     <section className="amigos__secao" aria-labelledby="titulo-lista-amigos">
       <h2 id="titulo-lista-amigos" ref={titulo} tabIndex={-1} className="amigos__titulo">
@@ -285,8 +315,10 @@ function ListaAmigos({
         </div>
       ) : (
         <ul ref={lista} className="amigos__lista" aria-labelledby="titulo-lista-amigos">
-          {itens.map((item, indice) => (
-            <li key={item.id} className="amigos__linha" data-linha="">
+          {(grupos?.itens ?? itens).map((item, indice) => (
+            <Fragment key={item.id}>
+            {grupos?.titulo(indice)}
+            <li className="amigos__linha" data-linha="" data-offline={grupos && !item.presence ? "" : undefined}>
               <AcoesDaPessoa id={item.id} nome={item.user.username} amigo={aba === "todos"} contatos={contatos}
                 aoConcluir={() => {
                   aoAlterarContato();
@@ -295,7 +327,8 @@ function ListaAmigos({
                 {aba === "todos" ? (
                   // Como no Discord: clicar em qualquer parte da pessoa abre a conversa.
                   <button type="button" className="amigos__abrir" data-amizade={item.id} title={`Conversar com @${item.user.username} (botão direito: opções)`} onClick={() => aoConversar(item.id)}>
-                    <Pessoa pessoa={item.user} estado={<EstadoPessoa estado={item.presence} disponivel={conectado && !estado.falhaLeitura} />} />
+                    <Pessoa pessoa={item.user} bolinha={<BolinhaStatus estado={item.presence} disponivel={conectado && !estado.falhaLeitura} />}
+                      estado={<EstadoPessoa estado={item.presence} disponivel={conectado && !estado.falhaLeitura} />} />
                     <MarcaSilenciado id={item.id} />
                     <Contagem chave={`${DIRETA}/${item.id}`} />
                   </button>
@@ -325,6 +358,7 @@ function ListaAmigos({
                 </span>
               )}
             </li>
+            </Fragment>
           ))}
         </ul>
       )}

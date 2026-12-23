@@ -86,7 +86,7 @@ class SocketFalso implements SocketTempoReal {
   // Pedidos de aviso ao conectar (notices.enable) ficam à parte: estes testes olham a ordem dos canais.
   readonly pedidosDeAviso: string[] = [];
   send(texto: string) {
-    if (texto === '{"type":"notices.enable"}') this.pedidosDeAviso.push(texto);
+    if (texto === '{"type":"notices.enable"}' || texto === '{"type":"mentions.enable"}') this.pedidosDeAviso.push(texto);
     else this.enviados.push(texto);
   }
   close(codigo?: number) {

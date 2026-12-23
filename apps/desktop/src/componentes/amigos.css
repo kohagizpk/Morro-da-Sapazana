@@ -378,6 +378,32 @@
   background: linear-gradient(white, white) center / 5px 2px no-repeat #e34255;
 }
 
+.avatar-status {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+}
+.avatar-status__bolinha {
+  position: absolute;
+  left: -3px;
+  bottom: -3px;
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--superficie-barra);
+  border-radius: 50%;
+  background: #80848e;
+}
+.avatar-status__bolinha[data-estado="online"] { background: var(--turquesa); }
+.avatar-status__bolinha[data-estado="away"] {
+  background: radial-gradient(circle at 25% 25%, var(--superficie-barra) 45%, #e4a62d 50%);
+}
+.avatar-status__bolinha[data-estado="dnd"] {
+  background: linear-gradient(white, white) center / 6px 2px no-repeat #e34255;
+}
+.avatar-status__bolinha[data-estado="offline"] {
+  background: radial-gradient(circle, var(--superficie-barra) 30%, #80848e 36%);
+}
+
 .amigos > details > summary {
   width: fit-content;
   padding: 8px;
@@ -392,3 +418,18 @@
   flex-basis: 100%;
   margin: 0;
 }
+
+/* Na lista, a bolinha da foto já mostra o status: o texto fica sem ponto. */
+.amigos__pessoa .presenca::before { display: none; }
+
+.status__titulo {
+  list-style: none;
+  padding: 12px 8px 4px;
+  color: var(--texto-suave);
+  font-size: 13px;
+  font-weight: 600;
+}
+/* Offline fica apagado, como no Discord. */
+[data-offline] .avatar-status,
+[data-offline] .amigos__nome,
+[data-offline] .membros__nome { opacity: 0.45; }

@@ -1,6 +1,7 @@
 // 2.1 · Telas da chamada de voz: a lista no servidor aberto (quem está em cada
 // canal e Entrar), a barra com Mutar e Sair que acompanha a pessoa em qualquer
 // tela, e o som das outras pessoas. O motor está em ../chamada.ts.
+import { Cronometro, JanelaStatusDaChamada } from "./StatusChamada";
 import type { AbrirPessoa } from "./CartaoPerfil";
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import {
@@ -246,6 +247,7 @@ export default function PainelChamada({
   const aqui = fase.fase !== "fora" && fase.serverId === servidor.id ? fase.channelId : null;
   // Canal de voz sobre o qual alguém está sendo arrastado (admin movendo uma pessoa).
   const [soltarEm, setSoltarEm] = useState<string | null>(null);
+  const [editandoStatus, setEditandoStatus] = useState(false);
 
   return (
     <section aria-labelledby="titulo-canais-voz">
@@ -281,6 +283,7 @@ export default function PainelChamada({
           {canais.map((canal) => {
             const participantes = ativas.find((c) => c.channelId === canal.id)?.participants ?? [];
             const estouAqui = aqui === canal.id;
+            const info = participantes.length > 0 ? chamada.infoDe(canal.id) : undefined;
             return (
               <li
                 key={canal.id}
@@ -327,7 +330,7 @@ export default function PainelChamada({
                   <Contagem chave={`${servidor.id}/${canal.id}`} />
                   {participantes.length > 0 && (
                     <span className="chamada__contagem">
-                      {participantes.length}
+                      {info ? <Cronometro desde={info.desde} /> : participantes.length}
                       <span className="sr-only">{participantes.length === 1 ? " pessoa na chamada" : " pessoas na chamada"}</span>
                     </span>
                   )}
@@ -336,6 +339,13 @@ export default function PainelChamada({
                   <button type="button" className="chamada__ver-chat" aria-label={`Ver o chat de ${canal.name}`} title="Ver o chat" onClick={() => aoVerChat(canal)}>
                     <MessageSquare aria-hidden="true" focusable="false" size={15} />
                   </button>
+                )}
+                {info && estouAqui ? (
+                  <button type="button" className="chamada__status" title="Mudar o status da chamada" onClick={() => setEditandoStatus(true)}>
+                    {info.status || "Definir status"}
+                  </button>
+                ) : (
+                  info?.status && <p className="chamada__status">{info.status}</p>
                 )}
                 {participantes.length > 0 && (
                   <ul className="chamada__pessoas" aria-label={`Pessoas na chamada de ${canal.name}`}>
@@ -348,6 +358,9 @@ export default function PainelChamada({
             );
           })}
         </ul>
+      )}
+      {editandoStatus && aqui !== null && (
+        <JanelaStatusDaChamada atual={chamada.infoDe(aqui)?.status ?? ""} aoSalvar={(texto) => chamada.definirStatus(texto)} fechar={() => setEditandoStatus(false)} />
       )}
     </section>
   );
@@ -419,7 +432,7 @@ export function BotoesDaChamada({ chamada, sons }: { chamada: Chamada; sons?: Da
             {camera}
           </button>
           <MenuDaLive chamada={chamada} />
-          <BotaoJuntos chamada={chamada} />
+          <BotaoJuntos chamada={chamada} acoes={sons?.acoes} />
           {sons && <BotaoSoundboard chamada={chamada} sons={sons} />}
         </>
       )}

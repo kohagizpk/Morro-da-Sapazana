@@ -50,7 +50,7 @@ export function enderecoExterno(link: LinkJuntos): string {
 }
 
 export function nomeDoLink(link: LinkJuntos): string {
-  if (link.tipo === "youtube") return "Vídeo do YouTube";
+  if (link.tipo === "youtube") return link.musica ? "Música do YouTube" : "Vídeo do YouTube";
   if (link.tipo === "soundcloud")
     return link.caminho.includes("/sets/") ? "Playlist do SoundCloud" : "Faixa do SoundCloud";
   const tipo = link.caminho.split("/")[1];

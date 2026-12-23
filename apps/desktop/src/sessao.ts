@@ -1,6 +1,6 @@
 import { consultarTurn, aceitarConviteDireto, listarConvitesDiretos, gerarConviteDireto, listarAmigos as buscarAmigos } from "./api.ts";
 import type { Presenca } from "@sapazana/shared";
-import { agirNaMensagem, listarFixadas, silenciar, trocarSenha, alterarContato, alterarMembro, expulsarMembro, lerModeracao, consultarPerfilDe, desfavoritarGif, DIRETA, baixarAnexo, enviarAnexo, enviarImagem, favoritarGif, listarBloqueados, listarFavoritosGif, listarMembros, listarSons, enviarSom, apagarSom, baixarSom, pesquisarGifs, removerImagem, type AcaoContato, type AlvoImagem, type Gif, type MudancaDeMembro } from "./api.ts";
+import { agirNaMensagem, listarFixadas, silenciar, trocarSenha, alterarContato, alterarMembro, expulsarMembro, lerModeracao, consultarPerfilDe, desfavoritarGif, DIRETA, baixarAnexo, enviarAnexo, enviarImagem, favoritarGif, listarBloqueados, listarFavoritosGif, listarMembros, listarSons, enviarSom, apagarSom, baixarSom, buscarNoYoutube, lerFilaJuntos, mudarFilaJuntos, salvarProgressoJuntos, type AcaoDaFila, pesquisarGifs, removerImagem, type AcaoContato, type AlvoImagem, type Gif, type MudancaDeMembro } from "./api.ts";
 // Sessão do aplicativo (1.1c.5), só na memória.
 //
 // - O token do login fica num campo privado deste objeto: nunca vai para o
@@ -526,6 +526,7 @@ export class GerenciadorSessao {
             novidade: ({ serverId, channelId }) => this.conversas.novidade(serverId, channelId),
             novidadeDaChamada: ({ serverId, channelId }) => this.conversaDaChamada.novidade(serverId, channelId),
             chatNovo: (aviso) => this.#chatNovo(aviso),
+            marcado: (aviso) => this.#chatNovo(aviso, true),
             semAcesso: ({ serverId, channelId }) => this.conversas.perdeuAcesso(serverId, channelId),
             indisponivel: () => this.conversas.indisponivel(),
             // 4003 chega quando o prazo antigo da conexão acaba antes da
@@ -633,7 +634,7 @@ export class GerenciadorSessao {
     else copia.delete(id);
     this.#silenciados = copia;
     // O que já estava contado some junto.
-    if (ligar) this.#naoLidas = new Map([...this.#naoLidas].filter(([chave]) => !chave.split("/").includes(id)));
+    if (ligar) this.#naoLidas = new Map([...this.#naoLidas].filter(([chave]) => !chave.replace("@", "").split("/").includes(id)));
     this.#avisar();
     return true;
   };
@@ -654,14 +655,17 @@ export class GerenciadorSessao {
     if (!this.#naoLidas.has(chave)) return;
     const copia = new Map(this.#naoLidas);
     copia.delete(chave);
+    copia.delete(`@${chave}`);
     this.#naoLidas = copia;
     this.#avisar();
   };
 
   // Mensagem de outra pessoa numa conversa que não está à vista: conta e toca o som.
-  #chatNovo({ serverId, channelId, from }: { serverId: string | null; channelId: string; from: string }): void {
+  // marcado: veio de "chat.mention". Fura o silêncio; sem silêncio, o "chat.new" já contou e tocou.
+  #chatNovo({ serverId, channelId, from }: { serverId: string | null; channelId: string; from: string }, marcado = false): void {
     if (from === this.#idDaConta) return;
-    if (this.#silenciados.has(channelId) || (serverId !== null && this.#silenciados.has(serverId))) return;
+    const silenciado = this.#silenciados.has(channelId) || (serverId !== null && this.#silenciados.has(serverId));
+    if (silenciado && !marcado) return;
     const servidor = serverId ?? DIRETA;
     // Chat de uma chamada aberto por fora dela: não chega "call.message", então este aviso atualiza.
     if (this.chamada?.fase.fase !== "dentro") this.conversaDaChamada.novidade(servidor, channelId);
@@ -670,8 +674,14 @@ export class GerenciadorSessao {
     );
     if (aberta && typeof document !== "undefined" && document.visibilityState === "visible") return;
     const chave = `${servidor}/${channelId}`;
-    this.#naoLidas = new Map(this.#naoLidas).set(chave, (this.#naoLidas.get(chave) ?? 0) + 1);
+    const copia = new Map(this.#naoLidas);
+    // "@chave" é o sinal de marcação; a contagem fica na chave normal.
+    if (marcado) copia.set(`@${chave}`, 1);
+    const contar = !marcado || silenciado;
+    if (contar) copia.set(chave, (copia.get(chave) ?? 0) + 1);
+    this.#naoLidas = copia;
     this.#avisar();
+    if (!contar) return;
     if (!this.chamada?.surdo) tocarSom("mensagem");
   }
   readonly listarBloqueados = (sinal: AbortSignal) => this.#comToken((token, s) => listarBloqueados(token, { sinal: s }), sinal);
@@ -693,6 +703,15 @@ export class GerenciadorSessao {
     this.#comToken((token, sinal) => enviarSom(token, serverId, arquivo, nome, emoji, { sinal }));
   readonly apagarSom = (serverId: string, soundId: string) =>
     this.#comToken((token, sinal) => apagarSom(token, serverId, soundId, { sinal }));
+  // Juntos: busca, fila e histórico.
+  readonly buscarNoYoutube = (serverId: string, q: string, musica: boolean) =>
+    this.#comToken((token, sinal) => buscarNoYoutube(token, serverId, q, musica, { sinal }));
+  readonly lerFilaJuntos = (serverId: string, channelId: string) =>
+    this.#comToken((token, sinal) => lerFilaJuntos(token, serverId, channelId, { sinal }));
+  readonly mudarFilaJuntos = (serverId: string, channelId: string, acao: AcaoDaFila) =>
+    this.#comToken((token, sinal) => mudarFilaJuntos(token, serverId, channelId, acao, { sinal }));
+  readonly salvarProgressoJuntos = (serverId: string, video: Parameters<typeof salvarProgressoJuntos>[2]) =>
+    this.#comToken((token, sinal) => salvarProgressoJuntos(token, serverId, video, { sinal }));
   // Administração do servidor (admin e dono).
   readonly lerModeracao = (serverId: string, sinal?: AbortSignal) =>
     this.#comToken((token, s) => lerModeracao(token, serverId, { sinal: s }), sinal);

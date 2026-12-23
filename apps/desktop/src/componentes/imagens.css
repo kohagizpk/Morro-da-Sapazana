@@ -1150,3 +1150,41 @@ img.mensagem__foto {
 .sons__inicio input {
   width: 100%;
 }
+
+.chamada__tempo {
+  color: var(--turquesa);
+  font-variant-numeric: tabular-nums;
+}
+.chamada__status {
+  display: block;
+  max-width: 100%;
+  margin: 0 0 4px 32px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--texto-suave);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+button.chamada__status { cursor: pointer; }
+button.chamada__status:hover { color: var(--texto); }
+
+/* Juntos no modo Música: o cartão cobre o vídeo. */
+.musica { position: absolute; inset: 0; display: flex; align-items: center; gap: clamp(10px, 4%, 24px); padding: 36px clamp(12px, 5%, 32px); overflow: hidden; background: #15121d; color: #fff; container-type: size; }
+.musica__fundo { position: absolute; inset: -20%; width: 140%; height: 140%; object-fit: cover; filter: blur(32px) brightness(0.4); }
+.musica__capa { position: relative; flex: none; width: min(34cqw, 62cqh); aspect-ratio: 1; object-fit: cover; border-radius: 12px; box-shadow: 0 8px 24px rgb(0 0 0 / 45%); }
+.musica__info { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); flex: 1; min-width: 0; gap: 10px; text-align: left; }
+.musica__info strong { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: clamp(13px, 3cqw, 22px); }
+.musica__ondas { display: flex; align-items: flex-end; gap: 3px; height: 16px; }
+.musica__ondas i { width: 4px; height: 30%; border-radius: 2px; background: #c4a3ff; }
+.musica--tocando .musica__ondas i { animation: musica-onda 0.9s ease-in-out infinite alternate; }
+.musica__ondas i:nth-child(2) { animation-delay: -0.6s; }
+.musica__ondas i:nth-child(3) { animation-delay: -0.3s; }
+.musica__ondas i:nth-child(4) { animation-delay: -0.8s; }
+@keyframes musica-onda { to { height: 100%; } }
+@media (prefers-reduced-motion: reduce) { .musica--tocando .musica__ondas i { animation: none; } }
+.musica__controles { display: flex; align-items: center; gap: 8px; font-size: 12px; font-variant-numeric: tabular-nums; }
+.musica__controles button { display: grid; flex: none; place-items: center; width: 34px; height: 34px; border: 0; border-radius: 50%; background: #fff; color: #15121d; cursor: pointer; }
+.musica__controles input { flex: 1; min-width: 0; accent-color: #c4a3ff; }

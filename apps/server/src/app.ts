@@ -23,6 +23,7 @@ import { registrarRotasConvites } from "./convites.ts";
 import { registrarRotasAnexos } from "./anexos.ts";
 import { registrarRotasFotos } from "./fotos.ts";
 import { type OpcoesGifs, registrarRotasGifs } from "./gifs.ts";
+import { type OpcoesJuntos, registrarRotasJuntos } from "./juntos.ts";
 import { registrarRotasMensagens } from "./mensagens.ts";
 import { ORIGENS_DO_APP, registrarCors, validarOrigensExtras } from "./cors.ts";
 import { type OpcoesTempoReal, registrarTempoReal, TEMPO_REAL_PADRAO } from "./tempoReal.ts";
@@ -45,6 +46,8 @@ export interface OpcoesApp {
   chaveJwt?: Uint8Array;
   // Origens https extras aceitas no CORS e no WebSocket (ex.: a versão Web).
   origensExtras?: readonly string[];
+  // Só o servidor de desenvolvimento (server.ts) usa.
+  origensLocais?: readonly string[];
   // Segredo de acesso exclusivo do piloto. Em desenvolvimento, fica ausente.
   acessoPiloto?: Buffer;
   // Endereços (IP, faixa CIDR ou "uniquelocal"/"loopback") dos proxies da
@@ -67,6 +70,7 @@ export interface OpcoesApp {
   tempoReal?: Partial<OpcoesTempoReal>;
   // Chaves do Tenor e do Klipy (sem chave, a fonte aparece como indisponível).
   gifs?: OpcoesGifs;
+  juntos?: OpcoesJuntos;
   // Pasta dos arquivos anexados. Padrão: "anexos", ao lado do banco.
   pastaAnexos?: string;
   // Soma máxima de todos os anexos. Padrão: COTA_TOTAL_ANEXOS_BYTES.
@@ -152,7 +156,7 @@ export async function construirApp(opcoes: OpcoesApp): Promise<FastifyInstance> 
       trustProxy: proxies.length === 0 ? false : proxies.join(","),
     });
 
-    const origens = [...ORIGENS_DO_APP, ...validarOrigensExtras(opcoes.origensExtras ?? [])];
+    const origens = [...ORIGENS_DO_APP, ...(opcoes.origensLocais ?? []), ...validarOrigensExtras(opcoes.origensExtras ?? [])];
     const acessoPiloto = opcoes.acessoPiloto;
     if (acessoPiloto) {
       app.addHook("onRequest", async (requisicao, resposta) => {
@@ -266,7 +270,7 @@ export async function construirApp(opcoes: OpcoesApp): Promise<FastifyInstance> 
     registrarRotasPerfil(app, { db: conexao.db, aoMudar: avisar.amizades });
     registrarRotasFotos(app, { db: conexao.db });
     registrarRotasServidores(app, { db: conexao.db, aoMudar: avisar.servidores });
-    registrarRotasCanais(app, { db: conexao.db, aoMudar: avisar.canais });
+    registrarRotasCanais(app, { db: conexao.db, aoMudar: avisar.canais, presenca: avisar.presenca });
     registrarRotasModeracao(app, { db: conexao.db, agora: opcoes.agora ?? Date.now, aoMudar: avisar.canais, aoRevogar: avisar.convites, aoExpulsar: avisar.expulsar });
     registrarRotasConvites(app, {
       avisarConviteDireto: (id) => avisar.direta(id, "direct.invites.changed"),
@@ -297,6 +301,7 @@ export async function construirApp(opcoes: OpcoesApp): Promise<FastifyInstance> 
       cotaTotal: opcoes.cotaTotalAnexos,
     });
     registrarRotasGifs(app, { db: conexao.db, agora: opcoes.agora ?? Date.now, ...opcoes.gifs });
+    registrarRotasJuntos(app, { db: conexao.db, agora: opcoes.agora ?? Date.now, ...opcoes.juntos });
     registrarRotasAmizades(app, {
       presenca: avisar.presenca,
       aoMudar: avisar.amizades,

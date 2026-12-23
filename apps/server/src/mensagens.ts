@@ -126,7 +126,7 @@ export interface OpcoesMensagens {
   // Chamado só depois de uma gravação nova (201), para os avisos em tempo real.
   // autor: para o aviso de não lida ("chat.new") não voltar para quem escreveu.
   aoGravarDireta?: (channelId: string, autor: string) => void;
-  aoGravar?: (aviso: { serverId: string; channelId: string; messageId: string }, autor: string) => void;
+  aoGravar?: (aviso: { serverId: string; channelId: string; messageId: string }, autor: string, texto: string) => void;
   // Apagada, fixada ou com reação nova: quem está com a conversa aberta lê de novo.
   aoAlterar?: (aviso: { serverId: string; channelId: string; messageId: string }) => void;
   aoAlterarDireta?: (channelId: string) => void;
@@ -377,7 +377,7 @@ function registrarConversa(app: FastifyInstance, opcoes: OpcoesMensagens, corte:
         // Um aviso que falhe nunca transforma a gravação em erro de envio.
         try {
           if (direta) opcoes.aoGravarDireta?.(channelId, idConta);
-          else opcoes.aoGravar?.({ serverId, channelId, messageId: mensagem.id }, idConta);
+          else opcoes.aoGravar?.({ serverId, channelId, messageId: mensagem.id }, idConta, mensagem.text);
         } catch {
           console.error("Falha ao avisar a mensagem nova.");
         }

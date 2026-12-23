@@ -107,7 +107,7 @@ Every push to `main` and every pull request runs [Verificações](.github/workfl
 | **Website and interface** | `VITE_API_URL=https://sapazana-piloto-9c27ad6b.squareweb.app npm run build:web -w @sapazana/desktop`, then deploy `apps/web` to Vercel |
 | **Electron app** | Configure [update signing](docs/ATUALIZACOES.md), raise `version` in `electron/package.json` and run `gh workflow run app-electron.yml` |
 
-The server reads these variables, all prefixed with `SAPAZANA_`: `JWT` (fixed token key), `PROXIES`, `ABERTO`, `ORIGENS` (origins allowed on the web), `PILOTO`, `KLIPY` and `TENOR` (GIF keys), and optionally `TURN_URLS` and `TURN_SECRET` (temporary relay credentials). The [`scripts`](scripts) folder has helpers for backups, GIF keys, the JWT secret and watching the server on Square Cloud. See [TURN and daily off-site backups](docs/OPERACAO-0.3.3.md) for setup and checks.
+The server reads these variables, all prefixed with `SAPAZANA_`: `JWT` (fixed token key), `PROXIES`, `ABERTO`, `ORIGENS` (origins allowed on the web), `PILOTO`, `KLIPY` and `TENOR` (GIF keys), `YOUTUBE` (search in Together), and optionally `TURN_URLS` and `TURN_SECRET` (temporary relay credentials). The [`scripts`](scripts) folder has helpers for backups, GIF keys, the JWT secret and watching the server on Square Cloud. See [TURN and daily off-site backups](docs/OPERACAO-0.3.3.md) for setup and checks.
 
 ## Documentation
 

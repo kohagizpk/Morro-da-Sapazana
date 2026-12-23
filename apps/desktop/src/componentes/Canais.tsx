@@ -1,10 +1,13 @@
 // Canais de texto do servidor aberto (1.3.2): lista, criação (só o dono) e a
 // área do canal escolhido, com a conversa (1.3.3b). Tudo vem do gerenciador da
 // sessão (memória); sem consultas periódicas.
+import { Smile } from "lucide-react";
+import PainelEmoji from "./PainelEmoji";
+import type { CarregarMarcaveis } from "./Marcacoes";
 import type { AbrirPessoa } from "./CartaoPerfil";
 import Contagem from "./Contagem";
 import { MarcaSilenciado } from "./Silenciar";
-import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject } from "react";
 import { ArrowLeft, CircleAlert, Hash, LoaderCircle, Plus, RotateCw } from "lucide-react";
 import { NOME_CANAL_MAXIMO } from "@sapazana/shared";
 import type { Canal, Servidor, TipoCanal } from "../api";
@@ -138,7 +141,11 @@ export function VisaoCanal({
   aoAbrirPessoa,
   midia,
   administra,
+  eu,
+  carregarMarcaveis,
 }: {
+  eu: string;
+  carregarMarcaveis: CarregarMarcaveis;
   administra: boolean;
   aoAbrirPessoa?: AbrirPessoa;
   midia?: AcoesMidia;
@@ -171,6 +178,8 @@ export function VisaoCanal({
   );
   return (
     <Conversa
+      eu={eu}
+      carregarMarcaveis={carregarMarcaveis}
       key={canal.id}
       canal={canal}
       estado={conversa}
@@ -184,6 +193,38 @@ export function VisaoCanal({
       midia={midia}
       administra={administra}
     />
+  );
+}
+
+// Campo do nome do canal com o botão de emojis dentro: põe o emoji onde está o cursor.
+function EmojisNoNome({ campo, nome, mudar, desligado, children }: { campo: RefObject<HTMLInputElement | null>; nome: string; mudar: (nome: string) => void; desligado: boolean; children: ReactNode }) {
+  const [aberto, setAberto] = useState(false);
+  function escolher(emoji: string) {
+    const inicio = campo.current?.selectionStart ?? nome.length;
+    const fim = campo.current?.selectionEnd ?? inicio;
+    mudar(nome.slice(0, inicio) + emoji + nome.slice(fim));
+    setAberto(false);
+    requestAnimationFrame(() => {
+      campo.current?.focus();
+      campo.current?.setSelectionRange(inicio + emoji.length, inicio + emoji.length);
+    });
+  }
+  return (
+    // Enter na busca não envia o formulário; Esc fecha só os emojis.
+    <div className="canais__emojis" onKeyDownCapture={(e) => {
+      if (!aberto || (e.key !== "Escape" && !(e.key === "Enter" && e.target instanceof HTMLInputElement))) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.key === "Escape") setAberto(false);
+    }}>
+      <div className="canais__emojis-campo">
+        {children}
+        <button type="button" className="canais__emojis-botao" aria-label="Emojis" title="Emojis" aria-expanded={aberto} disabled={desligado} onClick={() => setAberto(!aberto)}>
+          <Smile aria-hidden="true" focusable="false" size={20} />
+        </button>
+      </div>
+      {aberto && <PainelEmoji titulo="Emojis" aoEscolher={escolher} fechar={() => setAberto(false)} />}
+    </div>
   );
 }
 
@@ -290,23 +331,25 @@ export function FormularioCanal({
       <label className="servidores__rotulo" htmlFor="nome-canal">
         Nome do canal
       </label>
-      <input
-        ref={campo}
-        id="nome-canal"
-        className="servidores__campo"
-        type="text"
-        autoComplete="off"
-        spellCheck={false}
-        value={nome}
-        readOnly={enviando || incerto}
-        aria-invalid={erro !== null}
-        aria-describedby={erro !== null ? "erro-nome-canal contador-nome-canal" : "contador-nome-canal"}
-        onChange={(evento) => {
-          setNome(evento.target.value);
-          setAlerta(null);
-          if (erro !== null) setErro(null);
-        }}
-      />
+      <EmojisNoNome campo={campo} nome={nome} desligado={enviando || incerto} mudar={(novo) => { setNome(novo); setAlerta(null); setErro(null); }}>
+        <input
+          ref={campo}
+          id="nome-canal"
+          className="servidores__campo"
+          type="text"
+          autoComplete="off"
+          spellCheck={false}
+          value={nome}
+          readOnly={enviando || incerto}
+          aria-invalid={erro !== null}
+          aria-describedby={erro !== null ? "erro-nome-canal contador-nome-canal" : "contador-nome-canal"}
+          onChange={(evento) => {
+            setNome(evento.target.value);
+            setAlerta(null);
+            if (erro !== null) setErro(null);
+          }}
+        />
+      </EmojisNoNome>
       <p
         id="contador-nome-canal"
         className={
@@ -420,21 +463,23 @@ export function JanelaRenomearCanal({
       <form onSubmit={enviar} noValidate>
         <h2 id="titulo-renomear-canal">Renomear canal</h2>
         <label htmlFor="nome-canal-novo" style={{ marginTop: 16 }}>Nome do canal</label>
-        <input
-          ref={campo}
-          id="nome-canal-novo"
-          type="text"
-          autoComplete="off"
-          spellCheck={false}
-          value={nome}
-          readOnly={enviando}
-          aria-invalid={erro !== null}
-          aria-describedby="contador-canal-novo"
-          onChange={(evento) => {
-            setNome(evento.target.value);
-            if (erro !== null) setErro(null);
-          }}
-        />
+        <EmojisNoNome campo={campo} nome={nome} desligado={enviando} mudar={(novo) => { setNome(novo); setErro(null); }}>
+          <input
+            ref={campo}
+            id="nome-canal-novo"
+            type="text"
+            autoComplete="off"
+            spellCheck={false}
+            value={nome}
+            readOnly={enviando}
+            aria-invalid={erro !== null}
+            aria-describedby="contador-canal-novo"
+            onChange={(evento) => {
+              setNome(evento.target.value);
+              if (erro !== null) setErro(null);
+            }}
+          />
+        </EmojisNoNome>
         <p id="contador-canal-novo" className={contador > NOME_CANAL_MAXIMO ? "servidores__contador servidores__contador--excesso" : "servidores__contador"}>
           {contador} de {NOME_CANAL_MAXIMO}
         </p>

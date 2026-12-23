@@ -2,10 +2,12 @@
 // entrar ("Assistir junto"); o volume é só dela. Os players oficiais (YouTube
 // e SoundCloud) rodam em iframes e são comandados por postMessage, sem
 // scripts de fora (a CSP só libera os iframes).
-import { type FormEvent, useEffect, useRef, useState } from "react";
-import { ExternalLink, LogOut, Play, Square, Users, Volume2 } from "lucide-react";
-import { lerLinkJuntos, type LinkJuntos, type MidiaJuntos } from "@sapazana/shared";
+import { useEffect, useRef, useState } from "react";
+import { ExternalLink, LogOut, Pause, Play, Square, Users, Volume2 } from "lucide-react";
+import type { LinkJuntos, MidiaJuntos } from "@sapazana/shared";
 import type { Chamada } from "../chamada";
+import JanelaJuntos, { podeTrocar, type AcoesJuntosHttp } from "./JanelaJuntos";
+import { duracao } from "./StatusChamada";
 import { CARENCIA_MS, decidir, enderecoExterno, nomeDoLink, type Relato } from "../juntos";
 
 function abrirFora(link: LinkJuntos) {
@@ -23,78 +25,23 @@ function IconeYoutube() {
   );
 }
 
-export function BotaoJuntos({ chamada }: { chamada: Chamada }) {
+export function BotaoJuntos({ chamada, acoes }: { chamada: Chamada; acoes?: AcoesJuntosHttp }) {
   const [aberto, setAberto] = useState(false);
-  const [texto, setTexto] = useState("");
-  const link = lerLinkJuntos(texto);
-
-  function convidar(evento: FormEvent) {
-    evento.preventDefault();
-    if (link === null || link.tipo === "spotify") return;
-    if (chamada.definirJuntos(link, true, 0)) {
-      setAberto(false);
-      setTexto("");
-    }
-  }
-
   return (
-    <div className="chamada__ajustes">
-      <button type="button" className="botao-conta" aria-expanded={aberto} title="Juntos (YouTube, SoundCloud, Spotify)" onClick={() => setAberto(!aberto)}>
+    <>
+      <button type="button" className="botao-conta" aria-haspopup="dialog" title="Juntos (YouTube, SoundCloud, Spotify)" onClick={() => setAberto(true)}>
         <IconeYoutube />
         Juntos
       </button>
-      {aberto && (
-        <form className="chamada__menu chamada__juntos-form" aria-label="Ouvir e assistir juntos" onSubmit={convidar}>
-          <label className="chamada__campo">
-            Link do YouTube, SoundCloud ou Spotify
-            <input
-              type="url"
-              value={texto}
-              // biome-ignore lint/a11y/noAutofocus: o painel abre para colar o link.
-              autoFocus
-              placeholder="https://"
-              onChange={(e) => setTexto(e.target.value)}
-            />
-          </label>
-          {texto.trim() !== "" && link === null && (
-            <p className="chamada__nota">Esse link não é de um vídeo do YouTube, faixa do SoundCloud ou do Spotify.</p>
-          )}
-          {link !== null && link.tipo !== "spotify" && chamada.juntos !== null && !chamada.juntosEhMeu && (
-            <p className="chamada__nota">Já tem algo tocando no Juntos. Só quem colocou pode trocar ou encerrar.</p>
-          )}
-          {link !== null && link.tipo !== "spotify" && (chamada.juntos === null || chamada.juntosEhMeu) && (
-            <>
-              <p className="chamada__nota">
-                {nomeDoLink(link)}. Todo mundo na chamada vai ver o convite e escolher se entra.
-              </p>
-              <button type="submit" className="botao-conta">
-                <Play aria-hidden="true" focusable="false" size={16} />
-                Convidar a chamada
-              </button>
-            </>
-          )}
-          {link?.tipo === "spotify" && (
-            <>
-              <p className="chamada__nota">
-                {nomeDoLink(link)}. O Spotify não deixa tocar junto aqui dentro. Para ouvir juntos, abra no Spotify,
-                crie uma Jam (pede Premium) e mande o convite dela no chat.
-              </p>
-              <button type="button" className="botao-conta" onClick={() => void abrirFora(link)}>
-                <ExternalLink aria-hidden="true" focusable="false" size={16} />
-                Abrir no Spotify
-              </button>
-            </>
-          )}
-        </form>
-      )}
-    </div>
+      {aberto && <JanelaJuntos chamada={chamada} acoes={acoes} fechar={() => setAberto(false)} />}
+    </>
   );
 }
 
 // 2.7 · O Juntos é um quadro da tela da chamada, como uma Live: cinza com
 // "Assistir junto" até a pessoa entrar; dentro, o player e os botões dele.
 // Só quem colocou encerra para todos (o servidor também confere).
-export function ConteudoJuntos({ chamada, nomes, volume }: { chamada: Chamada; nomes: Map<string, string> | null; volume: number }) {
+export function ConteudoJuntos({ chamada, nomes, volume, acoes }: { chamada: Chamada; nomes: Map<string, string> | null; volume: number; acoes?: AcoesJuntosHttp }) {
   const juntos = chamada.juntos;
   const [erro, setErro] = useState<{ chave: string; codigo: number } | null>(null);
   if (juntos === null) return null;
@@ -113,7 +60,7 @@ export function ConteudoJuntos({ chamada, nomes, volume }: { chamada: Chamada; n
         </p>
         <button type="button" className="botao-conta" onClick={() => chamada.assistirJuntos(true)}>
           <Play aria-hidden="true" focusable="false" size={16} />
-          {juntos.midia.tipo === "youtube" ? "Assistir junto" : "Ouvir junto"}
+          {juntos.midia.tipo === "youtube" && !juntos.midia.musica ? "Assistir junto" : "Ouvir junto"}
         </button>
       </div>
     );
@@ -124,7 +71,7 @@ export function ConteudoJuntos({ chamada, nomes, volume }: { chamada: Chamada; n
         Este conteúdo não pode tocar dentro do app (código {erro.codigo}). Abra no {servico}.
       </p>
     );
-  return <Player key={chave} chamada={chamada} midia={juntos.midia} volume={volume} aoErrar={(codigo) => setErro({ chave, codigo })} />;
+  return <Player key={chave} chamada={chamada} acoes={acoes} midia={juntos.midia} volume={volume} aoErrar={(codigo) => setErro({ chave, codigo })} />;
 }
 
 // Botões do quadro do Juntos (os de foco e tela cheia vêm do quadro).
@@ -191,11 +138,13 @@ function enderecoDoPlayer(midia: MidiaJuntos): { src: string; origem: string } {
 
 function Player({
   chamada,
+  acoes,
   midia,
   volume,
   aoErrar,
 }: {
   chamada: Chamada;
+  acoes?: AcoesJuntosHttp;
   midia: MidiaJuntos;
   volume: number;
   aoErrar: (codigo: number) => void;
@@ -206,6 +155,8 @@ function Player({
   const carenciaAte = useRef(0);
   const { src, origem } = enderecoDoPlayer(midia);
   const juntos = chamada.juntos;
+  const [faixa, setFaixa] = useState({ titulo: "", duracao: 0 });
+  const somente = juntos?.midia.tipo === "youtube" && juntos.midia.musica === true;
 
   // Mensagens do player: relatos de estado e posição.
   // biome-ignore lint/correctness/useExhaustiveDependencies: um ouvinte por player.
@@ -243,6 +194,27 @@ function Player({
       else if (d.tipo === "corrigir") aplicar(d.tocando, d.posicao);
     }
 
+    // Histórico ("continuar de onde parou") e a próxima da fila ao acabar.
+    let titulo = "";
+    let duracao = 0;
+    let salvoEm = 0;
+    let acabou = false;
+    function salvar(ponto: number) {
+      const fase = chamada.fase;
+      if (midia.tipo !== "youtube" || fase.fase === "fora" || titulo === "" || !podeTrocar(chamada)) return;
+      salvoEm = Date.now();
+      void acoes?.salvarProgressoJuntos(fase.serverId, { id: midia.id, title: titulo, duration: Math.round(duracao), position: Math.round(ponto) });
+    }
+    async function tocarProxima() {
+      const fase = chamada.fase;
+      // Só a janela de quem colocou avança: assim não pula duas de uma vez.
+      if (acoes === undefined || fase.fase === "fora" || !chamada.juntosEhMeu) return;
+      const r = await acoes.mudarFilaJuntos(fase.serverId, fase.channelId, { tipo: "proximo" });
+      // A próxima segue o modo de agora (só o som ou com vídeo).
+      const atual = chamada.juntos?.midia;
+      if (r?.ok && r.item) chamada.definirJuntos({ tipo: "youtube", id: r.item.id, ...(atual?.tipo === "youtube" && atual.musica ? { musica: true as const } : {}) }, true, 0);
+    }
+
     function receber(e: MessageEvent) {
       if (e.source !== quadro.current?.contentWindow || e.origin !== origem || typeof e.data !== "string") return;
       let m: Record<string, unknown>;
@@ -260,6 +232,18 @@ function Player({
         if (estado === 1) tocando = true;
         else if (estado === 2) tocando = false;
         if (typeof info === "object" && typeof info?.currentTime === "number") posicao = info.currentTime;
+        if (typeof info === "object") {
+          if (typeof info?.duration === "number") duracao = info.duration;
+          const video = info?.videoData as Record<string, unknown> | undefined;
+          if (typeof video?.title === "string") titulo = video.title;
+          if (titulo !== "") setFaixa((f) => (f.titulo === titulo && f.duracao === duracao ? f : { titulo, duracao }));
+        }
+        if (estado === 0 && !acabou) {
+          acabou = true;
+          salvar(duracao);
+          void tocarProxima();
+        } else if (estado === 1) acabou = false;
+        if (!acabou && posicao !== null && (estado === 2 || (tocando && Date.now() - salvoEm > 10_000))) salvar(posicao);
       } else {
         const valor = m.value as Record<string, unknown> | undefined;
         if (m.method === "ready") pronto();
@@ -310,7 +294,13 @@ function Player({
 
   useEffect(() => comandos.current?.volume(volume), [volume]);
 
+  // Controles do cartão de música (o do YouTube fica coberto).
+  function mudar(tocando: boolean, posicao: number) {
+    if (chamada.juntos && chamada.definirJuntos(chamada.juntos.midia, tocando, posicao)) aplicar(tocando, posicao);
+  }
+
   return (
+    <>
     <iframe
       ref={quadro}
       className={midia.tipo === "youtube" ? "chamada__juntos-video" : "chamada__juntos-som"}
@@ -320,6 +310,48 @@ function Player({
       allowFullScreen
       referrerPolicy="strict-origin-when-cross-origin"
       sandbox="allow-scripts allow-same-origin allow-presentation allow-popups"
+      tabIndex={somente ? -1 : undefined}
     />
+    {somente && juntos && midia.tipo === "youtube" && (
+      <CartaoDeMusica id={midia.id} titulo={faixa.titulo} duracaoS={faixa.duracao} tocando={juntos.tocando} chamada={chamada} mudar={mudar} />
+    )}
+    </>
+  );
+}
+
+// Modo Música: cobre o vídeo com a capa, o nome e os controles. Só o som sai.
+function CartaoDeMusica({ id, titulo, duracaoS, tocando, chamada, mudar }: {
+  id: string;
+  titulo: string;
+  duracaoS: number;
+  tocando: boolean;
+  chamada: Chamada;
+  mudar: (tocando: boolean, posicao: number) => void;
+}) {
+  const [, setRelogio] = useState(0);
+  useEffect(() => {
+    const t = setInterval(() => setRelogio((n) => n + 1), 1000);
+    return () => clearInterval(t);
+  }, []);
+  const ponto = duracaoS > 0 ? Math.min(duracaoS, chamada.posicaoJuntos()) : chamada.posicaoJuntos();
+  const capa = `https://i.ytimg.com/vi/${id}/mqdefault.jpg`;
+  return (
+    <div className={tocando ? "musica musica--tocando" : "musica"}>
+      <img className="musica__fundo" src={capa} alt="" />
+      <img className="musica__capa" src={capa} alt="" />
+      <div className="musica__info">
+        <span className="musica__ondas" aria-hidden="true"><i /><i /><i /><i /></span>
+        <strong title={titulo}>{titulo || "Carregando…"}</strong>
+        <div className="musica__controles">
+          <button type="button" aria-label={tocando ? "Pausar para todos" : "Tocar para todos"} title={tocando ? "Pausar para todos" : "Tocar para todos"} onClick={() => mudar(!tocando, ponto)}>
+            {tocando ? <Pause aria-hidden="true" size={16} /> : <Play aria-hidden="true" size={16} />}
+          </button>
+          <span>{duracao(ponto * 1000)}</span>
+          <input type="range" min={0} max={Math.max(1, Math.round(duracaoS))} value={Math.round(ponto)} aria-label="Ponto da música" disabled={duracaoS === 0}
+            onChange={(e) => mudar(tocando, Number(e.target.value))} />
+          <span>{duracao(duracaoS * 1000)}</span>
+        </div>
+      </div>
+    </div>
   );
 }

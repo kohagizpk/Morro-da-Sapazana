@@ -263,7 +263,7 @@ export default function TelaDaChamada({ chamada, nomes, membros, idConta, faland
               <QuadroDaChamada
                 key={quadro.chave}
                 {...comum}
-                conteudo={<ConteudoJuntos chamada={chamada} nomes={nomes} volume={volumeJuntos} />}
+                conteudo={<ConteudoJuntos chamada={chamada} nomes={nomes} volume={volumeJuntos} acoes={sons?.acoes} />}
                 acoes={<AcoesJuntos chamada={chamada} volume={volumeJuntos} aoMudarVolume={setVolumeJuntos} />}
               />
             );

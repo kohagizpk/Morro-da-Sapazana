@@ -13,6 +13,7 @@ import {
   limparNomeDoCanal,
   NOME_CANAL_MAXIMO,
   problemaNoNomeDoCanal,
+  type Presenca,
 } from "@sapazana/shared";
 import { and, asc, eq, sql } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
@@ -92,7 +93,7 @@ function ehNomeRepetido(erro: unknown): boolean {
 }
 
 // aoMudar: depois de gravar um canal, avisa os membros do servidor (1.4.8c).
-export function registrarRotasCanais(app: FastifyInstance, opcoes: { db: Banco; aoMudar: (serverId: string) => void }): void {
+export function registrarRotasCanais(app: FastifyInstance, opcoes: { db: Banco; aoMudar: (serverId: string) => void; presenca: (id: string) => Presenca | undefined }): void {
   const { db } = opcoes;
 
   const contaDaSessao = consultarSessao(app, db);
@@ -154,7 +155,7 @@ export function registrarRotasCanais(app: FastifyInstance, opcoes: { db: Banco; 
                   type: "object",
                   additionalProperties: false,
                   required: ["id", "username", "displayName"],
-                  properties: { id: { type: "string" }, username: { type: "string" }, displayName: { type: "string" } },
+                  properties: { id: { type: "string" }, username: { type: "string" }, displayName: { type: "string" }, presence: { type: "string" } },
                 },
               },
             },
@@ -181,7 +182,7 @@ export function registrarRotasCanais(app: FastifyInstance, opcoes: { db: Banco; 
         .where(eq(serverMembers.serverId, serverId))
         .orderBy(asc(users.username))
         .limit(500);
-      return resposta.code(200).send({ members: membros });
+      return resposta.code(200).send({ members: membros.map((m) => ({ ...m, presence: opcoes.presenca(m.id) })) });
     },
   );
 

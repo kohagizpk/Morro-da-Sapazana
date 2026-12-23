@@ -744,6 +744,58 @@ describe("2.1 · chamadas de voz", () => {
     });
   });
 
+  it("lista de membros traz o status só de quem está conectado", async () => {
+    await comServidor({}, async (a) => {
+      const { ana, bia, S } = await comunidade(a);
+      const A = a.cliente();
+      await A.autenticar(ana.token);
+      A.enviar({ type: "presence.set", status: "away" });
+      await espera(100);
+      const r = await a.pedir("GET", `/servers/${S}/members`, bia.token);
+      const status = Object.fromEntries((r.corpo.members as { id: string; presence?: string }[]).map((m) => [m.id, m.presence]));
+      assert.deepEqual([status[ana.id], status[bia.id]], ["away", undefined]);
+    });
+  });
+
+  it("cronômetro e status da chamada: só para quem pediu, mudados por quem está nela", async () => {
+    await comServidor({}, async (a) => {
+      const { ana, bia, S, vozGeral: geral } = await comunidade(a);
+      const [A, B] = [a.cliente(), a.cliente()];
+      await A.autenticar(ana.token);
+      await B.autenticar(bia.token);
+      A.enviar({ type: "call.info.enable" });
+      A.enviar({ type: "call.join", serverId: S, channelId: geral });
+      await ate(A, "call.info");
+      // Quem está fora da chamada não muda nada.
+      B.enviar({ type: "call.topic", text: "de fora" });
+      A.enviar({ type: "call.topic", text: " 😐 la ele " });
+      const info = await ate(A, "call.info");
+      const [chamada] = info.calls as { channelId: string; elapsed: number; status: string }[];
+      assert.deepEqual([chamada.channelId, chamada.status, chamada.elapsed >= 0], [geral, "😐 la ele", true]);
+      // B não pediu: só recebe calls.state.
+      await ate(B, "calls.state");
+      assert.ok(!B.eventos.some((e) => e.type === "call.info"));
+    });
+  });
+
+  it("marcação: avisa o marcado, @everyone avisa os membros, nunca o autor nem quem é de fora", async () => {
+    await comServidor({}, async (a) => {
+      const { ana, bia, caio, S, geral, enviar } = await comunidade(a);
+      const [A, B, C] = [a.cliente(), a.cliente(), a.cliente()];
+      for (const [c, quem] of [[A, ana], [B, bia], [C, caio]] as const) {
+        await c.autenticar(quem.token);
+        c.enviar({ type: "mentions.enable" });
+      }
+      await A.nada();
+      assert.equal((await enviar(ana, geral, "oi @everyone e @ana")).status, 201);
+      assert.deepEqual(await B.proximo(), { type: "chat.mention", serverId: S, channelId: geral, from: ana.id });
+      assert.equal((await enviar(ana, geral, "sem marcar, só email@bia")).status, 201);
+      await B.nada();
+      await A.nada();
+      await C.nada();
+    });
+  });
+
   it("chat do canal de voz: avisa só quem está na chamada dele", async () => {
     await comServidor({}, async (a) => {
       const { ana, bia, S, vozGeral: geral, enviar } = await comunidade(a);

@@ -263,7 +263,7 @@ describe("2.1 · motor da chamada", () => {
   it("guarda quem está em cada chamada do servidor e ignora sinais fora da chamada", async () => {
     const { chamada, enviados } = montar();
     chamada.acompanhar(S);
-    assert.deepEqual(enviados, [{ type: "calls.get", serverId: S }]);
+    assert.deepEqual(enviados, [{ type: "call.info.enable" }, { type: "calls.get", serverId: S }]);
     chamada.receber({ type: "calls.state", serverId: S, calls: [{ channelId: C, participants: [ANA, BIA] }] });
     assert.deepEqual(chamada.chamadasDo(S), [{ channelId: C, participants: [ANA, BIA] }]);
     chamada.receber({ type: "call.signal", from: ANA, description: { type: "offer", sdp: "o" } });

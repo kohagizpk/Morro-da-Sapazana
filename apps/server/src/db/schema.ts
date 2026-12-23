@@ -360,3 +360,19 @@ export const gifFavorites = sqliteTable(
   },
   (tabela) => [primaryKey({ columns: [tabela.userId, tabela.gifId] })],
 );
+
+// Juntos: o que já tocou em cada servidor e onde parou. Sai junto com o servidor.
+export const juntosHistory = sqliteTable(
+  "juntos_history",
+  {
+    serverId: text("server_id")
+      .notNull()
+      .references(() => servers.id, { onDelete: "cascade" }),
+    videoId: text("video_id").notNull(),
+    title: text("title").notNull(),
+    duration: integer("duration").notNull(),
+    position: integer("position").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+  },
+  (tabela) => [primaryKey({ columns: [tabela.serverId, tabela.videoId] })],
+);

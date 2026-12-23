@@ -430,7 +430,7 @@ export interface Amizade {
 
 // O que a sala toca junta. YouTube pelo id do vídeo; SoundCloud pelo caminho
 // da faixa ou da playlist ("/artista/faixa"). Nunca uma URL livre.
-export type MidiaJuntos = { tipo: "youtube"; id: string } | { tipo: "soundcloud"; caminho: string };
+export type MidiaJuntos = { tipo: "youtube"; id: string; musica?: true } | { tipo: "soundcloud"; caminho: string };
 // Spotify só é reconhecido para abrir no próprio serviço (sem tocar junto).
 export type LinkJuntos = MidiaJuntos | { tipo: "spotify"; caminho: string };
 
@@ -442,7 +442,7 @@ export const POSICAO_JUNTOS_MAXIMA = 1_000_000;
 export function midiaJuntosValida(valor: unknown): valor is MidiaJuntos {
   if (typeof valor !== "object" || valor === null || Array.isArray(valor)) return false;
   const o = valor as Record<string, unknown>;
-  if (o.tipo === "youtube") return SO_CHAVES(o, ["tipo", "id"]) && typeof o.id === "string" && ID_YOUTUBE.test(o.id);
+  if (o.tipo === "youtube") return SO_CHAVES(o, ["tipo", "id", ...(o.musica === true ? ["musica"] : [])]) && typeof o.id === "string" && ID_YOUTUBE.test(o.id);
   if (o.tipo === "soundcloud")
     return SO_CHAVES(o, ["tipo", "caminho"]) && typeof o.caminho === "string" && CAMINHO_SOUNDCLOUD.test(o.caminho);
   return false;
@@ -563,6 +563,12 @@ export type ComandoWs =
   | { type: "call.status"; muted: boolean; deafened: boolean }
   // Soundboard: toca um som do servidor para a chamada. Quem quiser receber manda
   // "call.sound.enable" uma vez (versões antigas tratariam o evento como erro de protocolo).
+  // Cronômetro e status da chamada: "call.info.enable" (uma vez) pede o "call.info";
+  // "call.topic" muda o status da chamada em que se está (vazio apaga).
+  | { type: "call.info.enable" }
+  // Pede o "chat.mention" (uma vez, depois do auth).
+  | { type: "mentions.enable" }
+  | { type: "call.topic"; text: string }
   | { type: "call.sound.enable" }
   | { type: "call.sound"; serverId: string; channelId: string; soundId: string };
 
@@ -598,6 +604,11 @@ export type EventoWs =
   // 2.1: quem está em cada chamada do servidor. Vai a todos os membros a cada
   // mudança e em resposta a "calls.get". Só chamadas com alguém dentro.
   | { type: "calls.state"; serverId: string; calls: EstadoChamada[] }
+  // Vai junto de cada "calls.state", só para quem mandou "call.info.enable".
+  // elapsed: milissegundos desde que a chamada abriu (não depende do relógio de ninguém).
+  | { type: "call.info"; serverId: string; calls: InfoDaChamada[] }
+  // Você foi marcado (@nome, @here ou @everyone). Só para quem mandou "mentions.enable".
+  | { type: "chat.mention"; serverId: string; channelId: string; from: string }
   // participants: quem já estava, sem a própria conta. Ofereça a cada um.
   | { type: "call.joined"; serverId: string; channelId: string; participants: string[] }
   | { type: "call.error"; serverId: string; channelId: string; error: "not-found" | "full" }
@@ -709,6 +720,14 @@ export function lerComandoWs(texto: string): ComandoWs | null {
         : null;
     case "call.chat.enable":
       return SO_CHAVES(objeto, ["type"]) ? { type: "call.chat.enable" } : null;
+    case "mentions.enable":
+      return SO_CHAVES(objeto, ["type"]) ? { type: "mentions.enable" } : null;
+    case "call.info.enable":
+      return SO_CHAVES(objeto, ["type"]) ? { type: "call.info.enable" } : null;
+    case "call.topic":
+      return SO_CHAVES(objeto, ["type", "text"]) && statusDaChamadaValido(objeto.text)
+        ? { type: "call.topic", text: objeto.text }
+        : null;
     case "call.sound.enable":
       return SO_CHAVES(objeto, ["type"]) ? { type: "call.sound.enable" } : null;
     case "call.sound":
@@ -729,6 +748,20 @@ export function lerComandoWs(texto: string): ComandoWs | null {
   }
 }
 
+// "@nome", sem pegar o meio de um e-mail. O grupo é o nome.
+export const MARCACAO = /(?<![A-Za-z0-9_@.])@([A-Za-z0-9_]+)/g;
+export const lerMarcacoes = (texto: string): Set<string> => new Set([...texto.matchAll(MARCACAO)].map((m) => (m[1] as string).toLowerCase()));
+
+export const STATUS_CHAMADA_MAXIMO = 60;
+export interface InfoDaChamada {
+  channelId: string;
+  elapsed: number;
+  status: string;
+}
+// Uma linha, sem caracteres de controle.
+export const statusDaChamadaValido = (valor: unknown): valor is string =>
+  typeof valor === "string" && valor.length <= STATUS_CHAMADA_MAXIMO && !/[\p{Cc}\u2028\u2029]/u.test(valor);
+
 const ehUuid = (valor: unknown): valor is string => typeof valor === "string" && FORMATO_UUID.test(valor);
 
 // Ids de "call.watching": no máximo uma Live por pessoa da chamada.
@@ -742,4 +775,18 @@ export function lerDescricaoSessao(valor: unknown): DescricaoSessao | null {
   if (!SO_CHAVES(objeto, ["type", "sdp"]) || (objeto.type !== "offer" && objeto.type !== "answer")) return null;
   if (typeof objeto.sdp !== "string" || objeto.sdp.length === 0 || objeto.sdp.length > SDP_MAXIMO_CARACTERES) return null;
   return { type: objeto.type, sdp: objeto.sdp };
+}
+
+// Juntos: busca, fila e histórico (rotas HTTP).
+export const FILA_JUNTOS_MAXIMA = 50;
+export interface VideoJuntos { id: string; title: string; duration: number } // duration em segundos (0: não se sabe)
+export type ItemDaFila = VideoJuntos & { key: string };
+export type VideoTocado = VideoJuntos & { position: number };
+export function videoJuntosValido(valor: unknown): VideoJuntos | null {
+  if (typeof valor !== "object" || valor === null) return null;
+  const { id, title, duration } = valor as Record<string, unknown>;
+  if (typeof id !== "string" || !midiaJuntosValida({ tipo: "youtube", id })) return null;
+  if (typeof title !== "string" || title.trim() === "") return null;
+  if (typeof duration !== "number" || !Number.isInteger(duration) || duration < 0 || duration > 86400) return null;
+  return { id, title: title.trim().slice(0, 200), duration };
 }

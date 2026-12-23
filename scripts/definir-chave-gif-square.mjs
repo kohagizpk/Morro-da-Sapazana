@@ -1,16 +1,16 @@
-// Pede a chave do Tenor ou do Klipy sem mostrá-la na tela, define na aplicação
+// Pede a chave do Tenor, do Klipy ou do YouTube (busca do Juntos) sem mostrá-la na tela, define na aplicação
 // da Square Cloud pela CLI e reinicia o servidor. O arquivo temporário (só o
 // dono lê) é apagado em seguida, mesmo se o envio falhar.
-// Uso: node scripts/definir-chave-gif-square.mjs <appID> <tenor|klipy>
+// Uso: node scripts/definir-chave-gif-square.mjs <appID> <tenor|klipy|youtube>
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
 const [app, fonte] = process.argv.slice(2);
-const variavel = { tenor: "SAPAZANA_TENOR", klipy: "SAPAZANA_KLIPY" }[fonte ?? ""];
+const variavel = { tenor: "SAPAZANA_TENOR", klipy: "SAPAZANA_KLIPY", youtube: "SAPAZANA_YOUTUBE" }[fonte ?? ""];
 if (!/^[0-9a-f]{32}$/.test(app ?? "") || variavel === undefined) {
-  console.error("Uso: node scripts/definir-chave-gif-square.mjs <appID> <tenor|klipy>");
+  console.error("Uso: node scripts/definir-chave-gif-square.mjs <appID> <tenor|klipy|youtube>");
   process.exit(1);
 }
 
@@ -38,7 +38,7 @@ function lerEscondido(pergunta) {
   });
 }
 
-const chave = await lerEscondido(`Cole a chave do ${fonte === "tenor" ? "Tenor" : "Klipy"} e aperte Enter: `);
+const chave = await lerEscondido(`Cole a chave do ${{ tenor: "Tenor", klipy: "Klipy", youtube: "YouTube" }[fonte]} e aperte Enter: `);
 if (!/^[\x21-\x7e]{10,200}$/.test(chave)) {
   console.error(`Isso não parece uma chave (${chave.length} caracteres, com espaço ou acento?). Nada foi alterado.`);
   process.exit(1);
@@ -50,7 +50,7 @@ try {
   // Saída da CLI descartada: nada do conteúdo vai para o terminal.
   execFileSync("squarecloud", ["app", "env", "set", "--app", app, "--from-file", arquivo], { stdio: ["ignore", "ignore", "inherit"] });
   execFileSync("squarecloud", ["app", "restart", app], { stdio: ["ignore", "ignore", "inherit"] });
-  console.log("Chave definida e servidor reiniciado. Em uns 30 segundos os GIFs funcionam.");
+  console.log("Chave definida e servidor reiniciado. Em uns 30 segundos já funciona.");
 } catch {
   console.error("Não foi possível definir a chave. Confira o login (squarecloud auth whoami).");
   process.exitCode = 1;

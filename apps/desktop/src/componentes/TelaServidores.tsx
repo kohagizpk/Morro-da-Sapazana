@@ -558,6 +558,7 @@ export default function TelaServidores({
   const navegacaoAmigos = (
     <NavegacaoAmigos modo={modo} presenca={presenca} conectado={tempoReal.fase === "ligado"} aoMudar={setModo} estado={amizades} aba={abaAmigos} aoEscolher={escolherAba} />
   );
+  const membrosDe = (serverId: string) => imagens.listarMembros(serverId, new AbortController().signal).then((r) => (r?.ok ? r.membros : []));
   const repetidos = nomesRepetidos(lista);
   const faseChamada = chamada?.fase;
   const telaDaChamada = verChamada && chamada !== null && faseChamada !== undefined && faseChamada.fase !== "fora" && usuario !== null;
@@ -699,6 +700,8 @@ export default function TelaServidores({
         key={`voz/${alvoDoChat.channelId}`}
         midia={imagens}
         administra={papelNo(alvoDaChamada ? moderacaoDaChamada : moderacao, usuario.id) >= 1}
+        eu={usuario.username}
+        carregarMarcaveis={() => membrosDe(alvoDoChat.serverId)}
         canal={{ id: alvoDoChat.channelId, name: nomeDoChat }}
         estado={conversaDaChamada.estado}
         bloqueio={bloqueioEnvio}
@@ -885,6 +888,8 @@ export default function TelaServidores({
               key={`dm/${amigo.id}`}
               midia={imagens}
               privada
+              eu={usuario.username}
+              carregarMarcaveis={async () => [amigo.user]}
               canal={{ id: amigo.id, name: `@${amigo.user.username}` }}
               estado={conversa}
               bloqueio={bloqueioEnvio}
@@ -973,6 +978,8 @@ export default function TelaServidores({
               aoVoltar={estreita ? voltarAosCanais : undefined}
               midia={imagens}
               administra={papelNo(moderacao, usuario.id) >= 1}
+              eu={usuario.username}
+              carregarMarcaveis={() => membrosDe(ativo.id)}
               aoAbrirPessoa={abrirCartao}
             />
           </div>
@@ -991,7 +998,7 @@ export default function TelaServidores({
         )}
       </section>
       {chat && !estreita ? chat : mostrarMembros && !telaDaChamada && ativo && usuario && (
-        <ListaMembros servidor={ativo} acoes={imagens} falando={falando} atualizar={canais} aoAbrir={abrirCartao} moderacao={moderacao} />
+        <ListaMembros servidor={ativo} acoes={imagens} falando={falando} atualizar={canais} meuEstado={`${tempoReal.fase} ${presenca}`} aoAbrir={abrirCartao} moderacao={moderacao} />
       )}
       {cartao && usuario && (
         <CartaoPerfil

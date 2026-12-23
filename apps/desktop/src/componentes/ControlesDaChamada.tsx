@@ -1,4 +1,5 @@
 // 2.2 e 2.5 · Ajustes de áudio e menu da Live (câmeras e telas: TelaDaChamada). O motor está em ../chamada.ts.
+import { useFecharFora } from "./useFecharFora";
 import { useEffect, useRef, useState } from "react";
 import {
   AppWindow,
@@ -126,6 +127,8 @@ export function aplicarSaida(elemento: HTMLMediaElement | null, id: string | nul
 export function AjustesDeAudio({ chamada }: { chamada: Chamada }) {
   const [aberto, setAberto] = useState(false);
   const [falhou, setFalhou] = useState(false);
+  const raiz = useRef<HTMLDivElement>(null);
+  useFecharFora(aberto, raiz, () => setAberto(false));
   const escolhaAudio = useRef(0);
   const { entradas, saidas } = useDispositivos(aberto);
 
@@ -163,7 +166,7 @@ export function AjustesDeAudio({ chamada }: { chamada: Chamada }) {
   }
 
   return (
-    <div className="chamada__ajustes">
+    <div className="chamada__ajustes" ref={raiz}>
       <button
         type="button"
         className="botao-conta"
@@ -293,6 +296,8 @@ const OPCOES_FPS = FPS_DA_LIVE.map((f) => ({ valor: String(f), rotulo: `${f} FPS
 
 export function MenuDaLive({ chamada }: { chamada: Chamada }) {
   const [escolha, setEscolha] = useState<Escolha>({ passo: "fechado" });
+  const raiz = useRef<HTMLDivElement>(null);
+  useFecharFora(escolha.passo !== "fechado", raiz, () => setEscolha({ passo: "fechado" }));
   const [qualidade, setQualidade] = useState(() => {
     const { liveAltura, liveFps } = lerPreferencias();
     return { altura: liveAltura, fps: liveFps };
@@ -329,7 +334,7 @@ export function MenuDaLive({ chamada }: { chamada: Chamada }) {
     );
   }
   return (
-    <div className="chamada__ajustes">
+    <div className="chamada__ajustes" ref={raiz}>
       <button
         type="button"
         className="botao-conta"

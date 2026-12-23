@@ -28,6 +28,7 @@ import {
   problemaNoTextoDaMensagem,
   WS_FECHAMENTO,
   WS_PRAZO_AUTENTICACAO_MS,
+  statusDaChamadaValido,
 } from "@sapazana/shared";
 import type { Relogio } from "./sessao";
 
@@ -55,6 +56,8 @@ export interface PortaTempoReal {
   // Mensagem nova em qualquer canal ou conversa privada (não lidas e som).
   // Com isto, a conexão pede os avisos ("notices.enable") ao entrar.
   chatNovo?(aviso: { serverId: string | null; channelId: string; from: string }): void;
+  // Com isto, a conexão pede "chat.mention" ao entrar.
+  marcado?(aviso: { serverId: string; channelId: string; from: string }): void;
   sincronizarAmigos(): void;
   sincronizarDireta?(channelId?: string): void;
   sincronizarConvitesDiretos?(channelId?: string): void;
@@ -110,7 +113,7 @@ const EVENTO_MAXIMO_BYTES = 96 * 1024;
 // 2.1: eventos que vão para o motor da chamada.
 export type EventoChamada = Extract<
   EventoWs,
-  { type: "calls.state" | "call.joined" | "call.error" | "call.left" | "call.signal" | "call.chat" | "call.together" | "call.watching" | "call.moved" | "call.status" | "call.sound" }
+  { type: "calls.state" | "call.joined" | "call.error" | "call.left" | "call.signal" | "call.chat" | "call.together" | "call.watching" | "call.moved" | "call.status" | "call.sound" | "call.info" }
 >;
 const ids = (valor: unknown): valor is string[] => Array.isArray(valor) && valor.every(uuid);
 
@@ -157,6 +160,10 @@ export function lerEventoWs(dados: unknown): EventoWs | null {
       return exatas(o, ["type", "serverId", "channelId", "from"]) && (o.serverId === null || uuid(o.serverId)) && uuid(o.channelId) && uuid(o.from)
         ? { type: o.type, serverId: o.serverId, channelId: o.channelId, from: o.from }
         : null;
+    case "chat.mention":
+      return exatas(o, ["type", "serverId", "channelId", "from"]) && alvo && uuid(o.from)
+        ? { type: o.type, serverId: o.serverId as string, channelId: o.channelId as string, from: o.from }
+        : null;
     case "call.message":
       return exatas(o, ["type", "serverId", "channelId"]) && alvo
         ? { type: o.type, serverId: o.serverId as string, channelId: o.channelId as string }
@@ -176,6 +183,17 @@ export function lerEventoWs(dados: unknown): EventoWs | null {
         const chamada = c as Record<string, unknown>;
         return typeof c === "object" && c !== null && exatas(chamada, ["channelId", "participants"]) && uuid(chamada.channelId) && ids(chamada.participants)
           ? { channelId: chamada.channelId, participants: chamada.participants }
+          : null;
+      });
+      return calls.every((c) => c !== null) ? { type: o.type, serverId: o.serverId, calls } : null;
+    }
+    case "call.info": {
+      if (!exatas(o, ["type", "serverId", "calls"]) || !uuid(o.serverId) || !Array.isArray(o.calls)) return null;
+      const calls = o.calls.map((c: unknown) => {
+        const chamada = c as Record<string, unknown>;
+        return typeof c === "object" && c !== null && exatas(chamada, ["channelId", "elapsed", "status"]) && uuid(chamada.channelId) &&
+          Number.isSafeInteger(chamada.elapsed) && (chamada.elapsed as number) >= 0 && statusDaChamadaValido(chamada.status)
+          ? { channelId: chamada.channelId, elapsed: chamada.elapsed as number, status: chamada.status }
           : null;
       });
       return calls.every((c) => c !== null) ? { type: o.type, serverId: o.serverId, calls } : null;
@@ -297,7 +315,7 @@ export class ClienteTempoReal {
   enviarChamada(
     comando: Extract<
       ComandoWs,
-      { type: "calls.get" | "call.join" | "call.leave" | "call.signal" | "call.chat" | "call.chat.enable" | "call.sound.enable" | "call.sound" | "call.together" | "call.watching" | "call.move" | "call.status" }
+      { type: "calls.get" | "call.join" | "call.leave" | "call.signal" | "call.chat" | "call.chat.enable" | "call.sound.enable" | "call.sound" | "call.together" | "call.watching" | "call.move" | "call.status" | "call.topic" | "call.info.enable" }
     >,
   ): boolean {
     if (!this.#autenticado || this.#socket === null || this.#fila.length >= FILA_CHAMADA_MAXIMA) return false;
@@ -445,6 +463,10 @@ export class ClienteTempoReal {
         this.#registrarEnvio();
         this.#socket.send(JSON.stringify({ type: "notices.enable" }));
       }
+      if (this.#porta.marcado && this.#socket !== null) {
+        this.#registrarEnvio();
+        this.#socket.send(JSON.stringify({ type: "mentions.enable" }));
+      }
       this.#mudar({ fase: "ligado" });
       this.#porta.sincronizarAmigos();
       this.#porta.sincronizarDireta?.();
@@ -468,11 +490,15 @@ export class ClienteTempoReal {
       case "call.watching":
       case "call.status":
       case "call.sound":
+      case "call.info":
       case "call.moved":
         this.#porta.chamada?.(evento);
         return;
       case "call.message":
         this.#porta.novidadeDaChamada?.({ serverId: evento.serverId, channelId: evento.channelId });
+        return;
+      case "chat.mention":
+        this.#porta.marcado?.(evento);
         return;
       case "chat.new":
         this.#porta.chatNovo?.(evento);

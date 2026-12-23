@@ -33,6 +33,7 @@ import {
   WS_INTERVALO_PING_MS,
   WS_PRAZO_AUTENTICACAO_MS,
   WS_QUADRO_MAXIMO_BYTES,
+  lerMarcacoes,
 } from "@sapazana/shared";
 import { type SQL, sql } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
@@ -94,6 +95,10 @@ interface Conexao {
   avisos: boolean;
   // Entende "call.sound" (mandou "call.sound.enable").
   sons: boolean;
+  // Entende "call.info" (mandou "call.info.enable").
+  info: boolean;
+  // Entende "chat.mention" (mandou "mentions.enable").
+  marcacoes: boolean;
   // De quem assiste a Live na chamada atual. null: ainda não mandou
   // "call.watching" (versão antiga): não recebe "call.watching" nem "owner".
   assistindo: string[] | null;
@@ -131,6 +136,9 @@ export async function registrarTempoReal(
   const porCanal = new Map<string, Set<Conexao>>();
   // 2.1: chave do canal → janelas na chamada, na ordem de entrada (Set preserva).
   const porChamada = new Map<string, Set<Conexao>>();
+  // Quando cada chamada abriu e o status dela; somem quando ela esvazia.
+  const inicioDaChamada = new Map<string, number>();
+  const statusDaChamada = new Map<string, string>();
   // 2.7: a atividade "Juntos" de cada chamada, só na memória; some quando a
   // chamada esvazia. "em": Date.now() de quando "position" valia.
   // "dono": quem colocou a mídia; só essa conta troca ou encerra para todos.
@@ -275,6 +283,8 @@ export async function registrarTempoReal(
         chatDaChamada: false,
         avisos: false,
         sons: false,
+        info: false,
+        marcacoes: false,
         assistindo: null,
         estado: { muted: false, deafened: false },
         fila: Promise.resolve(),
@@ -334,7 +344,7 @@ export async function registrarTempoReal(
           enfileirar(conexao, async () => {
             const conta = conexao.conta as string;
             if (await membro(conta, comando.serverId)) {
-              enviar(conexao, { type: "calls.state", serverId: comando.serverId, calls: chamadasDo(comando.serverId) });
+              enviarChamadas(conexao, comando.serverId);
             } else {
               // Mesma resposta de um servidor sem chamadas: não revela se o id existe.
               enviar(conexao, { type: "calls.state", serverId: comando.serverId, calls: [] });
@@ -359,6 +369,27 @@ export async function registrarTempoReal(
         }
         if (comando.type === "call.chat.enable") {
           conexao.chatDaChamada = true;
+          return;
+        }
+        if (comando.type === "mentions.enable") {
+          conexao.marcacoes = true;
+          return;
+        }
+        if (comando.type === "call.info.enable") {
+          conexao.info = true;
+          return;
+        }
+        if (comando.type === "call.topic") {
+          enfileirar(conexao, async () => {
+            const atual = conexao.chamada;
+            if (atual === null) return;
+            const id = chave(atual.serverId, atual.channelId);
+            const texto = comando.text.trim();
+            if (texto === (statusDaChamada.get(id) ?? "")) return;
+            if (texto === "") statusDaChamada.delete(id);
+            else statusDaChamada.set(id, texto);
+            avisarChamadas(atual.serverId);
+          });
           return;
         }
         if (comando.type === "call.sound.enable") {
@@ -483,6 +514,20 @@ export async function registrarTempoReal(
     return lista;
   }
 
+  function enviarChamadas(conexao: Conexao, serverId: string): void {
+    const calls = chamadasDo(serverId);
+    enviar(conexao, { type: "calls.state", serverId, calls });
+    if (!conexao.info) return;
+    enviar(conexao, {
+      type: "call.info",
+      serverId,
+      calls: calls.map(({ channelId }) => {
+        const id = chave(serverId, channelId);
+        return { channelId, elapsed: Math.max(0, Date.now() - (inicioDaChamada.get(id) ?? Date.now())), status: statusDaChamada.get(id) ?? "" };
+      }),
+    });
+  }
+
   function avisarChamadas(serverId: string): void {
     // Calculado na hora da entrega, para nunca mandar um estado velho depois de um novo.
     if (conexoes.size === 0) return;
@@ -491,7 +536,7 @@ export async function registrarTempoReal(
         const destino = new Set((linhas as [string][]).map(([id]) => id));
         for (const conexao of conexoes) {
           if (conexao.conta && destino.has(conexao.conta)) {
-            enfileirar(conexao, async () => enviar(conexao, { type: "calls.state", serverId, calls: chamadasDo(serverId) }));
+            enfileirar(conexao, async () => enviarChamadas(conexao, serverId));
           }
         }
       })
@@ -525,6 +570,7 @@ export async function registrarTempoReal(
     }
     janelas.add(conexao);
     porChamada.set(id, janelas);
+    if (!inicioDaChamada.has(id)) inicioDaChamada.set(id, Date.now());
     conexao.chamada = { serverId, channelId };
     enviar(conexao, { type: "call.joined", serverId, channelId, participants: outras.map((c) => c.conta as string) });
     const juntos = juntosPorChamada.get(id);
@@ -577,6 +623,8 @@ export async function registrarTempoReal(
     if (janelas?.size === 0) {
       porChamada.delete(id);
       juntosPorChamada.delete(id);
+      inicioDaChamada.delete(id);
+      statusDaChamada.delete(id);
     }
     conexao.chamada = null;
     // Na próxima chamada a janela manda "call.watching" de novo.
@@ -637,7 +685,9 @@ export async function registrarTempoReal(
   // "owner" só para quem entende (mandou "call.watching"): as versões antigas recusam chaves a mais.
   function eventoJuntos(j: Juntos, alvo: Conexao): EventoWs {
     const position = j.playing ? Math.min(POSICAO_JUNTOS_MAXIMA, j.position + (Date.now() - j.em) / 1000) : j.position;
-    const evento = { type: "call.together", from: j.from, media: j.media, playing: j.playing, position } as const;
+    // "musica" (só o áudio) veio junto com o "call.info": versões antigas recusam a chave a mais.
+    const media: MidiaJuntos = !alvo.info && j.media.tipo === "youtube" ? { tipo: "youtube", id: j.media.id } : j.media;
+    const evento = { type: "call.together", from: j.from, media, playing: j.playing, position } as const;
     return alvo.assistindo === null ? evento : { ...evento, owner: j.dono };
   }
 
@@ -771,9 +821,27 @@ export async function registrarTempoReal(
     conexao.temporizador = null;
   }
 
+  function avisarMarcados({ serverId, channelId }: AvisoMensagem, autor: string, marcados: Set<string>): void {
+    if (marcados.size === 0 || conexoes.size === 0) return;
+    const todos = marcados.has("everyone") || marcados.has("here");
+    void db.all(sql`SELECT u.id, u.username FROM server_members sm JOIN users u ON u.id = sm.user_id WHERE sm.server_id = ${serverId}`)
+      .then((linhas) => {
+        const destino = new Set((linhas as [string, string][])
+          .filter(([id, nome]) => id !== autor && (todos || marcados.has(nome.toLowerCase())))
+          .map(([id]) => id));
+        for (const conexao of conexoes) {
+          if (conexao.marcacoes && conexao.conta && destino.has(conexao.conta)) {
+            enfileirar(conexao, async () => enviar(conexao, { type: "chat.mention", serverId, channelId, from: autor }));
+          }
+        }
+      })
+      .catch(() => console.error("Falha ao avisar a marcação."));
+  }
+
   // Depois de uma gravação nova. Nunca lança: o POST já foi confirmado.
-  function mensagem(aviso: AvisoMensagem, autor?: string) {
+  function mensagem(aviso: AvisoMensagem, autor?: string, texto = "") {
     try {
+      if (autor !== undefined) avisarMarcados(aviso, autor, lerMarcacoes(texto));
       if (autor !== undefined)
         avisarConsulta(
           sql`SELECT user_id FROM server_members WHERE server_id = ${aviso.serverId}`,

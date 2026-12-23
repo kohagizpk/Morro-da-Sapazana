@@ -2,6 +2,8 @@
 // O estado vem de conversa.ts (memória). Texto sempre como texto React: nada de
 // HTML, Markdown, links automáticos ou prévias. GIFs e anexos só pelo campo
 // media da mensagem, já conferido (domínio do GIF, tipo do anexo).
+import { TextoComMarcacoes, useSugestoes, type CarregarMarcaveis } from "./Marcacoes";
+import { lerMarcacoes } from "@sapazana/shared";
 import { formatoDeData, lerIdioma, localeAtual } from "../idioma";
 import { menuDaPessoa, type AbrirPessoa } from "./CartaoPerfil";
 import {
@@ -112,7 +114,12 @@ export default function Conversa({
   aoAbrirPessoa,
   midia,
   administra = false,
+  eu,
+  carregarMarcaveis,
 }: {
+  // Meu @, para destacar quando me marcam, e quem posso marcar.
+  eu?: string;
+  carregarMarcaveis?: CarregarMarcaveis;
   // Dono ou admin do servidor: fixa e apaga mensagens de todos.
   administra?: boolean;
   // GIFs e anexos (sem isto, os botões não aparecem).
@@ -162,6 +169,7 @@ export default function Conversa({
   const ultima = useRef<string | null>(null);
   const [novas, setNovas] = useState(false);
   const espera = useEspera(bloqueio);
+  const sugestoes = useSugestoes(campo, rascunho, setRascunho, carregarMarcaveis, !privada);
   const contador = tamanhoDaMensagem(rascunho);
   const lendo = deste?.lendo ?? null;
 
@@ -388,6 +396,7 @@ export default function Conversa({
   const comArquivos = (e: DragEvent) => midia !== undefined && e.dataTransfer.types.includes("Files");
 
   function aoTecla(evento: KeyboardEvent<HTMLTextAreaElement>) {
+    if (sugestoes.tecla(evento)) return;
     if (evento.key === "Escape" && respondendo !== null) {
       evento.preventDefault();
       setRespondendo(null);
@@ -488,6 +497,7 @@ export default function Conversa({
               responder,
               escolherReacao: setPainelEmoji,
               irPara,
+              eu,
             }}
           />
           </FavoritosGifCtx.Provider>
@@ -587,6 +597,7 @@ export default function Conversa({
             </button>
           </div>
         )}
+        {sugestoes.painel}
         <textarea
           ref={campo}
           id="campo-mensagem"
@@ -605,7 +616,9 @@ export default function Conversa({
             evento.preventDefault();
             void anexar(arquivo);
           }}
+          onSelect={(evento) => sugestoes.seguirCursor(evento.currentTarget)}
           onChange={(evento) => {
+            sugestoes.seguirCursor(evento.target);
             setRascunho(evento.target.value);
             if (erro !== null) setErro(null);
           }}
@@ -754,6 +767,7 @@ interface OpcoesDaMensagem {
   responder: (mensagem: Mensagem) => void;
   escolherReacao: (mensagem: Mensagem) => void;
   irPara: (id: string) => void;
+  eu?: string;
 }
 
 const diaDe = (mensagem: Mensagem | undefined) => mensagem && new Date(mensagem.createdAt).toDateString();
@@ -922,9 +936,11 @@ function ItemMensagem({
       }
     />
   );
+  const marcadas = lerMarcacoes(mensagem.text);
+  const meMarca = opcoes.eu !== undefined && !propria && (reply?.author?.username === opcoes.eu || marcadas.has(opcoes.eu) || marcadas.has("everyone") || marcadas.has("here"));
   return (
     // tabIndex: no celular, tocar na mensagem mostra as ações.
-    <li className={agrupada ? "mensagem mensagem--agrupada" : "mensagem"} data-mensagem={mensagem.id} tabIndex={-1}>
+    <li className={`mensagem${agrupada ? " mensagem--agrupada" : ""}${meMarca ? " mensagem--marcado" : ""}`} data-mensagem={mensagem.id} tabIndex={-1}>
       {reply && (
         <p className="mensagem__citada">
           <Reply aria-hidden="true" focusable="false" size={13} />
@@ -963,7 +979,7 @@ function ItemMensagem({
             {pinnedAt && <Pin className="mensagem__fixada" role="img" aria-label="Fixada" size={12} />}
           </p>
         )}
-        {mensagem.text !== "" && <p className="mensagem__texto">{mensagem.text}</p>}
+        {mensagem.text !== "" && <p className="mensagem__texto"><TextoComMarcacoes texto={mensagem.text} /></p>}
         {mensagem.media && <MidiaDaMensagem midia={mensagem.media} />}
         {reactions.length > 0 && (
           <div className="mensagem__reacoes">

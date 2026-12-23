@@ -56,7 +56,9 @@ export interface PortaChamada {
       | { type: "call.together"; media: MidiaJuntos | null; playing: boolean; position: number }
       | { type: "call.watching"; ids: string[] }
       | { type: "call.move"; userId: string; channelId: string }
-      | { type: "call.status"; muted: boolean; deafened: boolean },
+      | { type: "call.status"; muted: boolean; deafened: boolean }
+      | { type: "call.topic"; text: string }
+      | { type: "call.info.enable" },
   ): boolean;
   // Soundboard (opcional): baixar, listar e tocar os sons do servidor.
   sons?: PortaSoundboard;
@@ -240,6 +242,8 @@ export class Chamada {
   #pares = new Map<string, Par>();
   // Quem está em cada chamada, por servidor (para a lista de canais).
   #chamadas = new Map<string, EstadoChamada[]>();
+  // Por canal: quando a chamada abriu (no relógio deste aparelho) e o status dela.
+  #infos = new Map<string, { desde: number; status: string }>();
   // Muda a cada entrada e saída: respostas de uma chamada antiga são ignoradas.
   #geracao = 0;
 
@@ -444,6 +448,8 @@ export class Chamada {
 
   // Pede quem está em cada chamada do servidor aberto.
   acompanhar(serverId: string): void {
+    // Antes do "calls.get": a resposta já vem com o cronômetro e o status.
+    this.#porta.enviar({ type: "call.info.enable" });
     this.#porta.enviar({ type: "calls.get", serverId });
   }
 
@@ -823,12 +829,25 @@ export class Chamada {
     par[tipo] = [];
   }
 
+  infoDe(channelId: string): { desde: number; status: string } | undefined {
+    return this.#infos.get(channelId);
+  }
+
+  definirStatus(texto: string): void {
+    this.#porta.enviar({ type: "call.topic", text: texto });
+  }
+
   receber(evento: EventoChamada | { type: "reconectou" }): void {
     const fase = this.#fase;
     switch (evento.type) {
       case "reconectou":
         if (fase.fase !== "fora") this.#sairCom("caiu");
         this.#chamadas.clear();
+        this.#infos.clear();
+        this.#avisar();
+        return;
+      case "call.info":
+        for (const c of evento.calls) this.#infos.set(c.channelId, { desde: Date.now() - c.elapsed, status: c.status });
         this.#avisar();
         return;
       case "calls.state": {

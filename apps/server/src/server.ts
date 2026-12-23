@@ -11,7 +11,10 @@ let app: FastifyInstance;
 try {
   app = await construirApp({
     caminhoBanco: CAMINHO_BANCO_PADRAO,
+    // O YouTube bloqueia várias músicas em 127.0.0.1; em "localhost" elas tocam.
+    origensLocais: ["http://localhost:1420"],
     gifs: { tenor: process.env.SAPAZANA_TENOR || undefined, klipy: process.env.SAPAZANA_KLIPY || undefined },
+    juntos: { youtube: process.env.SAPAZANA_YOUTUBE || undefined },
   });
 } catch (erro) {
   console.error(

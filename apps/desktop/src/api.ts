@@ -35,6 +35,7 @@ import {
   type Gif,
   type NovaMidia,
   presencaValida,
+  type Presenca,
   type Amizade,
   type PessoaAmizade,
   type Reacao,
@@ -48,8 +49,7 @@ import {
   type Credenciais,
   type Perfil,
   type Servidor,
-  type Usuario,
-} from "@sapazana/shared";
+  type Usuario, videoJuntosValido, type ItemDaFila, type VideoJuntos, type VideoTocado } from "@sapazana/shared";
 
 // Credenciais, dados da conta (o id é interno: nunca vai para a tela) e
 // perfil têm o mesmo formato no servidor e no app.
@@ -673,7 +673,8 @@ export function alterarContato(token: string, id: string, acao: AcaoContato, opc
 export type AlvoImagem = { tipo: "avatar" | "banner" } | { tipo: "icone"; serverId: string };
 type CaminhoImagem = "/auth/me/avatar" | "/auth/me/banner" | `/servers/${string}/icon`;
 export type ResultadoImagem = { ok: true; version: string } | Falhou;
-export type ResultadoMembros = { ok: true; membros: PessoaAmizade[] } | Falhou;
+export type Membro = PessoaAmizade & { presence?: Presenca };
+export type ResultadoMembros = { ok: true; membros: Membro[] } | Falhou;
 // Cartão de perfil de outra pessoa: o que as telas mostram além do nome.
 export type PerfilPublico = PessoaAmizade & { bio: string };
 export type ResultadoPerfilPublico = { ok: true; perfil: PerfilPublico } | Falhou;
@@ -882,7 +883,7 @@ export function listarMembros(token: string, serverId: string, opcoes: Opcoes = 
     if (status === 401) return SESSAO_INVALIDA;
     if (status === 404) return NAO_ENCONTRADO;
     if (status !== 200) return null;
-    const membros = ehObjeto(corpo) ? listaValida(corpo.members, pessoaValida) : null;
+    const membros = ehObjeto(corpo) ? listaValida(corpo.members, membroValido) : null;
     return membros === null ? INESPERADA : { ok: true, membros };
   });
 }
@@ -1034,6 +1035,8 @@ type Pedido =
         | `/gifs/search?q=${string}`
         | "/gifs/favorites"
         | "/mutes"
+        | `/servers/${string}/juntos/search?q=${string}`
+        | `/servers/${string}/channels/${string}/juntos`
         | `/friends/${string}/pins`
         | `/servers/${string}/channels/${string}/pins`
         | `/servers/${string}/sounds`;
@@ -1042,9 +1045,10 @@ type Pedido =
   // Sem corpo: fixar, reagir, apagar e silenciar.
   | {
       metodo: "PUT" | "DELETE";
-      caminho: `/friends/${string}/messages/${string}` | `/servers/${string}/channels/${string}/messages/${string}` | `/mutes/${string}` | `/servers/${string}/sounds/${string}`;
+      caminho: `/friends/${string}/messages/${string}` | `/servers/${string}/channels/${string}/messages/${string}` | `/mutes/${string}` | `/servers/${string}/sounds/${string}` | `/servers/${string}/channels/${string}/juntos/queue/${string}`;
       token: string;
     }
+  | { metodo: "POST"; caminho: `/servers/${string}/channels/${string}/juntos/${"queue" | "next"}` | `/servers/${string}/juntos/history`; token: string; corpo: Partial<VideoTocado> }
   | { metodo: "PUT"; caminho: "/gifs/favorites"; token: string; corpo: Gif }
   | { metodo: "DELETE"; caminho: `/gifs/favorites/${string}`; token: string }
   | { metodo: "POST"; caminho: `/attachments?name=${string}` | `/servers/${string}/sounds?name=${string}`; token: string; arquivo: Blob }
@@ -1333,6 +1337,14 @@ function pessoaValida(valor: unknown): PessoaAmizade | null {
   return { id, username, displayName };
 }
 
+function membroValido(valor: unknown): Membro | null {
+  const pessoa = pessoaValida(valor);
+  if (pessoa === null) return null;
+  const { presence } = valor as Record<string, unknown>;
+  if (presence === undefined) return pessoa;
+  return presencaValida(presence) ? { ...pessoa, presence } : null;
+}
+
 // { id, createdAt, user }. Campos a mais não são copiados.
 function solicitacaoValida(valor: unknown): SolicitacaoAmizade | null {
   if (!ehObjeto(valor)) return null;
@@ -1388,4 +1400,63 @@ function loginConfirmado(corpo: unknown, enviadoEm: number): SessaoDoLogin | nul
   if (refreshToken === undefined) return sessao;
   if (typeof refreshToken !== "string" || !FORMATO_RENOVACAO.test(refreshToken)) return null;
   return { ...sessao, renovacao: refreshToken };
+}
+
+// Juntos: busca no YouTube, fila do canal de voz e histórico do servidor.
+export interface FilaEHistorico { queue: ItemDaFila[]; history: VideoTocado[] }
+export type AcaoDaFila = { tipo: "por"; video: VideoJuntos } | { tipo: "tirar"; key: string } | { tipo: "proximo" };
+
+const itemDaFila = (v: unknown): ItemDaFila | null => {
+  const video = videoJuntosValido(v);
+  const key = ehObjeto(v) ? v.key : undefined;
+  return video === null || typeof key !== "string" || !FORMATO_UUID.test(key) ? null : { ...video, key };
+};
+
+// { ok: false, aviso } traz o motivo que o servidor deu (sem chave, sem cota).
+export async function buscarNoYoutube(token: string, serverId: string, q: string, musica: boolean, opcoes: Opcoes = {}): Promise<{ ok: true; videos: VideoJuntos[]; aviso?: string } | Falhou> {
+  if (!FORMATO_UUID.test(serverId)) return ID_INVALIDO;
+  const caminho = `/servers/${serverId}/juntos/search?q=${encodeURIComponent(q)}${musica ? "&music=1" : ""}` as const;
+  return requisitar({ metodo: "GET", caminho, token }, opcoes, (status, corpo) => {
+    if (status === 401) return SESSAO_INVALIDA;
+    if ((status === 502 || status === 503) && ehObjeto(corpo) && typeof corpo.erro === "string") return { ok: true, videos: [], aviso: corpo.erro };
+    if (status !== 200) return null;
+    const videos = ehObjeto(corpo) && Array.isArray(corpo.results) ? corpo.results.flatMap((v) => videoJuntosValido(v) ?? []) : null;
+    return videos === null ? INESPERADA : { ok: true, videos };
+  });
+}
+
+export async function lerFilaJuntos(token: string, serverId: string, channelId: string, opcoes: Opcoes = {}): Promise<({ ok: true } & FilaEHistorico) | Falhou> {
+  if (!FORMATO_UUID.test(serverId) || !FORMATO_UUID.test(channelId)) return ID_INVALIDO;
+  return requisitar({ metodo: "GET", caminho: `/servers/${serverId}/channels/${channelId}/juntos`, token }, opcoes, (status, corpo) => {
+    if (status === 401) return SESSAO_INVALIDA;
+    if (status !== 200) return null;
+    if (!ehObjeto(corpo) || !Array.isArray(corpo.queue) || !Array.isArray(corpo.history)) return INESPERADA;
+    const history = corpo.history.flatMap((v) => {
+      const video = videoJuntosValido(v);
+      return video !== null && ehObjeto(v) && typeof v.position === "number" ? { ...video, position: v.position } : [];
+    });
+    return { ok: true, queue: corpo.queue.flatMap((v) => itemDaFila(v) ?? []), history };
+  });
+}
+
+export async function mudarFilaJuntos(token: string, serverId: string, channelId: string, acao: AcaoDaFila, opcoes: Opcoes = {}): Promise<{ ok: true; item: ItemDaFila | null } | Falhou> {
+  if (!FORMATO_UUID.test(serverId) || !FORMATO_UUID.test(channelId) || (acao.tipo === "tirar" && !FORMATO_UUID.test(acao.key))) return ID_INVALIDO;
+  const base = `/servers/${serverId}/channels/${channelId}/juntos` as const;
+  const pedido: Pedido =
+    acao.tipo === "tirar"
+      ? { metodo: "DELETE", caminho: `${base}/queue/${acao.key}`, token }
+      : { metodo: "POST", caminho: `${base}/${acao.tipo === "por" ? "queue" : "next"}`, token, corpo: acao.tipo === "por" ? acao.video : {} };
+  return requisitar(pedido, opcoes, (status, corpo) => {
+    if (status === 401) return SESSAO_INVALIDA;
+    if (status === 204) return { ok: true, item: null };
+    if (status === 200) return { ok: true, item: ehObjeto(corpo) ? itemDaFila(corpo.item) : null };
+    return null;
+  });
+}
+
+export async function salvarProgressoJuntos(token: string, serverId: string, video: VideoTocado, opcoes: Opcoes = {}): Promise<{ ok: true } | Falhou> {
+  if (!FORMATO_UUID.test(serverId)) return ID_INVALIDO;
+  return requisitar({ metodo: "POST", caminho: `/servers/${serverId}/juntos/history`, token, corpo: video }, opcoes, (status) =>
+    status === 204 ? { ok: true } : status === 401 ? SESSAO_INVALIDA : null,
+  );
 }
