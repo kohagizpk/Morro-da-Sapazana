@@ -197,7 +197,7 @@ body {
   min-height: 0;
   max-height: 85cqi;
   padding-top: 1vh;
-  background: url("./assets/baloes.svg") center / contain no-repeat content-box;
+  background: url("./assets/baloes.svg?no-inline") center / contain no-repeat content-box;
 }
 
 /* O quadrado do gato ocupa 79% da largura da arte (600 × 540). */
@@ -261,7 +261,7 @@ body {
   width: 56px;
   height: 52px;
   margin: 0 0 20px -3px;
-  background: url("./assets/gatinho.svg") center / contain no-repeat;
+  background: url("./assets/gatinho.svg?no-inline") center / contain no-repeat;
 }
 
 .conteudo__titulo {

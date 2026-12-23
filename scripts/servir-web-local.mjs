@@ -11,7 +11,7 @@ import path from "node:path";
 const raiz = path.resolve(import.meta.dirname, "../apps/web/public");
 const config = JSON.parse(readFileSync(path.resolve(import.meta.dirname, "../apps/web/vercel.json"), "utf8"));
 const regex = (fonte) => new RegExp(`^${fonte}$`);
-const tipos = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".png": "image/png", ".webp": "image/webp", ".woff2": "font/woff2", ".woff": "font/woff", ".txt": "text/plain; charset=utf-8" };
+const tipos = { ".svg": "image/svg+xml", ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".png": "image/png", ".webp": "image/webp", ".woff2": "font/woff2", ".woff": "font/woff", ".txt": "text/plain; charset=utf-8" };
 
 createServer(async (req, res) => {
   const caminho = decodeURIComponent(new URL(req.url, "http://x").pathname);
